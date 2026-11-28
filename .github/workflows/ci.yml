@@ -168,6 +168,9 @@ jobs:
       - name: TIM signing cross-repo lock tests (standard library only)
         run: python3 -m unittest discover -s tests -p 'test_tim_signing_cross_repo_lock.py' -v
 
+      - name: TIM IS6FX #50 read-only M1-rates acquisition tests (fixture-only, standard library only)
+        run: python3 -m unittest discover -s tests -p 'test_tim_is6_50_acquisition.py' -v
+
   research-foundation:
     runs-on: ubuntu-latest
     steps:
