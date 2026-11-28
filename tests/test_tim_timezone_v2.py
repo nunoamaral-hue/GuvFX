@@ -89,12 +89,14 @@ class TestTimezoneV2Contract(unittest.TestCase):
         with self.assertRaises(V4.ContractError):
             V4.validate_session_timezone_evidence_v2(rec)
 
-    def test_redundant_adjacent_offset_rejected(self):
+    def test_mirrors_calendar_permissiveness_redundant_offset_and_empty_label(self):
+        # The evidence is a verbatim restatement of the approved calendar, which itself permits a redundant
+        # adjacent offset and an empty label; the evidence validator must therefore accept them too (so no
+        # valid approved calendar is left without an acceptable evidence). It fails closed, never open.
         rec, _ = self._rec(utc_offset_rules=[
-            {"effective_from_utc": "2026-02-01T00:00:00Z", "offset_seconds": 7200, "label": "a"},
+            {"effective_from_utc": "2026-02-01T00:00:00Z", "offset_seconds": 7200, "label": ""},
             {"effective_from_utc": "2026-02-10T00:00:00Z", "offset_seconds": 7200, "label": "b"}])
-        with self.assertRaises(V4.ContractError):
-            V4.validate_session_timezone_evidence_v2(rec)
+        V4.validate_session_timezone_evidence_v2(rec)  # accepted, matching validate_calendar's rule constraints
 
     def test_non_verified_status_rejected(self):
         rec, _ = self._rec(timezone_status="INCONCLUSIVE")

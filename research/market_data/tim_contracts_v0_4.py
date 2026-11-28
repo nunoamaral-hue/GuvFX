@@ -249,7 +249,12 @@ def validate_session_timezone_evidence_v2(obj) -> None:
     rules = obj["utc_offset_rules"]
     if not (isinstance(rules, list) and rules):
         raise ContractError("session_timezone_evidence: at least one utc_offset_rule is required")
-    prev_from = prev_off = None
+    # The evidence is a VERBATIM restatement of the approved calendar's rules (the consumer enforces exact
+    # equality), so it imposes exactly the calendar's per-rule constraints (strictly increasing effective
+    # instant, int offset in whole minutes within +/-18h) and NOTHING stricter -- otherwise a calendar that is
+    # valid under validate_calendar could have no acceptable evidence. A redundant adjacent offset or an empty
+    # label is therefore allowed iff the approved calendar allows it.
+    prev_from = None
     for r in rules:
         if not isinstance(r, dict) or set(r) != _TZ_OFFSET_RULE_KEYS:
             raise ContractError("session_timezone_evidence: rule keys {effective_from_utc, offset_seconds, label}")
@@ -262,10 +267,8 @@ def validate_session_timezone_evidence_v2(obj) -> None:
             raise ContractError("session_timezone_evidence: offset_seconds must be int")
         if off % 60 != 0 or abs(off) > 18 * 3600:
             raise ContractError("session_timezone_evidence: offset_seconds must be whole minutes within +/-18h")
-        if prev_off is not None and off == prev_off:
-            raise ContractError("session_timezone_evidence: adjacent rules must change the offset (no redundant rule)")
-        _str(r, "label", "session_timezone_evidence", max_len=128)
-        prev_from, prev_off = e, off
+        _str(r, "label", "session_timezone_evidence", min_len=0, max_len=128)
+        prev_from = e
     if _minute_epoch(rules[0]["effective_from_utc"], "effective_from_utc", "session_timezone_evidence") > rs:
         raise ContractError("session_timezone_evidence: first rule must cover the range start (no uncovered period)")
     _str(obj, "dst_authority", "session_timezone_evidence", max_len=160)

@@ -72,13 +72,13 @@ def session_timezone_evidence_from_calendar(calendar, range_start_utc, range_end
     return tz
 
 
-def _cross_check_evidence(*, real, source_id, calendar_digest, parquet_sha, range_end, eligibility, broker,
+def _cross_check_evidence(*, source_id, calendar_digest, parquet_sha, range_end, eligibility, licensing, broker,
                           timezone_ev, mapping, watermark):
     """All nine roles must describe ONE release identity. Deterministic bindings are enforced for every build;
     the broker<->eligibility server-identity agreement is enforced when both name one."""
-    for name, rec in (("source_eligibility", eligibility), ("broker_server_identity", broker),
-                      ("instrument_mapping", mapping), ("watermark", watermark),
-                      ("timezone_evidence", timezone_ev)):
+    for name, rec in (("source_eligibility", eligibility), ("licensing", licensing),
+                      ("broker_server_identity", broker), ("instrument_mapping", mapping),
+                      ("watermark", watermark), ("timezone_evidence", timezone_ev)):
         if rec.get("source_id") != source_id:
             raise BuilderError("%s: source_id does not match the release source_id" % name)
     if mapping.get("broker_native_symbol") != "EURUSD.std" or mapping.get("canonical_symbol") != SYMBOL:
@@ -304,9 +304,9 @@ def _assemble(base, *, calendar, rows, parquet_bytes, parquet_sha, parquet_size,
                        lambda: {**F2.positive_fixtures()["source_instrument_mapping_v1"], "source_id": source_id,
                                 "broker_native_symbol": "EURUSD.std"})
     T2.validate_source_instrument_mapping(mapping)
-    _cross_check_evidence(real=real, source_id=source_id, calendar_digest=cal_sha, parquet_sha=parquet_sha,
-                          range_end=range_end, eligibility=eligibility, broker=broker, timezone_ev=timezone_ev,
-                          mapping=mapping, watermark=watermark)
+    _cross_check_evidence(source_id=source_id, calendar_digest=cal_sha, parquet_sha=parquet_sha,
+                          range_end=range_end, eligibility=eligibility, licensing=licensing, broker=broker,
+                          timezone_ev=timezone_ev, mapping=mapping, watermark=watermark)
 
     def ev(name, obj): return SMOKE._write(rel_dir, name, obj)
     emap = {"source_eligibility": ev("eligibility.json", eligibility),
