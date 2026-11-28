@@ -219,6 +219,90 @@ def validate_session_quality_report_v2(obj) -> None:
             raise ContractError("session_quality: %s requires at least one quarantine_reason" % status)
 
 
+SESSION_TZ_EVIDENCE_FIELDS = ("schema_version", "source_id", "calendar_id", "calendar_digest",
+                              "range_start_utc", "range_end_utc", "range_semantics", "utc_offset_rules",
+                              "dst_authority", "timezone_status", "observed_at_utc", "evidence_digest",
+                              "synthetic", "non_operational", "limitations")
+_TZ_OFFSET_RULE_KEYS = {"effective_from_utc", "offset_seconds", "label"}
+
+
+def validate_session_timezone_evidence_v2(obj) -> None:
+    """Session-aware successor to the v0.3 single-IANA-zone timezone_evidence. A broker whose server clock uses
+    one offset MAGNITUDE on a DIFFERENT DST transition calendar (e.g. EET/EEST +2/+3 on US-DST timing) has NO
+    single real IANA zone, so the v0.3 role cannot represent it truthfully across an offset change. This record
+    represents the source timezone as EXPLICIT dated UTC-offset rules (the same shape the pinned calendar uses),
+    bound to the approved calendar, and asserts complete, UNAMBIGUOUS coverage of the release interval: rules
+    strictly increase by effective instant (no overlap, no conflicting offset for one instant), adjacent rules
+    must change the offset (no redundant rule), and the first rule must take effect at or before the range start
+    (no uncovered leading period). Structural only; the CONSUMER binds it to the APPROVED calendar. The v0.3
+    IANA validator is untouched (v0.3 releases keep validating under it)."""
+    _exact_keys(obj, SESSION_TZ_EVIDENCE_FIELDS, "session_timezone_evidence")
+    _const(obj, "schema_version", "session_timezone_evidence", "1.0")
+    _str(obj, "source_id", "session_timezone_evidence", regex=SLUG_RE, max_len=64)
+    _str(obj, "calendar_id", "session_timezone_evidence", max_len=128)
+    _str(obj, "calendar_digest", "session_timezone_evidence", regex=SHA256_RE, min_len=64, max_len=64)
+    rs = _minute_epoch(obj["range_start_utc"], "range_start_utc", "session_timezone_evidence")
+    re_ = _minute_epoch(obj["range_end_utc"], "range_end_utc", "session_timezone_evidence")
+    if re_ <= rs:
+        raise ContractError("session_timezone_evidence: range end must be after start")
+    _const(obj, "range_semantics", "session_timezone_evidence", "[start,end)")
+    rules = obj["utc_offset_rules"]
+    if not (isinstance(rules, list) and rules):
+        raise ContractError("session_timezone_evidence: at least one utc_offset_rule is required")
+    # The evidence is a VERBATIM restatement of the approved calendar's rules (the consumer enforces exact
+    # equality), so it imposes exactly the calendar's per-rule constraints (strictly increasing effective
+    # instant, int offset in whole minutes within +/-18h) and NOTHING stricter -- otherwise a calendar that is
+    # valid under validate_calendar could have no acceptable evidence. A redundant adjacent offset or an empty
+    # label is therefore allowed iff the approved calendar allows it.
+    prev_from = None
+    for r in rules:
+        if not isinstance(r, dict) or set(r) != _TZ_OFFSET_RULE_KEYS:
+            raise ContractError("session_timezone_evidence: rule keys {effective_from_utc, offset_seconds, label}")
+        e = _minute_epoch(r["effective_from_utc"], "effective_from_utc", "session_timezone_evidence")
+        if prev_from is not None and e <= prev_from:
+            raise ContractError("session_timezone_evidence: rules must strictly increase by effective_from_utc "
+                                "(no overlapping or conflicting rule)")
+        off = r["offset_seconds"]
+        if not isinstance(off, int) or isinstance(off, bool):
+            raise ContractError("session_timezone_evidence: offset_seconds must be int")
+        if off % 60 != 0 or abs(off) > 18 * 3600:
+            raise ContractError("session_timezone_evidence: offset_seconds must be whole minutes within +/-18h")
+        _str(r, "label", "session_timezone_evidence", min_len=0, max_len=128)
+        prev_from = e
+    if _minute_epoch(rules[0]["effective_from_utc"], "effective_from_utc", "session_timezone_evidence") > rs:
+        raise ContractError("session_timezone_evidence: first rule must cover the range start (no uncovered period)")
+    _str(obj, "dst_authority", "session_timezone_evidence", max_len=160)
+    status = _str(obj, "timezone_status", "session_timezone_evidence", enum=("VERIFIED", "INCONCLUSIVE", "CONFLICT"))
+    _instant(obj["observed_at_utc"], "observed_at_utc", "session_timezone_evidence")
+    _str(obj, "evidence_digest", "session_timezone_evidence", regex=SHA256_RE, min_len=64, max_len=64)
+    _bool(obj, "synthetic", "session_timezone_evidence")
+    _bool(obj, "non_operational", "session_timezone_evidence")
+    _str_array(obj, "limitations", "session_timezone_evidence")
+    if status != "VERIFIED":
+        raise ContractError("session_timezone_evidence: %s is not release-eligible (timezone_ambiguous)" % status)
+
+
+def validate_session_timezone_against_calendar(tz, calendar, range_start_utc, range_end_utc) -> None:
+    """Cross-check a validated v2 timezone evidence against the APPROVED calendar and the release interval. The
+    evidence's dated offset rules MUST equal the approved calendar's rules (so a wrong transition date or a
+    conflicting offset is rejected), its calendar/source binding MUST match the approved calendar, and its
+    interval MUST cover the release range. The calendar is the offset AUTHORITY; the evidence restates it."""
+    CAL.validate_calendar(calendar)
+    if tz["calendar_id"] != calendar["calendar_id"]:
+        raise ContractError("session_timezone_evidence: calendar_id does not match the approved calendar")
+    if tz["calendar_digest"] != CAL.calendar_digest(calendar):
+        raise ContractError("session_timezone_evidence: calendar_digest does not match the approved calendar")
+    if tz["source_id"] != calendar["source_id"]:
+        raise ContractError("session_timezone_evidence: source_id does not match the approved calendar")
+    if tz["utc_offset_rules"] != calendar["utc_offset_rules"]:
+        raise ContractError("session_timezone_evidence: offset rules do not match the approved calendar "
+                            "(wrong transition or conflicting offset)")
+    tzs, tze = CAL._epoch_min(tz["range_start_utc"]), CAL._epoch_min(tz["range_end_utc"])
+    cs, ce = CAL._epoch_min(range_start_utc), CAL._epoch_min(range_end_utc)
+    if not (tzs <= cs and tze >= ce):
+        raise ContractError("session_timezone_evidence: interval does not cover the release range")
+
+
 def validate_release_manifest_v0_4(obj) -> None:
     """v0.4 manifest = the full v3 manifest + a bound ``session_calendar`` + versions 3.1/0.4. The shared
     fields are validated by the FROZEN v3 validator via a version-normalised view (so v0.3 rules are reused

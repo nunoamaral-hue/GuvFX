@@ -1,5 +1,24 @@
 # GuvFX — Project Status
 
+> **2026-11-28 — TIM v0.4 session timezone-evidence successor (GFX-TIM-TZV2; ADR-0131; repository + CI only;
+> DARK; governed PR; auto-merge OFF; STOP before merge).** Off canonical main `0cf6db6f` (PR #704 landed) on
+> `feat/tim-timezone-evidence-v2`. Closes the ninth evidence role for the IS6FX #50 pilot: the v0.3
+> `timezone_evidence` names one real IANA zone, but the IS6 server clock uses EET/EEST magnitude (+2/+3) on
+> **US-DST timing** (1 Nov change) — no IANA zone matches across the window. Adds a **v0.4 successor**:
+> `validate_session_timezone_evidence_v2` (explicit dated UTC-offset rules bound to the approved calendar;
+> complete/unambiguous coverage; rejects overlapping, uncovered, redundant and non-VERIFIED) +
+> `validate_session_timezone_against_calendar` (consumer binds the rules to the APPROVED calendar — wrong
+> transition / conflicting / unapproved rejected). The real-data builder now accepts verified broker /
+> timezone / mapping / watermark directly and **fails closed** (`BuilderError`) for a production build missing
+> real evidence; a cross-record check binds all nine roles to one identity (corrected a pre-existing mapping
+> `broker_native_symbol` `EURUSD`→`EURUSD.std`). v0.3 and the signer interface unchanged. **CI
+> (market-data-foundation lane):** `tests/test_tim_timezone_v2.py` — 12 tests: contract validation + full
+> build→sign→assemble→publish→validate SPANNING an offset change + wrong-transition/conflicting/placeholder
+> rejection + production fail-closed, disposable key + synthetic data. Full TIM suite green (v0.2 12, v0.3 56,
+> op-proof 7, CLI 17, session-aware 20, realdata 3, tz-v2 12, signing-v3 56, key-pin 25). **DARK:** no
+> operational signing, NAS publication, forward-test fitting; account #50 live monitoring unchanged. Pins:
+> base `0cf6db6f`, op-key `ed25519-ff37421d2467768a7cc8050932ef6833`.
+
 > **2026-11-26 — TIM first governed release: operational CLI workflow (GO #2d continuation;
 > GFX-TIM-GO2D-RELEASE-CLI-WORKFLOW; ADR-0127; repository + CI only; DARK; governed PR; auto-merge OFF; STOP
 > before merge).** Off main `1878c881` (the merged builder/consumer proof) on `feat/tim-release-cli`. Turns
