@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "handoff_id": "GFX-EVD-TIM-RELEASE-CLI-RECEIPT-HONESTY",
+  "packet_id": "GFX-TIM-GO2D-RELEASE-CLI-RECEIPT-HONESTY",
+  "created_at_utc": "2026-11-28T00:00:00Z",
+  "branch": "claude/tim-release-cli-receipt-classification-34a62e",
+  "base_commit": "a09f3311a705779f2cb7268a390bcc4efa41b1d0",
+  "head_commit": null,
+  "environment": {
+    "mode": "repository-only + CI; synthetic_test_only",
+    "authoritative_decision": "Receipt-honesty correction to the GO #2d operational-release CLI (tools/tim_release_cli.py; ADR-0127). The assemble and publish producer receipts hardcoded synthetic_data=true (a synthetic-first design default) and the ambiguous real_signing_key/real_nas='none'. For the first OPERATIONAL (non-synthetic) IS6FX v0.4 release those producer receipts were cosmetically false. This change makes the two receipts report the VERIFIED manifest dataset classification (bool(manifest.synthetic), the exact source _seal and the consumer already use) and the signing-key status derived from the VERIFIED signature envelope (sig.synthetic), and replaces the ambiguous fields with accurately-named ones (signing_key_status, cli_handles_private_key). RECEIPT-ONLY: the sealed artefacts (manifest.json, manifest.sig.json, READY) and ALL verification/sealing behaviour are byte-for-byte / behaviourally unchanged. cmd_build's receipt is unchanged (build only ever builds synthetic data).",
+    "additive": true,
+    "receipt_only_change": true,
+    "sealed_artifacts_or_verification_behaviour_changed": false,
+    "signing_primitive_added_to_repository": false,
+    "real_operational_key_used": false,
+    "real_nas_or_network_or_mt5_or_broker_or_credential": false,
+    "live_task_registration_or_rights_change": false,
+    "live_publication_or_consumer_acceptance": false,
+    "private_key_in_repo_tests_fixtures": false,
+    "committed_operational_trust_store_unchanged": true,
+    "frozen_v0_2_v0_3_contracts_unchanged": true
+  },
+  "ci": {
+    "provider": "github-actions",
+    "workflow_name": "CI",
+    "lane": "market-data-foundation (Python 3.14 + DuckDB). The CLI workflow test runs unchanged via `python -m unittest discover -s tests -p 'test_tim_release_cli.py'`; no CI workflow change. The governance (stdlib) and v0.3 verifier/contract lanes are unchanged."
+  },
+  "commands": [
+    "python -m unittest discover -s tests -p 'test_tim_release_cli.py' -v",
+    "python -m unittest discover -s tests -p 'test_tim_release_operational_proof.py' -v",
+    "python3 scripts/check_no_secrets.py",
+    "python3 scripts/check_evidence_manifests.py",
+    "make governance-check"
+  ],
+  "expected_results": [
+    "assemble and publish producer receipts report synthetic_data == bool(manifest.synthetic) (the VERIFIED manifest classification; fail-closed default true when absent) rather than a hardcoded true, and a signing_key_status derived from the VERIFIED signature envelope (operational iff the envelope is not the synthetic placeholder). The ambiguous real_signing_key / real_nas = 'none' are replaced: dataset classification (synthetic_data) from the manifest, signing-key status (signing_key_status, plus signature_synthetic / signing_key_id / public_key_fingerprint) from the envelope, and the always-true honesty invariant restated as cli_handles_private_key = false. Receipts stay value-blind (reason codes, PUBLIC digests/fingerprints, counts, release-relative paths only).",
+    "A SYNTHETIC-classified release (manifest.synthetic = true, operational signature) reports assemble/publish synthetic_data = true, signing_key_status = 'operational', signature_synthetic = false, cli_handles_private_key = false. A REAL-classified release (manifest.synthetic = false, same operational signature) reports synthetic_data = false with the identical signing-key status — the two classifications are independent. The consumer validate receipt (unchanged code) already reports synthetic_data = bool(manifest.synthetic) and agrees.",
+    "The sealed artefacts (manifest.json, manifest.sig.json, READY) and every verification/sealing path (verify_operational_release_signature_v3, _seal, the consumer validate path) are byte-for-byte / behaviourally unchanged; cmd_build's receipt is unchanged; the committed operational trust store and the frozen v0.2/v0.3 contracts are unchanged; secret scan no findings; evidence linter PASS; make governance-check green."
+  ],
+  "actual_results": [
+    "tests/test_tim_release_cli.py: Ran 18 tests OK (was 17; added test_real_classified_receipts). test_full_flow_accepts now asserts the new fields for a synthetic-classified release (assemble + publish: synthetic_data=true, signing_key_status='operational', signature_synthetic=false, cli_handles_private_key=false, signing_key_id/public_key_fingerprint surfaced on publish; consumer synthetic_data=true). test_real_classified_receipts builds a real-classified candidate (flip manifest.synthetic->false, re-canonicalise manifest.json, re-bind request.fields.json's manifest_digest, disposable signer re-signs over the new manifest) and asserts assemble + publish synthetic_data=false with signing_key_status='operational', and consumer acceptance with synthetic_data=false. All other failure checks (wrong key, expired window, tampered signature, mismatched manifest, altered files, already-sealed, overwrite refusal, mount identity + opt-out, interrupted publication -> missing_ready, cleanup-on-failure, tampered published file, write-free consumer, root_within_repo) unchanged and green.",
+    "Concrete receipt fields (disposable key; synthetic payload; signing-key status is 'operational' because assemble only ever seals an operational signature). SYNTHETIC-classified -> assemble {synthetic_data: true, signature_synthetic: false, signing_key_status: 'operational', cli_handles_private_key: false}; publish {synthetic_data: true, signature_synthetic: false, signing_key_status: 'operational', signing_key_id + public_key_fingerprint surfaced, cli_handles_private_key: false, mount_is_local_substitute: true}. REAL-classified -> identical except synthetic_data: false on both receipts.",
+    "tests/test_tim_release_operational_proof.py: Ran 7 tests OK (shares the build module; no regression). python3 scripts/check_no_secrets.py: no findings. python3 scripts/check_evidence_manifests.py: PASS. make governance-check: green (exit 0).",
+    "This manifest is authored at commit time; head_commit is null until the squash merge. The exact head SHA + CI run are recorded on the PR and in the TIM Notion master record (PM-owned)."
+  ],
+  "status": "PASS",
+  "limitations": [
+    "Repository + CI ONLY. DARK. This is a RECEIPT-ONLY correction: no operational signing run, live task registration, rights change, NAS publication or consumer acceptance. No merge beyond this scope without PM/Sponsor sequencing (auto-merge OFF; STOP at PR readiness).",
+    "The CLI still adds NO signing primitive (the producer signs; TIM verifies — ADR-0070). In CI the signature is a DISPOSABLE ephemeral Ed25519 key signed by a TEST-ONLY pure-python RFC-8032 signer in tests/test_tim_release_cli.py; the committed operational trust store is untouched.",
+    "The REAL-classified test release exercises the manifest CLASSIFICATION path only (manifest.synthetic = false); its payload is still the reused synthetic v0.3 fixture — no real market data is fabricated, and no real-data release is produced by this change.",
+    "The already-published first operational IS6FX v0.4 release is not rewritten by this change. Its authoritative manifest/envelope/READY and the consumer receipts already reported synthetic=false correctly; only the producer-side assemble/publish receipts carried the cosmetically-false field, which this change fixes for future producer runs."
+  ],
+  "artefact_locations": [
+    "tools/tim_release_cli.py (CHANGED; cmd_assemble + cmd_publish receipt dicts only — verified-manifest dataset classification + verified-envelope signing-key status; sealing/verification unchanged; cmd_build unchanged)",
+    "tests/test_tim_release_cli.py (CHANGED; test_full_flow_accepts updated to the new receipt fields; new test_real_classified_receipts + _real_classified_candidate helper; canonical_json_bytes import)",
+    "evidence/manifests/GFX-EVD-TIM-RELEASE-CLI-RECEIPT-HONESTY.json (this manifest)",
+    "docs/STATUS.md (CHANGED; one additive status entry)"
+  ],
+  "checksums": {
+    "tools/tim_release_cli.py": "sha256:0c535502cba4a9632e24fab9ae8717a55da75479231b332dc0dbbe80c92403fe",
+    "tests/test_tim_release_cli.py": "sha256:1a4388e3c5ccfa7e903137e985963a571f1de5c81dc3314a303d71c1c72e3110"
+  },
+  "reviewer": "Author self-review. RECEIPT-ONLY change: the two producer receipts now report the VERIFIED manifest dataset classification (bool(manifest.synthetic) — the same source _seal and the consumer validate path use) and the signing-key status derived from the VERIFIED signature envelope (sig.synthetic), replacing the hardcoded synthetic_data=true and the ambiguous real_signing_key/real_nas='none'. The honesty invariant (the CLI handles no private key) is preserved and renamed to the literally-true cli_handles_private_key=false, NOT conflated with the release-specific signing-key status. Both the synthetic-classified and real-classified paths are exercised end-to-end (assemble + publish + validate) with a disposable ephemeral key and a local mount substitute. The sealed artefacts and all verification/sealing behaviour are unchanged; cmd_build is out of scope and unchanged; the committed operational trust store and frozen v0.2/v0.3 contracts are unchanged; secret scan + evidence linter clean; make governance-check green. DARK; auto-merge OFF; STOP at PR readiness."
+}

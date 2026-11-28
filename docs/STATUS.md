@@ -1,5 +1,28 @@
 # GuvFX — Project Status
 
+> **2026-11-28 — TIM release-CLI receipt honesty (GFX-TIM-GO2D-RELEASE-CLI-RECEIPT-HONESTY; receipt-only
+> correction to ADR-0127; repository + CI only; DARK; governed PR; auto-merge OFF; STOP before merge).** Off
+> canonical main `a09f3311` on `claude/tim-release-cli-receipt-classification-34a62e`. The GO #2d operational
+> CLI's **assemble** and **publish** producer receipts hardcoded `synthetic_data: true` (a synthetic-first
+> default) and the ambiguous `real_signing_key` / `real_nas = "none"`; for the first OPERATIONAL (non-synthetic)
+> IS6FX v0.4 release those two producer receipts were cosmetically false (the authoritative
+> manifest/envelope/READY and the consumer receipts were already correct). Fix (receipt dicts ONLY in
+> `tools/tim_release_cli.py`): report `synthetic_data = bool(manifest.synthetic)` — the exact VERIFIED source
+> `_seal` and the consumer already use (fail-closed default true) — and a `signing_key_status` derived from the
+> VERIFIED signature envelope (`operational` iff not the synthetic placeholder); publish now also surfaces
+> `signature_synthetic` / `signing_key_id` / `public_key_fingerprint` consistently with assemble. The ambiguous
+> fields are replaced by accurately-named ones, including the always-true `cli_handles_private_key: false` (the
+> CLI performs no signing and handles no private key — NOT conflated with the release-specific signing-key
+> status). **RECEIPT-ONLY:** the sealed artefacts (`manifest.json`, `manifest.sig.json`, `READY`) and ALL
+> verification/sealing behaviour are byte-for-byte / behaviourally unchanged; `cmd_build`'s receipt is unchanged
+> (build only ever builds synthetic data). **CI (market-data-foundation lane):** `tests/test_tim_release_cli.py`
+> — 18 tests OK (was 17; added `test_real_classified_receipts` exercising a manifest `synthetic=false` release
+> through assemble→publish→validate; `test_full_flow_accepts` updated to the new fields); GO #2d proof (7)
+> unchanged; secret scan + evidence linter clean; `make governance-check` green. Evidence:
+> `evidence/manifests/GFX-EVD-TIM-RELEASE-CLI-RECEIPT-HONESTY.json`. **DARK:** no operational signing, NAS
+> publication, live task/rights change or real data; the published IS6FX release is not rewritten. Pins: base
+> `a09f3311`.
+
 > **2026-11-28 — TIM v0.4 session timezone-evidence successor (GFX-TIM-TZV2; ADR-0131; repository + CI only;
 > DARK; governed PR; auto-merge OFF; STOP before merge).** Off canonical main `0cf6db6f` (PR #704 landed) on
 > `feat/tim-timezone-evidence-v2`. Closes the ninth evidence role for the IS6FX #50 pilot: the v0.3
