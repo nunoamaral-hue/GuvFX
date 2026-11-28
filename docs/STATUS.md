@@ -1,5 +1,21 @@
 # GuvFX — Project Status
 
+> **2026-11-28 — TIM IS6FX #50 READ-ONLY M1-rates acquisition tool (GFX-TIM-IS6-50-ACQ; repository + CI; fixture-only;
+> NO live acquisition; governed PR; auto-merge OFF; STOP before merge).** Off main `a09f3311` on
+> `claude/tim-is6-rates-acquisition-11106e`. Builds the acquisition TOOL for the preregistered forward test
+> (`c18b3f49…`, addendum `GFX-TIM-IS6-50-FWD-MEANREV-ADDENDUM-01`) — it performs no live acquisition (the window
+> `[2026-11-30,2026-12-19)` is prospective). New import-clean, transport-injected engine
+> `research/market_data/tim_is6_50_acquisition.py` + CLI `tools/tim_is6_50_rates_acquire.py`: EXACT identity binding
+> (`mt5_is6_live_50`/`guvfx_account_50`/`IS6Technologies-Live`/EURUSD(.std)/M1/bid_ohlc/bid; ANY mismatch fails closed,
+> probe before+after), completed-bar anchoring, bounded overlap-by-one paging with dedupe + fail-closed conflict,
+> coverage gates (≥15000 bars AND ≥10 days ≥600), PIT chain, immutable atomic landing + quarantine, and an
+> `acquisition_watermark_v1`; raw NDJSON matches `tim_session_release_builder._ndjson`. Reuses the committed v2
+> contracts + `agent_client`/`storage`/`config`; no MetaTrader5/HTTP (isolation test). CI (governance lane):
+> `tests/test_tim_is6_50_acquisition.py` — 26 OK (fixture-only; forward window absent). **Cache-retention finding
+> REPORTED** (not executed): full-window retention plausible but NOT guaranteed → recommend bounded incremental daily
+> collection behind a hard leakage barrier (`docs/TIM_IS6_50_ACQUISITION.md` §5). 7-file diff; migration-free; DARK.
+> Live collection Red-gated + blocked on the unbuilt host `copy_rates_range` range endpoint + identity probe.
+
 > **2026-11-28 — TIM v0.4 session timezone-evidence successor (GFX-TIM-TZV2; ADR-0131; repository + CI only;
 > DARK; governed PR; auto-merge OFF; STOP before merge).** Off canonical main `0cf6db6f` (PR #704 landed) on
 > `feat/tim-timezone-evidence-v2`. Closes the ninth evidence role for the IS6FX #50 pilot: the v0.3
