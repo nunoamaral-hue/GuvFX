@@ -289,7 +289,15 @@ def cmd_assemble(args) -> int:
         "verify_reason": result.reason, "altered_files": False, "ready_written_last": True,
         "evidence_references": len(manifest.get("evidence", {})), "file_count": len(manifest["files"]),
         "trust_store": "explicit" if args.trust_store else "pinned",
-        "synthetic_data": True, "real_signing_key": "none",
+        # Dataset classification from the VERIFIED manifest — the exact source _seal and the consumer use
+        # (fail-closed default True when absent); NOT a hardcoded assumption.
+        "synthetic_data": bool(manifest.get("synthetic", True)),
+        # Signing-key status from the VERIFIED signature envelope: operational iff the envelope is not the
+        # synthetic placeholder (signature_synthetic above is the raw flag; this is its named status).
+        "signing_key_status": "operational" if sig["synthetic"] is False else "synthetic",
+        # Honesty invariant (independent of the release): this CLI performs NO signing and handles NO private
+        # key. Literally true — do NOT conflate with the release-specific signing-key status above.
+        "cli_handles_private_key": False,
     }
     _emit(receipt, args.receipt)
     return 0
@@ -378,13 +386,30 @@ def cmd_publish(args) -> int:
 
     # Success: write READY to the destination LAST.
     shutil.copyfile(os.path.join(candidate, "READY"), os.path.join(dest_rel, "READY"))
+    # Surface the VERIFIED signing-key status from the sealed signature envelope (read-only; the candidate
+    # was already verified + sealed by assemble). Value-blind: only the public key id/fingerprint and the
+    # synthetic/operational classification — never signature or key bytes.
+    try:
+        sig = V.strict_json_loads_v0_3(_read_bytes(os.path.join(candidate, "manifest.sig.json")))
+    except Exception:
+        raise CliError("signature_unreadable")
+    if not isinstance(sig, dict):
+        raise CliError("signature_shape")
     receipt = {
         "receipt_type": "producer", "stage": "publish", "result": "published", "release_id": release_id,
         "scope": scope, "ready_written_last": True, "consumer_visible": True,
         "identity_verified": bool(identity_verified), "expected_identity": args.expect_identity or PUBLISH_IDENTITY_DEFAULT,
         "published_file_count": len(copied) + 1, "all_destination_hashes_ok": True,
         "mount_is_local_substitute": bool(args.local_substitute),
-        "manifest_digest": sha256_hex(manifest_bytes), "synthetic_data": True, "real_nas": "none",
+        "manifest_digest": sha256_hex(manifest_bytes),
+        # Dataset classification from the VERIFIED manifest; signing-key status + public key id/fingerprint
+        # from the sealed envelope (consistent with assemble). The CLI handles no private key and writes only
+        # to the operator-provided mount (mount_is_local_substitute above reports whether it is a substitute).
+        "synthetic_data": bool(manifest.get("synthetic", True)),
+        "signature_synthetic": sig["synthetic"],
+        "signing_key_status": "operational" if sig["synthetic"] is False else "synthetic",
+        "signing_key_id": sig["signing_key_id"], "public_key_fingerprint": sig["public_key_fingerprint"],
+        "cli_handles_private_key": False,
     }
     _emit(receipt, args.receipt)
     return 0
