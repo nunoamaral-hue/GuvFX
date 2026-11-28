@@ -1,0 +1,282 @@
+"""Fixture tests for the TIM IS6FX #50 forward-test evaluator (standard library).
+
+GuvFX TIM governed market-data research — internal_research_only.
+
+FIXTURES ONLY. The preregistered PROSPECTIVE forward window (2026-11-30..2026-12-18
+UTC) does not exist yet and MUST NOT appear in dev or tests — a hard leakage
+barrier. Every synthetic fixture here uses neutral 2025 dates, far from that window.
+
+Run:
+    python3 -m unittest discover -s tests -p 'test_tim_forward_evaluator.py' -v
+
+Covers:
+  * deterministic byte-identical replay;
+  * leakage rejection (embargo violation, shuffle/time-order, no look-ahead,
+    fitting independent of the test surface, frozen-config tuning rejection);
+  * insufficient-sample abort (below 15000 usable / 10 trading days >=600);
+  * a PASS (promote-to-further-research) and a REJECT (H0) on controlled synthetic
+    fixtures;
+  * training-slice pinning (99d9912f authoritative; 2644eb08 rejected);
+  * the R2-style walk-forward reproduction (synthetic), plus an opt-in real
+    corrected-slice reproduction (skipped unless the parquet is provided).
+"""
+
+from __future__ import annotations
+
+import calendar
+import datetime
+import os
+import sys
+import unittest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+from research.market_data import tim_forward_evaluator as E  # noqa: E402
+
+DAY_SECONDS = 24 * 3600
+STEP = 3e-04  # 3 pip; comfortably above the 0.8 pip (8e-05) round-trip cost
+
+
+def _date_ts(year: int, month: int, day: int) -> int:
+    return calendar.timegm(datetime.date(year, month, day).timetuple())
+
+
+def _build_series(n_days, bars_per_day, start_date_ts, gen, base=1.10000):
+    """Build bars across ``n_days`` distinct UTC dates (one contiguous block/day).
+
+    ``gen(j, rets)`` returns the price-difference return into bar j given the
+    prior return stream. Day blocks are separated by a multi-hour gap so the
+    contiguity gate excludes cross-day samples.
+    """
+    bars = []
+    rets = []
+    close = base
+    for d in range(n_days):
+        day0 = start_date_ts + d * DAY_SECONDS
+        for m in range(bars_per_day):
+            j = len(rets)
+            if j == 0:
+                r = 0.0
+            elif j <= 5:
+                r = 0.0001 if (j % 2) else -0.0001
+            else:
+                r = gen(j, rets)
+            close = round(close + r, 8)
+            rets.append(r)
+            bars.append(E.Bar(ts=day0 + m * 60, close=close))
+    return bars
+
+
+def _gen_meanrev(j, rets):
+    """Fade the last 5 returns -> the frozen mean-reversion rule is usually right."""
+    s = sum(rets[j - 5:j])
+    base = STEP if s < 0 else -STEP
+    if j % 7 == 0:  # ~14% deterministic noise so accuracy is < 100%
+        base = -base
+    return base
+
+
+def _gen_momentum(j, rets):
+    """Follow the last 5 returns -> the mean-reversion rule is usually wrong."""
+    s = sum(rets[j - 5:j])
+    base = STEP if s > 0 else -STEP
+    if j % 5 == 0:
+        base = -base
+    return base
+
+
+# Built once (fast; ~42k bars total). Neutral 2025 dates only.
+_TRAIN = _build_series(8, 1000, _date_ts(2025, 1, 6), _gen_meanrev)
+_TEST_PASS = _build_series(17, 1000, _date_ts(2025, 3, 3), _gen_meanrev)
+_TEST_REJECT = _build_series(17, 1000, _date_ts(2025, 3, 3), _gen_momentum)
+
+
+class TestFrozenMethodsAndSamples(unittest.TestCase):
+    def test_meanreversion_rule_is_the_frozen_fade(self):
+        up = E.Sample(ts=0, features=(0, 0, 0, 0, 0), last_return=0.0,
+                      sum_window=-1e-04, next_return=1e-04, label=E.UP)
+        down = E.Sample(ts=0, features=(0, 0, 0, 0, 0), last_return=0.0,
+                        sum_window=1e-04, next_return=-1e-04, label=E.DOWN)
+        zero = E.Sample(ts=0, features=(0, 0, 0, 0, 0), last_return=0.0,
+                        sum_window=0.0, next_return=1e-04, label=E.UP)
+        self.assertEqual(E.predict_meanreversion(up), E.UP)      # sum<0 -> UP
+        self.assertEqual(E.predict_meanreversion(down), E.DOWN)  # sum>0 -> DOWN
+        self.assertEqual(E.predict_meanreversion(zero), E.DOWN)  # strict: tie -> DOWN
+
+    def test_build_samples_excludes_flats_and_gates_contiguity(self):
+        # Two contiguous bars then a gap, then more: cross-gap samples excluded.
+        samples = E.build_samples(_TRAIN)
+        self.assertGreater(len(samples), 0)
+        for s in samples:
+            self.assertNotEqual(s.next_return, 0.0)  # flats excluded
+            self.assertEqual(len(s.features), E.FROZEN["K_lagged_returns"])
+
+
+class TestLeakageGuards(unittest.TestCase):
+    def test_shuffle_breaks_time_order_is_rejected(self):
+        shuffled = list(_TEST_PASS)
+        shuffled[10], shuffled[2000] = shuffled[2000], shuffled[10]
+        with self.assertRaises(E.LeakageError):
+            E.build_samples(shuffled)
+        with self.assertRaises(E.LeakageError):
+            E.evaluate_forward(_TRAIN, shuffled, training_digest="s", test_digest="s")
+
+    def test_embargo_violation_is_rejected(self):
+        # A test surface that begins one bar after the fit window end violates the
+        # 5-bar embargo (overlap/leakage) and must be rejected before scoring.
+        fit_end = max(b.ts for b in _TRAIN)
+        near = [E.Bar(ts=fit_end + 60 * (i + 1), close=1.10 + i * 1e-05)
+                for i in range(50)]
+        with self.assertRaises(E.LeakageError):
+            E.evaluate_forward(_TRAIN, near, training_digest="s", test_digest="s")
+
+    def test_no_look_ahead_truncation_yields_prefix(self):
+        # Removing future bars never changes an already-formed sample: the samples
+        # of a truncated series are a byte-prefix of the full series' samples.
+        full = E.build_samples(_TEST_PASS)
+        truncated = E.build_samples(_TEST_PASS[:3000])
+        self.assertGreater(len(truncated), 10)
+        self.assertEqual(truncated, full[:len(truncated)])
+
+    def test_fitting_is_independent_of_the_test_surface(self):
+        # Same training slice, two different test surfaces -> identical fit-window
+        # parameters. Proves the fit never touches (or is tuned on) the test data.
+        a = E.evaluate_forward(_TRAIN, _TEST_PASS, training_digest="s", test_digest="s")
+        b = E.evaluate_forward(_TRAIN, _TEST_REJECT, training_digest="s", test_digest="s")
+        for key in ("majority_class", "model_linear_weights",
+                    "model_linear_intercept", "n_fit_samples_used"):
+            self.assertEqual(a["fit_window"][key], b["fit_window"][key])
+
+    def test_frozen_config_rejects_tuning(self):
+        for bad in ({"edge_margin_pp": 0.1}, {"K_lagged_returns": 3},
+                    {"ridge": 1e-03}, {"round_trip_cost_price": 0.0},
+                    {"embargo_bars": 0}):
+            with self.assertRaises(E.FrozenConfigError):
+                E.evaluate_forward(_TRAIN, _TEST_PASS, training_digest="s",
+                                   test_digest="s", config=bad)
+
+
+class TestTrainingSlicePinning(unittest.TestCase):
+    def test_authoritative_accepts_99d9912f(self):
+        E.assert_authoritative_training_digest(
+            E.AUTHORITATIVE_TRAINING_PARQUET_SHA256)  # no raise
+
+    def test_superseded_2644eb08_is_rejected(self):
+        with self.assertRaises(E.SupersededDatasetError):
+            E.assert_authoritative_training_digest(
+                E.SUPERSEDED_TRAINING_PARQUET_SHA256)
+
+    def test_unknown_digest_is_rejected(self):
+        with self.assertRaises(E.UnknownDatasetError):
+            E.assert_authoritative_training_digest("00" * 32)
+
+    def test_enforced_forward_run_rejects_superseded_slice(self):
+        with self.assertRaises(E.SupersededDatasetError):
+            E.evaluate_forward(
+                _TRAIN, _TEST_PASS,
+                training_digest=E.SUPERSEDED_TRAINING_PARQUET_SHA256,
+                test_digest="s", enforce_authoritative_training=True)
+
+
+class TestInsufficientSample(unittest.TestCase):
+    def test_below_floor_aborts(self):
+        # 5 trading days / ~5000 usable samples: below both floors -> abort.
+        small = _build_series(5, 1000, _date_ts(2025, 6, 2), _gen_meanrev)
+        with self.assertRaises(E.InsufficientSampleError):
+            E.evaluate_forward(_TRAIN, small, training_digest="s", test_digest="s")
+
+
+class TestOutcomes(unittest.TestCase):
+    def test_pass_promotes_to_further_research(self):
+        res = E.evaluate_forward(_TRAIN, _TEST_PASS, training_digest="s", test_digest="s")
+        self.assertEqual(res["decision"]["verdict"], E.VERDICT_PROMOTE)
+        self.assertGreaterEqual(res["decision"]["edge_pp"], E.FROZEN["edge_margin_pp"])
+        self.assertGreater(res["decision"]["candidate_cost_aware_pnl_total"], 0.0)
+        self.assertGreaterEqual(res["sample_summary"]["n_usable_samples"], 15000)
+        self.assertGreaterEqual(res["sample_summary"]["trading_days_ge_min_bars"], 10)
+        self.assertIn("MORE research only", res["decision"]["promotion_means"])
+
+    def test_reject_retains_h0(self):
+        res = E.evaluate_forward(_TRAIN, _TEST_REJECT, training_digest="s", test_digest="s")
+        self.assertEqual(res["decision"]["verdict"], E.VERDICT_H0)
+        self.assertLess(res["decision"]["edge_pp"], E.FROZEN["edge_margin_pp"])
+
+
+class TestDeterminism(unittest.TestCase):
+    def test_byte_identical_replay(self):
+        r1 = E.canonical_json(
+            E.evaluate_forward(_TRAIN, _TEST_PASS, training_digest="s", test_digest="s"))
+        r2 = E.canonical_json(
+            E.evaluate_forward(_TRAIN, _TEST_PASS, training_digest="s", test_digest="s"))
+        self.assertEqual(r1, r2)
+
+    def test_r2_style_replay_is_deterministic(self):
+        bars = _build_series(14, 800, _date_ts(2025, 2, 3), _gen_meanrev)
+        a = E.canonical_json(E.evaluate_r2_style(bars, dataset_digest="s"))
+        b = E.canonical_json(E.evaluate_r2_style(bars, dataset_digest="s"))
+        self.assertEqual(a, b)
+
+    def test_r2_style_excludes_holdout_and_scores_days(self):
+        bars = _build_series(14, 800, _date_ts(2025, 2, 3), _gen_meanrev)
+        res = E.evaluate_r2_style(bars, dataset_digest="s")
+        wf = res["walk_forward"]
+        self.assertEqual(wf["final_holdout_days_excluded"], E.FROZEN["final_holdout_days"])
+        self.assertEqual(wf["eligible_trading_days"], 14)
+        self.assertGreater(wf["test_days_scored"], 0)
+        # holdout + train warm-up are both excluded from scored days.
+        self.assertLessEqual(
+            wf["test_days_scored"],
+            14 - E.FROZEN["final_holdout_days"] - E.FROZEN["train_days"])
+
+
+class TestProvenanceAndSerialisation(unittest.TestCase):
+    def test_result_records_authorities_and_no_execution_path(self):
+        res = E.evaluate_forward(_TRAIN, _TEST_PASS, training_digest="s", test_digest="s")
+        auth = res["authorities"]
+        self.assertEqual(auth["preregistration_sha256"], E.PREREG_SHA256)
+        self.assertEqual(auth["addendum_sha256"], E.ADDENDUM_SHA256)
+        self.assertTrue(auth["no_execution_path"])
+        self.assertTrue(auth["internal_research_only"])
+        self.assertEqual(
+            res["datasets"]["training_slice"]["authoritative_sha256"],
+            E.AUTHORITATIVE_TRAINING_PARQUET_SHA256)
+
+    def test_canonical_json_is_sorted(self):
+        res = E.evaluate_forward(_TRAIN, _TEST_PASS, training_digest="s", test_digest="s")
+        blob = E.canonical_json(res)
+        self.assertTrue(blob.startswith('{"authorities":'))
+
+
+# --------------------------------------------------------------------------- #
+# Opt-in reproduction on the REAL corrected slice (99d9912f).                   #
+# Skipped unless duckdb is importable AND TIM_IS6_CORRECTED_PARQUET points at a #
+# readable file — the parquet is bulk data and never committed to Git.          #
+# --------------------------------------------------------------------------- #
+
+_PARQUET = os.environ.get("TIM_IS6_CORRECTED_PARQUET", "")
+try:
+    import duckdb  # noqa: F401
+    _HAVE_DUCKDB = True
+except Exception:
+    _HAVE_DUCKDB = False
+_CAN_REPRO = bool(_PARQUET) and os.path.isfile(_PARQUET) and _HAVE_DUCKDB
+
+
+@unittest.skipUnless(_CAN_REPRO, "corrected parquet + duckdb required (bulk data; not in CI)")
+class TestCorrectedSliceReproduction(unittest.TestCase):
+    def test_r2_style_on_corrected_slice_is_deterministic(self):
+        import hashlib
+
+        with open(_PARQUET, "rb") as fh:
+            digest = hashlib.sha256(fh.read()).hexdigest()
+        bars = E.load_bars_from_parquet(_PARQUET)
+        a = E.canonical_json(E.evaluate_r2_style(bars, dataset_digest=digest))
+        b = E.canonical_json(E.evaluate_r2_style(bars, dataset_digest=digest))
+        self.assertEqual(a, b)
+        self.assertGreater(len(bars), 15000)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

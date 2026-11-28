@@ -1,5 +1,24 @@
 # GuvFX — Project Status
 
+> **2026-11-28 — TIM IS6FX #50 forward-test EVALUATOR (GFX-TIM-IS6-50-FWD-MEANREV; repository + CI only;
+> internal_research_only; governed PR; auto-merge OFF; STOP before merge).** Off main `a09f3311` on
+> `feat/tim-is6-50-forward-evaluator`. A deterministic, standard-library evaluator implementing the FROZEN
+> preregistered methods EXACTLY (`research/market_data/tim_forward_evaluator.py`): baseline_majority /
+> baseline_persistence, rule_momentum, rule_meanreversion (UP iff sum of last 5 contiguous 1-min returns < 0 —
+> fade), model_linear (ridge K=5, λ=1e-08). Fit-once (majority + model_linear) on the last 5 trading days of the
+> frozen prior slice and NEVER refit on fresh data; contiguity-gated next-bar labels (flats excluded); embargo
+> 5 bars; ~0.8 pip (8e-05) per-directional-bar cost → cost_aware_pnl. Decision: promote to FURTHER RESEARCH iff
+> OOS accuracy ≥ best_baseline + 1.0pp AND cost_aware_pnl > 0, else H0 — promotion means MORE research only,
+> NEVER paper/live. **No execution path**: emits a verdict + metrics only; never places/sizes/approves an order.
+> Training slice pinned to the corrected `99d9912f`; the superseded `2644eb08` rejected. 20 stdlib fixture tests
+> (byte-identical replay; leakage/embargo/shuffle/look-ahead rejection; fit-independent-of-test;
+> frozen-config-tuning rejection; insufficient-sample abort; a PASS and a REJECT; 99d9912f pinning) green on
+> CPython 3.11 and 3.14; the prospective window (2026-11-30..12-18 UTC) is excluded from all dev + test data.
+> R2-style reproduction on the corrected `99d9912f` slice: mean-reversion edge **+0.3366pp** (< 1.0pp margin),
+> cost-aware PnL **−1.766** → **H0_RETAINED** (reproduces the recorded +0.33pp "noise"). Scope: the EVALUATOR
+> only; running the prospective forward evaluation is a later, separately Sponsor-gated step. 4 files (+ CI step
+> + evidence `GFX-EVD-TIM-IS6-50-FORWARD-EVALUATOR`). Migration-free. DARK; auto-merge OFF; STOP before merge.
+
 > **2026-11-28 — TIM v0.4 session timezone-evidence successor (GFX-TIM-TZV2; ADR-0131; repository + CI only;
 > DARK; governed PR; auto-merge OFF; STOP before merge).** Off canonical main `0cf6db6f` (PR #704 landed) on
 > `feat/tim-timezone-evidence-v2`. Closes the ninth evidence role for the IS6FX #50 pilot: the v0.3

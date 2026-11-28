@@ -1,5 +1,64 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-11-28 — TIM IS6FX #50 forward-test EVALUATOR (GFX-TIM-IS6-50-FWD-MEANREV; repository + CI; migration-free; internal_research_only; PR; NOT merged)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-IS6-50-FORWARD-EVALUATOR
+Packet ID: GFX-TIM-IS6-50-FWD-MEANREV (deterministic forward-test EVALUATOR only)
+Status: PARTIAL (PR ready; auto-merge OFF; STOP before merge). Local acceptance green; CI to be driven to
+        terminal at the full PR head.
+
+Scope / verified fact:
+  - New deterministic, standard-library evaluator (research/market_data/tim_forward_evaluator.py) that
+    implements the FROZEN preregistered methods EXACTLY (prereg c18b3f49, addendum 23aedf0e, frozen config
+    3009b9a5): baseline_majority, baseline_persistence (sign of last return), rule_momentum,
+    rule_meanreversion (UP iff sum of last 5 contiguous 1-min returns < 0), model_linear (ridge K=5, λ=1e-08,
+    closed-form). Fit-once (majority + model_linear) on the last 5 trading days of the frozen prior slice,
+    never refit on fresh data; contiguity-gated next-bar labels, flats excluded; embargo 5 bars; 8e-05
+    per-directional-bar cost → cost_aware_pnl. Decision: promote to FURTHER RESEARCH iff OOS accuracy ≥
+    best_baseline + 1.0pp AND cost_aware_pnl > 0, else H0. Promotion = MORE research only, never paper/live.
+  - NO EXECUTION PATH: verdict + metrics only; the module places/sizes/approves no order and holds no
+    trading/paper/shadow/broker code.
+  - Training slice pinned to the corrected 99d9912f; the superseded 2644eb08 rejected (both the digest guard
+    and the enforced forward-run path).
+  - Tests (tests/test_tim_forward_evaluator.py, stdlib-only): deterministic byte-identical replay; leakage
+    rejection (embargo violation, shuffle/time-order, no look-ahead, fit independent of test surface,
+    frozen-config tuning rejected); insufficient-sample abort (< 15000 usable / < 10 days ≥600); a PASS
+    (PROMOTE) and a REJECT (H0) on controlled synthetic fixtures; 99d9912f pinning. 20 tests, 1 skipped
+    (real-parquet reproduction; bulk data not in Git). Green on CPython 3.11 and 3.14.
+  - The PROSPECTIVE forward window (2026-11-30..2026-12-18 UTC) appears in NO dev or test data; fixtures use
+    neutral 2025 synthetic dates (hard leakage barrier).
+
+Reproduction (corrected-slice R2-style; tools/tim_forward_evaluator_repro.py, duckdb research venv):
+  - 99d9912f (35997 bars, 17 scored test days, 22280 pooled samples): rule_meanreversion accuracy 0.503142 vs
+    best baseline (majority 0.499776) → edge +0.3366pp (< 1.0pp) AND cost-aware PnL −1.76636 (<0) →
+    H0_RETAINED. This REPRODUCES the recorded R2 "+0.33pp noise" figure.
+  - Assumption vs fact: the recorded +0.33pp was computed on the SUPERSEDED pre-correction slice 2644eb08
+    (per study_r2_frozen_config.json). The original R2 harness was not committed; evaluate_r2_style is a
+    faithful re-implementation of the frozen protocol, not a byte replay.
+  - Flagged for review: the correction is a pure −1h relabel of 7200 timestamps; the timestamp-ordered close
+    sequence is identical, so the candidate verdict is byte-identical on both slices. The ONLY correction-
+    induced metric difference is in the model_linear comparator (3 of 22280 predictions; 0.498339 corrected
+    vs 0.498474 stale; ~0.013pp), from a per-step ridge refit over a relabelled boundary day. It does NOT
+    affect the mean-reversion candidate or the verdict.
+
+Deviations: none from the frozen methods (implemented exactly as registered + amended).
+
+Exact tests / commands:
+  - python3 -m unittest discover -s tests -p 'test_tim_forward_evaluator.py' -v  → 20 OK, 1 skipped
+  - python3.14 -W error::DeprecationWarning (same)  → 20 OK, 1 skipped
+  - python3 scripts/check_evidence_manifests.py  → PASS (118 manifests); scripts/check_no_secrets.py → clean
+  - python3 tools/tim_forward_evaluator_repro.py <99d9912f> <2644eb08>  (duckdb; external data, not in Git)
+
+Branch / commits: feat/tim-is6-50-forward-evaluator off main a09f3311; migration-free; nothing merged;
+  auto-merge OFF.
+
+One bounded next action: drive required CI to terminal at the full PR head, then route to the PM/Sponsor for
+  review. STOP before merge. The prospective forward evaluation remains a later, separately Sponsor-gated step.
+```
+
 ## 2026-11-26 — TIM first governed release: operational CLI workflow (GFX-TIM-GO2D-RELEASE-CLI-WORKFLOW; ADR-0127; repository + CI; migration-free; DARK; PR; NOT merged)
 
 ```

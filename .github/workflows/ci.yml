@@ -247,3 +247,7 @@ jobs:
       - name: GUVFX-TIM v0.4 session timezone-evidence successor (ADR-0131; dated UTC offsets bound to the approved calendar, release spanning an offset change, wrong-transition/conflicting/placeholder rejection, production fail-closed; disposable key, synthetic data)
         run: |
           python -m unittest discover -s tests -p 'test_tim_timezone_v2.py' -v
+
+      - name: GUVFX-TIM IS6FX #50 forward-test evaluator (deterministic replay, leakage/embargo/shuffle/look-ahead rejection, insufficient-sample abort, PASS + REJECT verdicts, 99d9912f training-slice pinning; synthetic fixtures, no real data, no execution path)
+        run: |
+          python -m unittest discover -s tests -p 'test_tim_forward_evaluator.py' -v

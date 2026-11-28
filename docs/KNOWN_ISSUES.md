@@ -2,6 +2,26 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟢 TIM IS6 #50 forward evaluator — sharp edges (GFX-TIM-IS6-50-FWD-MEANREV, 2026-11-28)
+
+- **Corrected vs stale slice give the SAME mean-reversion verdict.** The normalization correction that
+  produced `99d9912f` from `2644eb08` only relabels 7200 timestamps by −1h; the timestamp-ordered close
+  sequence is identical, so the R2-style candidate metrics and verdict are byte-identical on both slices
+  (edge +0.3366pp → H0). The ONLY correction-induced difference is in the `model_linear` comparator (3 of
+  22280 predictions; ~0.013pp), from a per-step ridge refit over a relabelled boundary day. This is expected,
+  not a bug — but do not read "identical result" as "the correction was a no-op": it is a no-op *for this
+  metric's candidate*, not in general. Always pin the training slice to `99d9912f` (the guard rejects
+  `2644eb08`).
+- **The R2 harness was never committed.** `evaluate_r2_style` is a faithful re-implementation of the frozen
+  protocol (walk-forward train_days=5 / test_days=1, embargo 5, final_holdout_days=3 held out non-decisional),
+  not a byte replay of the original R2 run. Differences from a recorded figure are reported, never forced.
+- **Real-slice reproduction needs external data + duckdb.** `tools/tim_forward_evaluator_repro.py` and the
+  `TestCorrectedSliceReproduction` test need the parquet (bulk data, outside Git) via
+  `TIM_IS6_CORRECTED_PARQUET` and the research venv's duckdb; the test skips in CI. The stdlib fixture suite
+  needs neither.
+- **It never trades.** The evaluator emits a verdict + metrics only; "promote" means MORE research, never
+  paper/live. Do not wire it into any execution/shadow path.
+
 ## 🟢 TIM release CLI — sharp edges for operators (GFX-TIM-GO2D-RELEASE-CLI-WORKFLOW / ADR-0127, 2026-11-26)
 
 - **DARK; it never signs.** `tools/tim_release_cli.py` adds no signing primitive (producer signs; TIM verifies —
