@@ -45,6 +45,57 @@ _CANDLE_DDL = ('event_start_utc TIMESTAMP NOT NULL, event_end_utc TIMESTAMP NOT 
 _CANDLE_COLS = ("event_start_utc", "event_end_utc", "open", "high", "low", "close", "tick_volume", "quality_flags")
 
 
+class BuilderError(Exception):
+    """A v0.4 release build cannot proceed truthfully — e.g. a production (synthetic=False) build is missing a
+    required real evidence record, or the evidence roles disagree about the release identity. Fail closed."""
+
+
+def session_timezone_evidence_from_calendar(calendar, range_start_utc, range_end_utc, source_id, *,
+                                            observed_at_utc, synthetic, dst_authority=None, limitations=None):
+    """Derive a v2 session timezone evidence (ADR-0131) that restates the PINNED calendar's dated UTC-offset
+    rules EXPLICITLY over the release interval. The calendar is the offset AUTHORITY; this makes the timezone
+    ROLE truthful for a broker whose server clock has no single IANA zone (e.g. EET/EEST magnitude on US-DST
+    timing). The record is validated structurally AND cross-checked against the calendar before it is returned."""
+    CAL.validate_calendar(calendar)
+    rules = [dict(r) for r in calendar["utc_offset_rules"]]
+    tz = {"schema_version": "1.0", "source_id": source_id, "calendar_id": calendar["calendar_id"],
+          "calendar_digest": CAL.calendar_digest(calendar), "range_start_utc": range_start_utc,
+          "range_end_utc": range_end_utc, "range_semantics": "[start,end)", "utc_offset_rules": rules,
+          "dst_authority": dst_authority or calendar.get("iana_timezone", "declared_offset_rules"),
+          "timezone_status": "VERIFIED", "observed_at_utc": observed_at_utc,
+          "evidence_digest": sha256_hex(canonical_json_bytes(rules)),
+          "synthetic": bool(synthetic), "non_operational": bool(synthetic),
+          "limitations": limitations if limitations is not None
+          else ([F.SYNTH] if synthetic else ["internal_research_only"])}
+    V4.validate_session_timezone_evidence_v2(tz)
+    V4.validate_session_timezone_against_calendar(tz, calendar, range_start_utc, range_end_utc)
+    return tz
+
+
+def _cross_check_evidence(*, real, source_id, calendar_digest, parquet_sha, range_end, eligibility, broker,
+                          timezone_ev, mapping, watermark):
+    """All nine roles must describe ONE release identity. Deterministic bindings are enforced for every build;
+    the broker<->eligibility server-identity agreement is enforced when both name one."""
+    for name, rec in (("source_eligibility", eligibility), ("broker_server_identity", broker),
+                      ("instrument_mapping", mapping), ("watermark", watermark),
+                      ("timezone_evidence", timezone_ev)):
+        if rec.get("source_id") != source_id:
+            raise BuilderError("%s: source_id does not match the release source_id" % name)
+    if mapping.get("broker_native_symbol") != "EURUSD.std" or mapping.get("canonical_symbol") != SYMBOL:
+        raise BuilderError("instrument_mapping must map EURUSD.std -> %s" % SYMBOL)
+    if watermark.get("canonical_symbol") != SYMBOL:
+        raise BuilderError("watermark canonical_symbol must be %s" % SYMBOL)
+    if watermark.get("last_raw_object_sha256") != parquet_sha:
+        raise BuilderError("watermark last_raw_object_sha256 must bind the delivered Parquet")
+    if watermark.get("watermark_event_end_utc") != range_end:
+        raise BuilderError("watermark watermark_event_end_utc must equal the release range end")
+    if timezone_ev.get("calendar_digest") != calendar_digest:
+        raise BuilderError("timezone_evidence calendar_digest must bind the release calendar")
+    es, bs = eligibility.get("server_identity"), broker.get("server_identity")
+    if es and bs and es != bs:
+        raise BuilderError("broker/eligibility server_identity disagree (%r != %r)" % (bs, es))
+
+
 def _min_iso(epoch_min: int) -> str:
     return _dt.datetime.fromtimestamp(epoch_min * 60, _dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:00Z")
 
@@ -139,7 +190,8 @@ def _defects(rows):
 
 def _assemble(base, *, calendar, rows, parquet_bytes, parquet_sha, parquet_size, range_start_m, range_end_m,
               release_id, source_id, signing_key_id, producer_identity, created_at_utc, key_validity,
-              no_tick_abs, synthetic, eligibility=None, licensing=None):
+              no_tick_abs, synthetic, eligibility=None, licensing=None, broker=None, timezone_ev=None,
+              mapping=None, watermark=None):
     CAL.validate_calendar(calendar)
     rel_dir = os.path.join(base, "staging", release_id)
     os.makedirs(rel_dir, exist_ok=True)
@@ -222,18 +274,39 @@ def _assemble(base, *, calendar, rows, parquet_bytes, parquet_sha, parquet_size,
     V4.validate_session_quality_report_v2(quality)
     _r, q_sha, q_size = SMOKE._write(rel_dir, "quality.json", quality)
 
-    # Reuse the EXISTING eligibility + licensing checks; a real release supplies the approved records, else a fixture.
-    eligibility = eligibility if eligibility is not None else F.source_eligibility(source_id=source_id)
+    # Evidence roles. A production (synthetic=False) build REQUIRES every real record to be supplied directly;
+    # fixtures are only the synthetic (CI) fallback. The timezone role is the v0.4 successor (ADR-0131) derived
+    # from / cross-checked against the bound calendar, NOT a single IANA zone.
+    real = not synthetic
+
+    def required(name, val, factory):
+        if val is not None:
+            return val
+        if real:
+            raise BuilderError("production build (synthetic=False) requires real %s evidence" % name)
+        return factory()
+
+    eligibility = required("source_eligibility", eligibility, lambda: F.source_eligibility(source_id=source_id))
     V.validate_source_eligibility(eligibility)
-    broker = F.broker_server_identity(source_id=source_id); V.validate_broker_server_identity(broker)
-    timezone_ev = F.timezone_evidence_v0_3(source_id=source_id); V.validate_timezone_evidence_v0_3(timezone_ev)
-    licensing = licensing if licensing is not None else F.licensing_evidence(source_id=source_id)
+    broker = required("broker_server_identity", broker, lambda: F.broker_server_identity(source_id=source_id))
+    V.validate_broker_server_identity(broker)
+    timezone_ev = required("timezone_evidence", timezone_ev, lambda: session_timezone_evidence_from_calendar(
+        calendar, range_start, range_end, source_id, observed_at_utc=created_at_utc, synthetic=synthetic))
+    V4.validate_session_timezone_evidence_v2(timezone_ev)
+    V4.validate_session_timezone_against_calendar(timezone_ev, calendar, range_start, range_end)
+    licensing = required("licensing", licensing, lambda: F.licensing_evidence(source_id=source_id))
     V.validate_licensing_evidence(licensing)
-    watermark = {**F2.positive_fixtures()["acquisition_watermark_v1"], "source_id": source_id,
-                 "watermark_event_end_utc": range_end, "last_raw_object_sha256": parquet_sha}
+    watermark = required("watermark", watermark, lambda: {
+        **F2.positive_fixtures()["acquisition_watermark_v1"], "source_id": source_id,
+        "watermark_event_end_utc": range_end, "last_raw_object_sha256": parquet_sha})
     T2.validate_acquisition_watermark(watermark)
-    mapping = {**F2.positive_fixtures()["source_instrument_mapping_v1"], "source_id": source_id}
+    mapping = required("instrument_mapping", mapping,
+                       lambda: {**F2.positive_fixtures()["source_instrument_mapping_v1"], "source_id": source_id,
+                                "broker_native_symbol": "EURUSD.std"})
     T2.validate_source_instrument_mapping(mapping)
+    _cross_check_evidence(real=real, source_id=source_id, calendar_digest=cal_sha, parquet_sha=parquet_sha,
+                          range_end=range_end, eligibility=eligibility, broker=broker, timezone_ev=timezone_ev,
+                          mapping=mapping, watermark=watermark)
 
     def ev(name, obj): return SMOKE._write(rel_dir, name, obj)
     emap = {"source_eligibility": ev("eligibility.json", eligibility),
@@ -256,7 +329,7 @@ def _assemble(base, *, calendar, rows, parquet_bytes, parquet_sha, parquet_size,
         frec("eligibility.json", "source_eligibility", "application/json", "1.0", "0.3.0", emap["source_eligibility"][1], emap["source_eligibility"][2], None),
         frec("broker_server.json", "broker_server_identity", "application/json", "1.0", "0.3.0", emap["broker_server_identity"][1], emap["broker_server_identity"][2], None),
         frec("mapping.json", "instrument_mapping", "application/json", "1.0", "0.2.0", emap["instrument_mapping"][1], emap["instrument_mapping"][2], None),
-        frec("timezone.json", "timezone_evidence", "application/json", "1.0", "0.3.0", emap["timezone_evidence"][1], emap["timezone_evidence"][2], None),
+        frec("timezone.json", "timezone_evidence", "application/json", "1.0", "0.4.0", emap["timezone_evidence"][1], emap["timezone_evidence"][2], None),
         frec("licensing.json", "licensing", "application/json", "1.0", "0.3.0", emap["licensing"][1], emap["licensing"][2], None),
         frec("quality_coverage.json", "quality_coverage", "application/json", "1.0", "0.4.0", cov_sha, cov_size, None),
     ]
@@ -312,8 +385,10 @@ def _assemble(base, *, calendar, rows, parquet_bytes, parquet_sha, parquet_size,
 
 def build_session_release(base, *, calendar, release_id, source_id, signing_key_id, producer_identity,
                           created_at_utc, key_validity, start_utc, count, drop_minutes=(),
-                          verified_no_tick=(), synthetic=True):
-    """Fixture path: generate in-session rows, then assemble."""
+                          verified_no_tick=(), synthetic=True, eligibility=None, licensing=None, broker=None,
+                          timezone_ev=None, mapping=None, watermark=None):
+    """Fixture path: generate in-session rows, then assemble. Evidence overrides allow a REAL assembly path to
+    be exercised over generated rows; a production (synthetic=False) build requires the real records."""
     rows, start_m, end_m = generate_in_session_rows(calendar, start_utc, count, drop_minutes=drop_minutes)
     if not rows:
         raise ValueError("no rows produced")
@@ -323,15 +398,19 @@ def build_session_release(base, *, calendar, release_id, source_id, signing_key_
     return _assemble(base, calendar=calendar, rows=rows, parquet_bytes=pq, parquet_sha=pq_sha, parquet_size=pq_size,
                      range_start_m=start_m, range_end_m=end_m, release_id=release_id, source_id=source_id,
                      signing_key_id=signing_key_id, producer_identity=producer_identity, created_at_utc=created_at_utc,
-                     key_validity=key_validity, no_tick_abs=no_tick_abs, synthetic=synthetic)
+                     key_validity=key_validity, no_tick_abs=no_tick_abs, synthetic=synthetic, eligibility=eligibility,
+                     licensing=licensing, broker=broker, timezone_ev=timezone_ev, mapping=mapping, watermark=watermark)
 
 
 def build_session_release_from_parquet(base, *, parquet_path, calendar, release_id, source_id, signing_key_id,
                                        producer_identity, created_at_utc, key_validity, verified_no_tick_utc=(),
-                                       synthetic=False, eligibility=None, licensing=None):
+                                       synthetic=False, eligibility=None, licensing=None, broker=None,
+                                       timezone_ev=None, mapping=None, watermark=None):
     """Real-data path: ingest a delivered normalized Parquet (any bars; out-of-session preserved) and assemble.
-    The exact Parquet bytes are bound to the signed manifest. ``eligibility``/``licensing`` supply the approved
-    records for a real release (else fixtures)."""
+    The exact Parquet bytes are bound to the signed manifest. For a production (synthetic=False) build EVERY real
+    evidence record (eligibility, licensing, broker, timezone, mapping, watermark) must be supplied; the build
+    fails closed otherwise. ``timezone_ev`` is the v0.4 successor (derive it with
+    ``session_timezone_evidence_from_calendar`` from the SAME approved calendar)."""
     rows, pq, pq_sha, pq_size = read_parquet_rows(parquet_path)
     if not rows:
         raise ValueError("empty parquet")
@@ -342,4 +421,5 @@ def build_session_release_from_parquet(base, *, parquet_path, calendar, release_
                      range_start_m=start_m, range_end_m=end_m, release_id=release_id, source_id=source_id,
                      signing_key_id=signing_key_id, producer_identity=producer_identity, created_at_utc=created_at_utc,
                      key_validity=key_validity, no_tick_abs=no_tick_abs, synthetic=synthetic,
-                     eligibility=eligibility, licensing=licensing)
+                     eligibility=eligibility, licensing=licensing, broker=broker, timezone_ev=timezone_ev,
+                     mapping=mapping, watermark=watermark)

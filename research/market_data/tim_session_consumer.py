@@ -160,10 +160,11 @@ def consumer_validate_v0_4(release_dir, store, calendar_store=None) -> dict:
         if not os.path.isfile(fp) or sha256_hex(_read(fp)) != entry["digest"]["value"]:
             return reject("file_hash_mismatch")
 
+    # The timezone role is the v0.4 successor (ADR-0131), validated separately below against the APPROVED
+    # calendar; the other three v0.3 identity records are validated and bound to this source here.
     try:
         c_ev = {role: V.strict_json_loads_v0_3(_read(os.path.join(release_dir, fname)))
-                for role, fname in (("timezone_evidence", "timezone.json"),
-                                    ("broker_server_identity", "broker_server.json"),
+                for role, fname in (("broker_server_identity", "broker_server.json"),
                                     ("licensing", "licensing.json"), ("source_eligibility", "eligibility.json"))}
         V.validate_release_evidence_identity(manifest, c_ev)
     except (V.ContractError, V.QuarantineRequired):
@@ -201,6 +202,23 @@ def consumer_validate_v0_4(release_dir, store, calendar_store=None) -> dict:
             return reject("quality_report_calendar_not_approved")
     except Exception:
         return reject("session_contract_invalid")
+
+    # (1b) v0.4 timezone evidence successor (ADR-0131): dated UTC offsets that MUST equal the APPROVED
+    # calendar's rules (so a wrong transition date or conflicting offset is rejected) and MUST cover the
+    # release interval. A v0.3 IANA placeholder fails the v2 validator; evidence bound to a different or
+    # unapproved calendar fails the approved-calendar cross-check. Distinct reasons for diagnosis.
+    try:
+        tz_ev = V.strict_json_loads_v0_3(_read(os.path.join(release_dir, "timezone.json")))
+        V4.validate_session_timezone_evidence_v2(tz_ev)
+    except Exception:
+        return reject("timezone_evidence_invalid")
+    try:
+        V4.validate_session_timezone_against_calendar(tz_ev, calendar, coverage["range_start_utc"],
+                                                      coverage["range_end_utc"])
+    except Exception:
+        return reject("timezone_not_approved")
+    if tz_ev["source_id"] != manifest.get("source_id"):
+        return reject("timezone_evidence_identity_mismatch")
 
     # (2) Observed bars come from the ACTUAL research Parquet; the signed NDJSON must match it bar-for-bar.
     try:
