@@ -64,8 +64,16 @@ STAGE_ALL = "ALL"
 
 def owned_accounts(user):
     """The dashboard portfolio universe: the user's OWNED, NON-decommissioned accounts (tombstones excluded).
-    The accounts viewset does not exclude tombstones itself, so this helper is the canonical row source."""
-    return TradingAccount.objects.filter(user=user, disconnected_at__isnull=True).order_by("id")
+    The accounts viewset does not exclude tombstones itself, so this helper is the canonical row source.
+    Research-only accounts (``is_research``) are EXCLUDED so research/study trades never reach a live report."""
+    return TradingAccount.objects.filter(
+        user=user, disconnected_at__isnull=True, is_research=False
+    ).order_by("id")
+
+
+def research_accounts(user):
+    """The user's research-only accounts — the explicit scope for a research report."""
+    return TradingAccount.objects.filter(user=user, is_research=True).order_by("id")
 
 
 def resolve_scope(user, scope: Optional[str]):

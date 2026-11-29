@@ -2,6 +2,41 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟢 Strategy Lab foundation — sharp edges (GFX-TIM-STRATEGY-LAB-FOUNDATION / ADR-0132, 2026-11-29)
+
+- **A submitted Lab run sits QUEUED until a worker drains it.** `run_strategy_lab_worker` is intentionally **not**
+  wired into any live scheduler by this PR (no live scheduling is in scope). Run it manually
+  (`python manage.py run_strategy_lab_worker --once`) or rely on the acceptance tests, which drive the full path. The
+  UI states the QUEUED state honestly rather than fabricating a result.
+- **Datasets are deterministic fixtures only.** `dataset_ref` must start with `synthetic:` / `fixture:`; a real/approved
+  dataset raises `DatasetUnavailableError` (the live/approved dataset path is separately gated). The sealed EURUSD
+  forward window (30 Nov → 00:00 GMT 19 Dec 2026) is refused by construction at spec creation and inside the evaluator.
+- **Pre-existing `backtests` migration drift (NOT introduced here).** `makemigrations --check` locally reports an
+  `AlterField` on `researchobservation` (`id` → BigAutoField, `quality_buckets` help_text). This predates this work;
+  migration `0011_strategy_lab` deliberately contains **only** the Strategy Lab models, and CI's backend job runs
+  `manage.py test` (no `makemigrations --check`), so it is unaffected. Reconcile separately.
+- **Local-only frontend test-env flake.** `npm run lint` runs `vitest` via its `prelint` hook; on some local machines
+  the jsdom `window.localStorage` mock reports `clear is not a function` in `dashboard/localization.test.tsx` and
+  `support/page.test.tsx` (files untouched by this PR), failing at `beforeEach` before any render. CI's clean
+  `npm ci` environment passes these. Validate this PR's frontend locally with `npx eslint <files>` + `npm run build`.
+
+## 🟢 TIM release CLI — sharp edges for operators (GFX-TIM-GO2D-RELEASE-CLI-WORKFLOW / ADR-0127, 2026-11-26)
+
+- **DARK; it never signs.** `tools/tim_release_cli.py` adds no signing primitive (producer signs; TIM verifies —
+  ADR-0070). The signature is produced out of band on the producer host; `assemble`/`validate` default to the
+  **committed pinned** trust store and fail closed (`unknown_signing_key`) for any non-pinned key — intended, not a
+  bug. CI passes an explicit `--trust-store` isolated store for the disposable key.
+- **`build` needs DuckDB; `assemble`/`publish`/`validate` do not.** The heavy synthetic generator (DuckDB) is
+  imported lazily inside `build` only, so the consumer `validate` command is genuinely standalone (duckdb-free) —
+  run it on the Mac mini without the research extras.
+- **`build --root` must be OUTSIDE the repository** (`root_within_repo` otherwise): releases live under a configured
+  data root, never in Git.
+- **Producer-host import resolution + task argument order are proven cross-repo** (producer CI run `45836824153`,
+  not in this repo's lane). This change proves the `request.fields.json` contract + argument order from the
+  controller side; the GuvFX↔producer signing-material lock is `tests/test_tim_signing_cross_repo_lock.py`.
+- **Live run is separately Sponsor-gated.** Operational signing, live task/rights changes, NAS publication and the
+  Mac mini acceptance are the GO #2d live execution packet — see `docs/TIM_FIRST_RELEASE_CLI.md`.
+
 ## 🟡 Lifetime net P&L + portfolio metrics — unknown currency summed as USD — repository-only, NOT merged/deployed (GFX-DASHBOARD-LIFETIME-PNL-CURRENCY-INTEGRITY-163 / ADR-0122, 2026-11-19)
 
 - **What it fixes.** The governed LIFETIME follow-up to GFX-161 (the remaining blank→USD root pattern). In

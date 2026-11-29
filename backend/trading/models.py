@@ -153,6 +153,11 @@ class TradingAccount(models.Model):
 
     is_demo = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
+    # Research-only account (e.g. realised-fill study ingestion). Excluded from the
+    # live portfolio universe (analytics.portfolio.owned_accounts) so research/study
+    # trades never appear in live reports; a research-scoped report queries these
+    # explicitly. Default False preserves every existing account's semantics.
+    is_research = models.BooleanField(default=False)
 
     # TB-3 (Trusted Beta) — durable per-account credential-validation state, so the customer-facing
     # journey can surface Validated / Connection Failed / Technical Error instead of only a transient

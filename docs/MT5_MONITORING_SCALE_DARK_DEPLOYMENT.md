@@ -24,7 +24,7 @@ the three new tables exist and are empty. Rollback: `migrate execution 0036` (dr
 data loss — they were empty and DARK).
 
 ## 3. Build + recreate backend on the merge SHA (flags still OFF)
-`docker build -t guvfx-prod-guvfx-backend:<sha> --build-arg GIT_COMMIT=<sha> /home/ubuntu/guvfx-app/backend`
+`docker build -f /home/ubuntu/guvfx-app/backend/Dockerfile -t guvfx-prod-guvfx-backend:<sha> --build-arg GIT_COMMIT=<sha> /home/ubuntu/guvfx-app` (repo-root context so `research/` ships — ADR-0138)
 then `docker compose up -d --no-deps --force-recreate guvfx-backend` (NEVER `--remove-orphans`). Verify
 `/api/` healthy (401 on unauth = healthy) and `GUVFX_GIT_COMMIT=<sha>`. At this point the subsystem is
 fully inert (master flag OFF).

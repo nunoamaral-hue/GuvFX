@@ -1,0 +1,33 @@
+{
+  "description": "Synthetic reconciled fill stream, EURUSD/USD, start_equity 100000.00. Four closed round-trips (OA partial-filled buy -> OB sell +490; OC buy -> OD sell -206; OE buy -> OF sell +392; OG buy -> OH sell -305) plus one OPEN position (OI buy 30000, never closed). Realised net +371.00; max drawdown 305.00 (peak after OF 100676, trough after OH 100371).",
+  "start_equity": "100000.00",
+  "currency": "USD",
+  "events": [
+    {"event_id": "N_OA", "event_type": "order", "order_id": "OA", "symbol": "EURUSD", "side": "buy", "size": "100000", "time_utc": "2025-03-10T09:00:00Z", "sequence": 0},
+    {"event_id": "A_OA", "event_type": "acknowledgement", "order_id": "OA", "symbol": "EURUSD", "time_utc": "2025-03-10T09:00:01Z", "sequence": 1},
+    {"event_id": "FA1", "event_type": "fill", "order_id": "OA", "symbol": "EURUSD", "filled_qty": "60000", "price": "1.10000", "fee": "2.00", "time_utc": "2025-03-10T09:00:02Z", "sequence": 2},
+    {"event_id": "FA2", "event_type": "fill", "order_id": "OA", "symbol": "EURUSD", "filled_qty": "40000", "price": "1.10000", "fee": "2.00", "time_utc": "2025-03-10T09:00:03Z", "sequence": 3},
+
+    {"event_id": "N_OB", "event_type": "order", "order_id": "OB", "symbol": "EURUSD", "side": "sell", "size": "100000", "time_utc": "2025-03-10T09:05:00Z", "sequence": 4},
+    {"event_id": "A_OB", "event_type": "acknowledgement", "order_id": "OB", "symbol": "EURUSD", "time_utc": "2025-03-10T09:05:01Z", "sequence": 5},
+    {"event_id": "FB1", "event_type": "fill", "order_id": "OB", "symbol": "EURUSD", "filled_qty": "100000", "price": "1.10500", "fee": "6.00", "time_utc": "2025-03-10T09:05:02Z", "sequence": 6},
+
+    {"event_id": "N_OC", "event_type": "order", "order_id": "OC", "symbol": "EURUSD", "side": "buy", "size": "50000", "time_utc": "2025-03-10T09:10:00Z", "sequence": 7},
+    {"event_id": "FC1", "event_type": "fill", "order_id": "OC", "symbol": "EURUSD", "filled_qty": "50000", "price": "1.11000", "fee": "3.00", "time_utc": "2025-03-10T09:10:01Z", "sequence": 8},
+    {"event_id": "N_OD", "event_type": "order", "order_id": "OD", "symbol": "EURUSD", "side": "sell", "size": "50000", "time_utc": "2025-03-10T09:15:00Z", "sequence": 9},
+    {"event_id": "FD1", "event_type": "fill", "order_id": "OD", "symbol": "EURUSD", "filled_qty": "50000", "price": "1.10600", "fee": "3.00", "time_utc": "2025-03-10T09:15:01Z", "sequence": 10},
+
+    {"event_id": "N_OE", "event_type": "order", "order_id": "OE", "symbol": "EURUSD", "side": "buy", "size": "80000", "time_utc": "2025-03-10T09:20:00Z", "sequence": 11},
+    {"event_id": "FE1", "event_type": "fill", "order_id": "OE", "symbol": "EURUSD", "filled_qty": "80000", "price": "1.09000", "fee": "4.00", "time_utc": "2025-03-10T09:20:01Z", "sequence": 12},
+    {"event_id": "N_OF", "event_type": "order", "order_id": "OF", "symbol": "EURUSD", "side": "sell", "size": "80000", "time_utc": "2025-03-10T09:25:00Z", "sequence": 13},
+    {"event_id": "FF1", "event_type": "fill", "order_id": "OF", "symbol": "EURUSD", "filled_qty": "80000", "price": "1.09500", "fee": "4.00", "time_utc": "2025-03-10T09:25:01Z", "sequence": 14},
+
+    {"event_id": "N_OG", "event_type": "order", "order_id": "OG", "symbol": "EURUSD", "side": "buy", "size": "40000", "time_utc": "2025-03-10T09:30:00Z", "sequence": 15},
+    {"event_id": "FG1", "event_type": "fill", "order_id": "OG", "symbol": "EURUSD", "filled_qty": "40000", "price": "1.12000", "fee": "2.00", "time_utc": "2025-03-10T09:30:01Z", "sequence": 16},
+    {"event_id": "N_OH", "event_type": "order", "order_id": "OH", "symbol": "EURUSD", "side": "sell", "size": "40000", "time_utc": "2025-03-10T09:35:00Z", "sequence": 17},
+    {"event_id": "FH1", "event_type": "fill", "order_id": "OH", "symbol": "EURUSD", "filled_qty": "40000", "price": "1.11250", "fee": "3.00", "time_utc": "2025-03-10T09:35:01Z", "sequence": 18},
+
+    {"event_id": "N_OI", "event_type": "order", "order_id": "OI", "symbol": "EURUSD", "side": "buy", "size": "30000", "time_utc": "2025-03-10T09:40:00Z", "sequence": 19},
+    {"event_id": "FI1", "event_type": "fill", "order_id": "OI", "symbol": "EURUSD", "filled_qty": "30000", "price": "1.10000", "fee": "2.00", "time_utc": "2025-03-10T09:40:01Z", "sequence": 20}
+  ]
+}

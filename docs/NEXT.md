@@ -1,5 +1,45 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ BENCHMARK/REPLAY FOUNDATION — FROZEN-LEDGER METRIC PARITY + ORDER-STATE RECONCILIATION (2026-11-29; GuvFX-TIM roadmap; ADR-0136; ADDITIVE)
+Two pure-Python, float-free modules: `metric_parity.py` (frozen event ledger → equity/net-return/max-drawdown; path-independent replay from a checkpoint; hand-calc + pinned digest) and `order_state.py` (intent/order/ack/fill reconciliation; idempotent/order-independent/resumable; partial fills, duplicates, out-of-order, restart; pinned digest). Fixtures under `tests/fixtures/market_data/{metric_parity,order_state}/`; 10 + 13 tests green; foundations (141 + 35) unaffected. Additive CI steps in `market-data-foundation` (Amber). Off main on `feat/tim-benchmark-replay-fixtures`; DARK; no PR. **One bounded next action:** record these surfaces (with ADR-0135/0136) as governance decisions and get Sponsor review before any merge; STOP before merge. Calibration against separately-authorised broker records + matched quote ticks, and true avg-cost PnL, are later packets.
+
+## ★ RESEARCH LIBRARY — SOURCES + ONLINE DISCOVERY + CITED HYPOTHESES (2026-11-29; GFX-TIM-RESEARCH-LIBRARY; ADR-0133; repository + fixtures PR)
+Deliverable 2 of the Strategy Lab / continuous-research programme, built **INDEPENDENTLY** on main (not stacked on
+the unreviewed #709). New `research_library` app: fail-closed source storage, a replaceable fixture search adapter
+(original papers / official statistics / broker docs prioritised; inert live seam), retrieved-text sanitation, and a
+deterministic proposer that emits a cited Strategy Lab spec payload (origin=library, citation carried) or a BLOCKED
+hypothesis with explicit gaps. `/api/library/` + a `/analytics/research-library` route (parity-registered). 19
+fixtures-only tests green; frontend ESLint + build green. Off main `a09f3311` on `feat/research-library`; DARK (no
+external search credentials, scheduled discovery or live execution). **One bounded next action:** drive required CI
+to terminal at the full head, then Sponsor review; STOP before merge. On #709 merge, wire the Library `spec_payload`
+straight to `/api/backtests/lab/specs/` and unify the duplicated sealed-window constant.
+
+## ★ STRATEGY LAB FOUNDATION — END-TO-END RESEARCH WORKFLOW (2026-11-29; GFX-TIM-STRATEGY-LAB-FOUNDATION; ADR-0132; repository + fixtures PR)
+The keystone build of the Strategy Lab / continuous-research programme. Persisted hypothesis → editable, versioned
+test spec → durable queued run → deterministic verdict, extending `backtests` (migration `0011_strategy_lab`),
+reusing the atomic-claim queue + grafting the `execution.ExecutionJob` lease for restart recovery; the deterministic
+evaluator owns the verdict and fails closed on the sealed EURUSD forward window. Owner-scoped `/api/backtests/lab/`
+API, bounded worker + reclaim (not scheduled live), dashboard hand-off + "Design & Test" panel. 18 acceptance tests
+(fixtures only) green; full backend suite green; frontend ESLint clean + `next build` green. Off main `a09f3311`
+on `feat/strategy-lab-foundation`; DARK (no live scheduling/acquisition/shadow/broker). **One bounded next action:**
+drive required CI to terminal at the full head, then Sponsor `GO — merge PR`; STOP before merge. The Research Library
+(deliverable 2) and the continuous discovery loop (deliverable 3) then build on this subsystem's spec + registry
+interfaces.
+
+## ★ TIM FIRST GOVERNED RELEASE — OPERATIONAL CLI WORKFLOW (2026-11-26; GFX-TIM-GO2D-RELEASE-CLI-WORKFLOW; ADR-0127; repository + CI PR)
+GO #2d continuation (deadline mode). Four fail-closed, value-blind CLI entry points (`tools/tim_release_cli.py`:
+build / assemble / publish / validate) turn the merged in-process GO #2d proof into the real producer↔consumer
+release handoff, reusing the merged synthetic generator, signing-field builder and verifiers; **no signing primitive**
+added (producer signs; TIM verifies — ADR-0070). `tests/test_tim_release_cli.py` drives the actual entry points
+end-to-end (disposable key, isolated store, local mount substitute) with the full handoff + every packet-named failure
+check (interrupted publication, missing READY, tampering, wrong key, expired window, altered files, overwrite, mount
+identity, write-free consumer): 17 OK; GO #2d proof (7) unchanged; `make governance-check` green; secret + evidence
+clean. Live staging inventory + custodian handoff + Mac mini acceptance in `docs/TIM_FIRST_RELEASE_CLI.md`. Off main
+`1878c881` on `feat/tim-release-cli`; 5 files (2 new tools/tests + ci.yml + doc + evidence manifest); migration-free;
+DARK. **One bounded next action:** drive required CI to terminal at the full head, then Sponsor `GO — merge PR`. STOP
+before merge. Then the separately Sponsor-gated **GO #2d live execution** (operational signing, task/rights, NAS
+publication, Mac mini acceptance) runs on the pins already verified.
+
 ## ★ WITHDRAWAL CORRELATION: ACCOUNT-LESS REFERENCE COLLISION FAILS CLOSED (2026-11-24; GFX-WITHDRAWAL-REFCOLLISION-FAIL-CLOSED-169; ADR-0126; repository-only PR)
 Closes filed backlog item (c). One owner can legitimately hold two withdrawals sharing a `broker_reference_id` across
 different accounts (`uniq_withdrawal_account_reference` is per-account). `correlation._find_by_reference`'s account-LESS
