@@ -258,6 +258,27 @@ class ApiTests(TestCase):
     def test_unauthenticated_denied(self):
         self.assertIn(self.client.post("/api/library/sources/", {}, format="json").status_code, (401, 403))
 
+    def test_direct_submission_live_citation_stripped(self):
+        self.client.force_authenticate(self.owner)
+        r = self.client.post("/api/library/propose/", {
+            "claim": MR_CLAIM,
+            "citation": {"title": "B", "url": "https://ex.org/b", "provenance": "live_search"},
+        }, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        c = r.json()["spec_payload"]["citation"]
+        self.assertNotIn("title", c)
+        self.assertNotIn("url", c)
+        self.assertTrue(c.get("citation_pending_verification"))
+
+    def test_direct_submission_verified_citation_persists(self):
+        self.client.force_authenticate(self.owner)
+        r = self.client.post("/api/library/propose/", {
+            "claim": MR_CLAIM,
+            "citation": {"title": "V", "url": "https://ex.org/v", "provenance": "live_search", "verified": True},
+        }, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["spec_payload"]["citation"]["title"], "V")
+
 
 class _FakeProvider:
     name = "fake"
@@ -389,6 +410,37 @@ class LiveSearchAdapterTests(TestCase):
         self.assertEqual(hyp.status, "ready_for_spec")
         self.assertEqual(hyp.spec_payload["citation"], cite)
         self.assertIsNone(hyp.source_id)  # no saved source required
+
+    def test_live_citation_stripped_without_verification(self):
+        live_cite = {"title": "Brave result", "url": "https://ex.org/b", "source": "ex.org",
+                     "snippet": "excerpt", "accessed": "snippet", "provenance": "live_search",
+                     "retrieved_at": "2026-11-29T00:00:00Z"}
+        hyp = svc.propose_from_claim(self.user, MR_CLAIM, citation=live_cite)
+        c = hyp.spec_payload["citation"]
+        for f in ("title", "url", "source", "snippet", "accessed"):
+            self.assertNotIn(f, c)  # provider-derived fields NOT persisted
+        self.assertTrue(c.get("citation_pending_verification"))
+        self.assertEqual(c.get("provenance"), "live_search")
+
+    def test_verified_live_citation_persists(self):
+        cite = {"title": "Verified paper", "url": "https://ex.org/v", "provenance": "live_search", "verified": True}
+        hyp = svc.propose_from_claim(self.user, MR_CLAIM, citation=cite)
+        self.assertEqual(hyp.spec_payload["citation"]["title"], "Verified paper")
+        self.assertEqual(hyp.spec_payload["citation"]["url"], "https://ex.org/v")
+
+    def test_storage_rights_on_live_citation_persists(self):
+        cite = {"title": "Stored", "url": "https://ex.org/s", "provenance": "live_search"}
+        with mock.patch.dict("os.environ", {"RESEARCH_LIBRARY_SEARCH_STORAGE_RIGHTS": "1"}):
+            hyp = svc.propose_from_claim(self.user, MR_CLAIM, citation=cite)
+        self.assertEqual(hyp.spec_payload["citation"]["title"], "Stored")
+
+    def test_mapped_live_result_citation_is_marked_and_stripped(self):
+        items = [{"title": "T", "url": "https://ex.org/p", "snippet": "s", "source": "ex.org"}]
+        mapped = LiveSearchAdapter(provider=_FakeProvider(items)).search("q")
+        self.assertEqual(mapped[0].citation.get("provenance"), "live_search")
+        hyp = svc.propose_from_claim(self.user, MR_CLAIM, citation=mapped[0].citation)
+        self.assertNotIn("title", hyp.spec_payload["citation"])
+        self.assertNotIn("url", hyp.spec_payload["citation"])
 
 
 class _FakeResp:

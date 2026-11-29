@@ -367,7 +367,8 @@ class LiveSearchAdapter:
             supports=sanitize_retrieved_text(str(item.get("supports") or "")),
             contradicts=sanitize_retrieved_text(str(item.get("contradicts") or "")),
             citation={"title": title, "url": url, "source": publisher,
-                      "retrieved_at": retrieved_at, "accessed": access},
+                      "retrieved_at": retrieved_at, "accessed": access,
+                      "provenance": "live_search"},
             page_refs="",
             retrieved_at=retrieved_at,
         )

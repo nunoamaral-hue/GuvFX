@@ -51,6 +51,34 @@ def _live_storage_allowed() -> bool:
     return (os.environ.get("RESEARCH_LIBRARY_SEARCH_STORAGE_RIGHTS") or "").strip().lower() in ("1", "true", "yes")
 
 
+# Provider-derived citation fields. A live-search citation must not persist these
+# without a storage-rights plan or an explicit user verification.
+_PROVIDER_CITATION_FIELDS = (
+    "title", "url", "source", "snippet", "description",
+    "author", "authors", "publisher", "container", "pages", "page", "doi", "accessed",
+)
+
+
+def _sanitize_inline_citation(citation) -> dict:
+    """
+    Strip provider-derived fields from a live-search citation unless a storage-rights
+    plan is active or the user explicitly verified it.
+
+    A citation the live adapter produced is marked ``provenance=live_search``; a
+    separately-verified citation (entered from the canonical source) carries
+    ``verified=True`` and persists as-is. Anything else (fixture / user-entered) is
+    not touched.
+    """
+    citation = dict(citation or {})
+    if citation.get("provenance") != "live_search":
+        return citation
+    if _live_storage_allowed() or citation.get("verified") is True:
+        return citation
+    safe = {k: v for k, v in citation.items() if k not in _PROVIDER_CITATION_FIELDS}
+    safe["citation_pending_verification"] = True
+    return safe
+
+
 def _enforce_live_rate_limit(user) -> None:
     since = timezone.now() - timedelta(seconds=LIVE_SEARCH_RATE_WINDOW_SECONDS)
     recent = SourceDiscoveryQuery.objects.filter(
@@ -173,6 +201,10 @@ def propose_from_claim(
         source = _get_user_source(source_id, user)
         citation = dict(source.citation or {})
         source_title = source.title
+    else:
+        # Inline (live-result-to-draft) path: never persist provider-derived fields
+        # from an unverified live-search citation without storage rights.
+        citation = _sanitize_inline_citation(citation)
 
     if available_data is None:
         available_data = approved_available_data(symbol, timeframe)

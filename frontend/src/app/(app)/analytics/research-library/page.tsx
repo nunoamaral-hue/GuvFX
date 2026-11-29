@@ -106,6 +106,13 @@ export default function ResearchLibraryPage() {
   const [sourceId, setSourceId] = useState<number | "">("");
   const [pendingCitation, setPendingCitation] = useState<Record<string, unknown>>({});
   const [pendingTitle, setPendingTitle] = useState("");
+  // Separately-verified citation: a live-search citation is display-only and its
+  // provider fields are not persisted unless the user confirms them against the
+  // canonical source here (sent as verified:true).
+  const [verTitle, setVerTitle] = useState("");
+  const [verUrl, setVerUrl] = useState("");
+  const [verAuthor, setVerAuthor] = useState("");
+  const [verChecked, setVerChecked] = useState(false);
 
   // Add-source form
   const [newKind, setNewKind] = useState("paper");
@@ -181,7 +188,18 @@ export default function ResearchLibraryPage() {
       const body: Record<string, unknown> = { claim, symbol, timeframe };
       if (sourceId !== "") {
         body.source_id = sourceId;
+      } else if (verChecked && verTitle.trim()) {
+        // User-verified citation (confirmed against the canonical source): persists.
+        body.citation = {
+          title: verTitle.trim(),
+          url: verUrl.trim(),
+          authors: verAuthor.trim() ? [verAuthor.trim()] : [],
+          verified: true,
+        };
+        body.source_title = verTitle.trim();
       } else if (Object.keys(pendingCitation).length > 0) {
+        // Un-verified live citation stays display-only; the backend strips its
+        // provider-derived fields (title/url/source/snippet) before saving.
         body.citation = pendingCitation;
         body.source_title = pendingTitle;
       }
@@ -258,6 +276,12 @@ export default function ResearchLibraryPage() {
                     setPendingCitation(r.citation || {});
                     setPendingTitle(r.title);
                     setSourceId("");
+                    // Pre-fill the verify fields from the result so the user can
+                    // confirm them against the canonical source; unchecked by default.
+                    setVerTitle(r.title);
+                    setVerUrl(r.url || "");
+                    setVerAuthor(r.author_or_publisher || "");
+                    setVerChecked(false);
                     window.scrollTo({ top: 0, behavior: "smooth" });
                   }}>
                   {bi("Turn into a hypothesis ↑", "仮説にする ↑")}
@@ -286,6 +310,41 @@ export default function ResearchLibraryPage() {
             </select>
           </div>
         </div>
+
+        {/* Separately-verified citation (shown when no saved source is cited). A
+            live-search result is display-only: its provider fields are not saved
+            unless the user confirms them here against the canonical source. */}
+        {sourceId === "" && (
+          <div style={{ marginTop: "0.7rem", padding: "0.7rem 0.8rem", border: "1px dashed rgba(255,255,255,0.14)", borderRadius: 8 }}>
+            <div style={{ fontSize: "0.74rem", color: "#94a3b8", marginBottom: "0.5rem" }}>
+              {bi(
+                "Verify the citation against the canonical source. Live web results are shown for reference only and are not stored until you confirm them here.",
+                "引用を正規のソースと照合してください。ライブWeb結果は参考表示のみで、ここで確認するまで保存されません。"
+              )}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "0.6rem" }}>
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={label}>{bi("Citation title", "引用タイトル")}</label>
+                <input style={field} value={verTitle} onChange={(e) => setVerTitle(e.target.value)} />
+              </div>
+              <div><label style={label}>URL</label><input style={field} value={verUrl} onChange={(e) => setVerUrl(e.target.value)} /></div>
+              <div><label style={label}>{bi("Author / publisher", "著者/発行者")}</label><input style={field} value={verAuthor} onChange={(e) => setVerAuthor(e.target.value)} /></div>
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: "0.6rem", fontSize: "0.78rem", color: "#cbd5e1", cursor: "pointer" }}>
+              <input type="checkbox" checked={verChecked} onChange={(e) => setVerChecked(e.target.checked)} />
+              {bi("I verified this citation from the canonical source", "この引用を正規のソースで確認しました")}
+            </label>
+            {pendingCitation.provenance === "live_search" && !(verChecked && verTitle.trim()) && (
+              <div style={{ fontSize: "0.72rem", color: "#fbbf24", marginTop: 5 }}>
+                {bi(
+                  "This live result will be carried as a pending, unverified citation — its provider title/URL will not be stored.",
+                  "このライブ結果は未確認の保留引用として引き継がれ、プロバイダーのタイトル/URLは保存されません。"
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         <button style={{ ...btn, marginTop: "0.7rem" }} onClick={propose} disabled={busy === "propose" || !claim}>
           {busy === "propose" ? bi("Proposing…", "提案中…") : bi("Propose →", "提案 →")}
         </button>
