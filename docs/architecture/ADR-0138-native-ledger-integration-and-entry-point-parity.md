@@ -42,3 +42,13 @@ Final equity 100371.00 (Strategy Lab study + replay); net return **0.371%** befo
 ## Verification
 - `backend/backtests/tests_metric_parity_integration.py` (Django) — **9 tests**: three-entry-point agreement vs hand-calc; provenance through results; open-position exclusion; ownership checks (unauthenticated study, non-owner ingestion); existing-report-semantics (TEST excluded from LIVE); conflicting-duplicate rejection; duplicates/out-of-order ledger stability; replay checkpoint recovery; idempotent re-ingestion. `manage.py check` clean; `backtests.tests_strategy_lab` + `analytics.tests_portfolio` unaffected.
 - Native import verified in the Django runtime and the research-venv layout.
+
+## Backend image packaging proof (2026-11-29)
+
+The Packet L `__path__` bridge resolved the collision in a dev checkout but relied on the repo-root `research/` dir being a sibling of `backend/` — which the **backend image build context (`backend/`) did not include**, so the canonical ledger was absent from the image. Fixed the packaging: the backend image now builds from the **repository-root context** and `COPY research /research` ships the canonical package; `backend/Dockerfile` copies `backend → /app` (unchanged `/app` layout) and `research → /research`, and `backend/research/__init__.py` adds `/research` to the `research` package path. A repo-root `.dockerignore` keeps the context lean. **The release build command changes** from `docker build backend/` to `docker build -f backend/Dockerfile -t guvfx-backend:latest --build-arg GIT_COMMIT=$(git rev-parse HEAD) .` (repo-root context) — a required deploy-process update, flagged for Sponsor; **not deployed in this packet**.
+
+**Image-level proof (fresh container, no mount, no sys.modules/path shim):**
+- Image digest `sha256:ae98befd9e0bf22eef3e4fe688d8c74d6f7d92d86ecd4989227cf1681da6f400`.
+- `from research.market_data import fill_ledger, metric_parity, order_state, contracts` → **import OK**; `fill_ledger.__file__ = /research/market_data/fill_ledger.py` (the packaged location). The Strategy Lab study entry point imports too.
+- `python manage.py check` → **no issues**.
+- Frozen fixture in the built runtime: `ledger_digest = 3889a83c…d3d5d6` (byte-exact), net **371.00**, final equity **100371.00000**, max drawdown **305.00000**, net return **0.003710000000** → **PASS**.
