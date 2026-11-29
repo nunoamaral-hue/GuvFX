@@ -111,9 +111,9 @@ export function DesignAndTest({ lang }: { lang: string }) {
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      const s = params.gebi("symbol");
-      const tf = params.gebi("timeframe");
-      const tpl = params.gebi("template");
+      const s = params.get("symbol");
+      const tf = params.get("timeframe");
+      const tpl = params.get("template");
       if (s || tf || tpl) setOpen(true);
       if (s) setSymbol(s);
       if (tf) setTimeframe(tf);
