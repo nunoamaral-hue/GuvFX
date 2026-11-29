@@ -1,5 +1,20 @@
 # GuvFX — Project Status
 
+> **2026-11-29 — TIM backend build-context fixes + release image proof re-run (GuvFX-TIM; ADR-0138; ADDITIVE;
+> repository + isolated build; DARK; STOP before merge).** On `fix/tim-backend-build-context` (base = #715
+> `1e06c134`; new PR stacked on #715). Corrected every forward-looking backend build command still using the
+> `backend/` context to the **repo-root context** (`docker build -f backend/Dockerfile … .`, so `research/`
+> ships): `OPERATIONS_RUNBOOK.md`, `OPERATIONS_DASHBOARD.md`, `EMAIL_DEPLOYMENT_GUIDE.md`,
+> `T1_PRODUCTION_DARK_DEPLOYMENT_RUNBOOK.md`, `MT5_MONITORING_SCALE_DARK_DEPLOYMENT.md`,
+> `operations/hosted-workspace/DELIVERY_TRANSPORT_AND_DEPLOY_NOTES.md`,
+> `operations/broker-connectivity/ipr-deploy-package.md`. **Downstream:** the Wayond listener base
+> (`DEPLOY_ISOLATED.md`) now builds repo-root context AND rsyncs `research/`, so the listener (runs the Django
+> app) inherits the ledger. **Context hygiene:** `.dockerignore` now excludes `**/.env`, `*.env`, `*.key/*.pem/
+> *.p12/*.pfx`, `*.sqlite3/*.sqlite` — `COPY backend /app` would otherwise bake `backend/.env` into `/app/.env`.
+> Historical deploy log entries (STATUS/HANDOFF) retain the old command as a dated record (not rewritten). CI
+> builds no image, so this is verified by the release image proof below. No compose service has a `build:`
+> section. Repository changes only; STOP before merge/deploy; sealed EURUSD window untouched; #711 outside.
+
 > **2026-11-29 — TIM review + build/isolation/reproducibility verification; Study reproduction fix (GuvFX-TIM;
 > ADR-0139; ADDITIVE; repository + isolated build + synthetic fixtures; DARK; STOP before merge).** On
 > `feat/tim-realised-fill-study-api` (#715). Reconciled #713 `b19a65c0` / #714 `302cdf8e` / #715 (pre-fix

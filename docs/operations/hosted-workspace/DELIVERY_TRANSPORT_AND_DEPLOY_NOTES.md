@@ -52,7 +52,7 @@ The production deploy directory is **rsync-based, not a git checkout**. Establis
 
   ```bash
   docker build -f backend/Dockerfile --build-arg GIT_COMMIT=<sha> \
-    -t guvfx-prod-guvfx-backend:latest backend/
+    -t guvfx-prod-guvfx-backend:latest .        # repo-root context: ships research/ (ADR-0138)
   ```
 
   Then **verify the image ID actually changed** (RULE 11): compare `docker inspect ...:latest` against the

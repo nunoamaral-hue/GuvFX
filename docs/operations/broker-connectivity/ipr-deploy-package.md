@@ -52,11 +52,11 @@ SRC=<source-worktree>
 SHA=$(git -C "$SRC" rev-parse HEAD)
 TS=$(date -u +%FT%TZ)
 
-docker build -t guvfx-backend:latest \
+docker build -f "$SRC/backend/Dockerfile" -t guvfx-backend:latest \
   --build-arg GIT_COMMIT="$SHA" \
   --build-arg BUILD_TIMESTAMP="$TS" \
   --build-arg RELEASE_ID="ipr-$SHA" \
-  "$SRC/backend"
+  "$SRC"                                  # repo-root context: ships research/ (ADR-0138)
 
 docker build -t guvfx-frontend:latest \
   --build-arg NEXT_PUBLIC_API_BASE_URL="https://api.guvfx.com" \
