@@ -47,7 +47,7 @@ The non-secret vars live in `/home/ubuntu/guvfx-prod/email.env`, referenced by t
 cd /home/ubuntu/guvfx-prod
 docker compose up -d --no-deps guvfx-backend        # picks up email.env
 ```
-Rebuild the image only if code changed (`docker build -t guvfx-prod-guvfx-backend:latest ./backend`).
+Rebuild the image only if code changed — from the repo root so the canonical ledger ships (`docker build -f backend/Dockerfile -t guvfx-prod-guvfx-backend:latest .`, ADR-0138).
 
 ## 5. Verification steps
 1. **Egress** — confirm the container can reach SMTP:

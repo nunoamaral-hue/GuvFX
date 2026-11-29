@@ -54,7 +54,7 @@ scheduling), `reap_stuck_launches`, `cleanup_expired_mt5_sessions`, `reliability
 ## 3. Deployment model
 
 Not a git checkout on the VPS. Local worktree is `rsync`'d into `/home/ubuntu/guvfx-prod`
-(non-git); images are **baked** via `docker build -t <img> backend/` (compose has no `build:`);
+(non-git); images are **baked** via `docker build -f backend/Dockerfile -t <img> .` from the repo root (so the canonical ledger `research/` ships — ADR-0138; compose has no `build:`);
 **no registry, no version tags** (`:latest` only); migrations run **manually**; recreate via
 `docker compose up -d --force-recreate <svc>`. `guvfx-backend` + `trade-ingest` + `shadow`
 share one image. `guvfx-wayond-listener` is a **separate isolated image** run as a standalone

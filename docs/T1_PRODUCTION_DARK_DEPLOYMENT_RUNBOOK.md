@@ -58,7 +58,7 @@ operator. **Not** an authorization to deploy. T1 merged to `main` at `48db801`; 
 ## C. Deployment order (controlled maintenance; the only proven-safe sequence)
 1. FF host repo to `48db801`.
 2. Pin rollback image ids (§A.5).
-3. Build new images from `48db801`: backend `docker build -t guvfx-prod-guvfx-backend:latest /home/ubuntu/guvfx-app/backend`; rebuild/retag the listener image `guvfx-wayond-listener:latest` from the same code (it runs the Django app).
+3. Build new images from `48db801`: backend `docker build -f /home/ubuntu/guvfx-app/backend/Dockerfile -t guvfx-prod-guvfx-backend:latest /home/ubuntu/guvfx-app` (repo-root context so the canonical ledger `research/` ships — ADR-0138); rebuild/retag the listener image `guvfx-wayond-listener:latest` from the same code (it runs the Django app, so it inherits `research/` from the backend base).
 4. **(if authorized) take the §B full-DB recovery dump — BEFORE stopping anything** (outside the window; see §B).
 5. **STOP the acquisition writer:** `docker stop guvfx-wayond-listener`. **Record the window start.** Telegram retains messages (caught up in §C.8 — subject to the completeness limits in §catch-up).
 6. **Apply migrations** (new image, one-off): `cd /home/ubuntu/guvfx-prod && docker compose run --rm --no-deps guvfx-backend python manage.py migrate signal_intake`. Rehearsed prod-scale ≈ 0.84 s; allow generously for lock acquisition under load (§F abort bound).

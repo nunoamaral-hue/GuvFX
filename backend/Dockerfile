@@ -14,11 +14,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-noto-cjk \
   && rm -rf /var/lib/apt/lists/*
 
+# Build context is the REPOSITORY ROOT (not backend/), so the canonical TIM
+# market-data / ledger package (`research/market_data`) ships in the image and is
+# importable by Django and the replay tools. Build with:
+#   docker build -f backend/Dockerfile -t guvfx-backend:latest \
+#     --build-arg GIT_COMMIT=$(git rev-parse HEAD) .
+# (The backend app lands at /app exactly as before; `research/` lands at /research,
+#  which backend/research/__init__.py adds to the `research` package search path.)
+#
 # Python deps
-COPY requirements.txt /app/requirements.txt
+COPY backend/requirements.txt /app/requirements.txt
 RUN pip install --upgrade pip && pip install -r /app/requirements.txt && pip install gunicorn
-# App code
-COPY . /app
+# App code (/app == backend contents, unchanged) + the canonical ledger package.
+COPY backend /app
+COPY research /research
 
 # Build provenance (IPR Area G). Injected at `docker build` time — the image is baked from a non-git
 # rsync tree, so it cannot self-discover the commit at runtime (no git binary in the base image).
@@ -35,7 +44,7 @@ LABEL org.opencontainers.image.revision=$GIT_COMMIT \
       org.opencontainers.image.created=$BUILD_TIMESTAMP
 
 # Security: create non-root user
-RUN useradd -m -u 10001 appuser && chown -R appuser:appuser /app
+RUN useradd -m -u 10001 appuser && chown -R appuser:appuser /app /research
 USER appuser
 
 EXPOSE 8000

@@ -224,3 +224,19 @@ jobs:
       - name: GUVFX-TIM contract v0.3 unit tests (GFX-PKT-TIM-C2)
         run: |
           python -m unittest discover -s tests -p 'test_tim_contract_v0_3.py' -v
+
+      # NOTE (Candidate A, TIM-scoped): the #700–705 operational-release / v0.4 session
+      # CI steps are intentionally omitted — those test files are excluded from this
+      # candidate. Their steps would discover 0 tests and fail (exit 5). Only the TIM
+      # ledger (#713/#714) market-data steps run here.
+      - name: GUVFX-TIM frozen-ledger metric parity (ADR-0136; hand-calculated equity/net-return/max-drawdown, path-independent replay from a checkpoint, pinned digest; pure Python, synthetic data)
+        run: |
+          python -m unittest discover -s tests -p 'test_market_data_metric_parity.py' -v
+
+      - name: GUVFX-TIM order-state reconciliation / execution simulator (ADR-0136; partial fills, out-of-order + duplicate reports, restart recovery, no double-counting, pinned digest; pure Python, synthetic data)
+        run: |
+          python -m unittest discover -s tests -p 'test_market_data_order_state.py' -v
+
+      - name: GUVFX-TIM fills -> shared metrics ledger bridge (ADR-0137; WAC cost basis, fee-at-close, open-position exclusion, provenance, pinned digest; pure Python, synthetic data)
+        run: |
+          python -m unittest discover -s tests -p 'test_market_data_fill_ledger.py' -v

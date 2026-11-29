@@ -44,13 +44,17 @@ ssh ubuntu@100.119.23.29 'mkdir -p /home/ubuntu/guvfx-listener-src/backend /home
 rsync -av --exclude '.venv' --exclude '__pycache__' --exclude '*.pyc' \
   --exclude '.env' --exclude '*.sqlite3' \
   backend/ ubuntu@100.119.23.29:/home/ubuntu/guvfx-listener-src/backend/
+# The listener runs the Django app, which imports the canonical ledger — sync research/ too (ADR-0138).
+rsync -av --exclude '__pycache__' --exclude '*.pyc' \
+  research/ ubuntu@100.119.23.29:/home/ubuntu/guvfx-listener-src/research/
 rsync -av deploy/wayond-listener/ \
   ubuntu@100.119.23.29:/home/ubuntu/guvfx-listener-src/deploy/wayond-listener/
 ```
 On the **VPS** (separate tag; trading tag untouched):
 ```bash
 cd /home/ubuntu/guvfx-listener-src
-docker build -t guvfx-wayond-base:latest backend/
+# Repo-root context so research/ ships in the base (ADR-0138); the listener layers telethon on top.
+docker build -f backend/Dockerfile -t guvfx-wayond-base:latest .
 docker build -f deploy/wayond-listener/Dockerfile \
   --build-arg BACKEND_IMAGE=guvfx-wayond-base:latest \
   -t guvfx-wayond-listener:latest deploy/wayond-listener/
