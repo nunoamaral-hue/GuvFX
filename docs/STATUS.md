@@ -1,5 +1,21 @@
 # GuvFX — Project Status
 
+> **2026-11-29 — Fills → shared metrics ledger + application metric parity (GuvFX-TIM roadmap; ADR-0137; ADDITIVE;
+> repository + fixtures only; DARK; STOP before merge).** Branch `feat/tim-fills-ledger-parity`, **stacked on the
+> reviewed #713 head `b19a65c0`** (depends on #713; must not merge before it). `research/market_data/fill_ledger.py`
+> turns a reconciled fill stream into a versioned realised-P&L ledger (WAC cost basis, fee-at-close, open-position
+> exclusion, stable ids, provenance back to order/fill; `curve: realised_only`; float-free; pinned digest
+> `3889a83c…`). The SAME fill stream is proven to agree through the **three real application paths** at the same
+> boundaries: `metric_parity.compute_metrics` (replay), `backtests.strategy_lab._max_drawdown` (Strategy Lab's own
+> helper), and `analytics.portfolio._closed_trade_stats` over real `Trade` rows (reporting) — all give realised net
+> **371.00** and max drawdown **305.00** vs hand-calc; replay adds equity 100371.00 / net return 0.37%. **Tests:**
+> `test_market_data_fill_ledger.py` (13, pure Python) + `backtests/tests_metric_parity_integration.py` (4, Django,
+> real Trade rows). **Reported gaps:** the ledger lives in the repo-root `research` namespace pkg that the backend
+> `research` app shadows (test loads it via a `sys.modules` shim; prod needs the modules packaged/relocated);
+> Strategy Lab doesn't ingest fills end-to-end (only its drawdown helper is shared) and reporting consumes `Trade`
+> rows synthesised from the ledger — native consumption needs a ledger→Trade adapter + a fill-ingestion entry.
+> Flip + multi-currency deferred. Also folds #713 review fixes. DARK; sealed EURUSD window untouched; no merge.
+
 > **2026-11-29 — Benchmark/replay foundation: frozen-ledger metric parity + order-state reconciliation
 > (GuvFX-TIM roadmap; ADR-0136; ADDITIVE; repository + fixtures only; DARK; STOP before merge).** Off main on
 > `feat/tim-benchmark-replay-fixtures`, independent of #711 and the tick PR #712. Two pure-Python, dependency-free,

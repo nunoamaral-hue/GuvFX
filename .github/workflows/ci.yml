@@ -255,3 +255,7 @@ jobs:
       - name: GUVFX-TIM order-state reconciliation / execution simulator (ADR-0136; partial fills, out-of-order + duplicate reports, restart recovery, no double-counting, pinned digest; pure Python, synthetic data)
         run: |
           python -m unittest discover -s tests -p 'test_market_data_order_state.py' -v
+
+      - name: GUVFX-TIM fills -> shared metrics ledger bridge (ADR-0137; WAC cost basis, fee-at-close, open-position exclusion, provenance, pinned digest; pure Python, synthetic data)
+        run: |
+          python -m unittest discover -s tests -p 'test_market_data_fill_ledger.py' -v
