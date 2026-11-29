@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "representation": "bid_ask_tick",
+  "symbol": "EURUSD",
+  "source_id": "synthetic-fixture",
+  "account_scope": "research",
+  "price_basis": "quote",
+  "range_start_utc": "2025-01-02T00:00:00Z",
+  "range_end_utc": "2025-01-02T00:03:00Z",
+  "range_semantics": "[start,end)",
+  "ticks": [
+    {"sequence": 0, "time_utc": "2025-01-02T00:00:00.100Z", "bid": "1.10010", "ask": "1.10030", "bid_size": "1000000", "ask_size": "1500000"},
+    {"sequence": 1, "time_utc": "2025-01-02T00:00:00.500Z", "bid": "1.10025", "ask": "1.10045"},
+    {"sequence": 2, "time_utc": "2025-01-02T00:00:30Z", "bid": "1.10005", "ask": "1.10020", "bid_size": "500000", "ask_size": "750000"},
+    {"sequence": 3, "time_utc": "2025-01-02T00:00:59.900Z", "bid": "1.10015", "ask": "1.10035"},
+    {"sequence": 4, "time_utc": "2025-01-02T00:01:00Z", "bid": "1.10020", "ask": "1.10040"},
+    {"sequence": 5, "time_utc": "2025-01-02T00:01:45.250Z", "bid": "1.10020", "ask": "1.10038"},
+    {"sequence": 6, "time_utc": "2025-01-02T00:02:10Z", "bid": "1.10050", "ask": "1.10070", "bid_size": "250000", "ask_size": "300000"}
+  ],
+  "limitations": [
+    "Synthetic quote ticks for contract and replay testing only; not market data.",
+    "Bid/ask quote ticks; derived M1 bars use the bid side (bid_ohlc_from_ticks)."
+  ]
+}
