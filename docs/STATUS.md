@@ -1,5 +1,21 @@
 # GuvFX — Project Status
 
+> **2026-11-29 — Market-data foundation: bid/ask quote-tick contract + deterministic tick→bid-bar replay
+> (GuvFX-TIM roadmap; ADDITIVE; repository + fixtures only; DARK; STOP before merge).** Off canonical main on
+> `feat/tim-bid-ask-tick-contract`. The native v1 export contract models `bid_ohlc` bars only; this adds the
+> quote-tick (bid/ask) record contract the roadmap calls for, as a new pure-Python, dependency-free, float-free
+> module `research/market_data/tick_contracts.py` that touches no existing module, fixture or validator. Prices and
+> sizes are canonical decimal STRINGS (compared via `decimal.Decimal`, emitted verbatim). `validate_tick_export`
+> enforces non-crossed quotes (ask ≥ bid), strictly increasing time, unique/increasing sequence, half-open
+> `[start,end)` range, canonical prices/sizes, and the prohibited-key scan. `replay_ticks_to_bid_bars` derives M1
+> bid OHLC bars **point-in-time** (a bar for minute m sees only ticks whose minute floor is m), and `replay_digest`
+> is a byte-stable benchmark reference pinned in the test (`30640b5e…188f75`). Fixtures:
+> `tests/fixtures/market_data/tick/synthetic_bid_ask_ticks_v1.json` (+ `negative/crossed_quote.json`). **Tests:**
+> `tests/test_market_data_tick_contract.py` — 20, pure Python, incl. determinism, point-in-time and negative
+> cases; existing market-data (141) + research (35) foundations unaffected. **CI:** additive discover step in the
+> `market-data-foundation` job (flagged Amber gate-touch — adds coverage only). **DARK:** no data source wired, no
+> scheduling; the sealed EURUSD forward window is untouched. Not stacked on #711; its own branch, no PR opened.
+
 > **2026-11-29 — Research Library: sources + replaceable search adapter + cited-hypothesis proposer
 > (GFX-TIM-RESEARCH-LIBRARY; ADR-0133; repository + fixtures only; DARK; governed PR; auto-merge OFF; STOP before
 > merge).** Off canonical main `a09f3311` on `feat/research-library` — **INDEPENDENT** of the unreviewed Strategy

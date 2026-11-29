@@ -1,5 +1,15 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ MARKET-DATA FOUNDATION — BID/ASK QUOTE-TICK CONTRACT + DETERMINISTIC REPLAY (2026-11-29; GuvFX-TIM roadmap; ADDITIVE; repository + fixtures)
+New, dependency-free `research/market_data/tick_contracts.py`: a bid/ask quote-tick record contract (non-crossed,
+strictly time-ordered, half-open range, canonical decimal-string prices, prohibited-key scan) plus a point-in-time
+tick→M1-bid-bar replay with a byte-stable, pinned golden digest. Fixtures under `tests/fixtures/market_data/tick/`;
+20 pure-Python tests green; existing foundations (141 + 35) unaffected. Additive CI discover step in
+`market-data-foundation` (flagged Amber). Off main on `feat/tim-bid-ask-tick-contract`; DARK (no data source, no
+scheduling, sealed window untouched). **One bounded next action:** record the tick contract as a governance
+decision/ADR (new contract surface = Amber) and get Sponsor review before any merge; STOP before merge. A real
+quote-tick source and the tick↔native-bar reconciliation are separate, later packets.
+
 ## ★ RESEARCH LIBRARY — SOURCES + ONLINE DISCOVERY + CITED HYPOTHESES (2026-11-29; GFX-TIM-RESEARCH-LIBRARY; ADR-0133; repository + fixtures PR)
 Deliverable 2 of the Strategy Lab / continuous-research programme, built **INDEPENDENTLY** on main (not stacked on
 the unreviewed #709). New `research_library` app: fail-closed source storage, a replaceable fixture search adapter

@@ -247,3 +247,7 @@ jobs:
       - name: GUVFX-TIM v0.4 session timezone-evidence successor (ADR-0131; dated UTC offsets bound to the approved calendar, release spanning an offset change, wrong-transition/conflicting/placeholder rejection, production fail-closed; disposable key, synthetic data)
         run: |
           python -m unittest discover -s tests -p 'test_tim_timezone_v2.py' -v
+
+      - name: GUVFX-TIM bid/ask quote-tick contract + deterministic replay (additive foundation; crossed/non-monotonic/out-of-range rejection, point-in-time M1 bid-bar replay, pinned golden digest; pure Python, synthetic data)
+        run: |
+          python -m unittest discover -s tests -p 'test_market_data_tick_contract.py' -v

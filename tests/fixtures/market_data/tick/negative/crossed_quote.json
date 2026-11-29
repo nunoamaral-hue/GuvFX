@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "representation": "bid_ask_tick",
+  "symbol": "EURUSD",
+  "source_id": "synthetic-fixture",
+  "account_scope": "research",
+  "price_basis": "quote",
+  "range_start_utc": "2025-01-02T00:00:00Z",
+  "range_end_utc": "2025-01-02T00:01:00Z",
+  "range_semantics": "[start,end)",
+  "ticks": [
+    {"sequence": 0, "time_utc": "2025-01-02T00:00:00.100Z", "bid": "1.10040", "ask": "1.10020"}
+  ],
+  "limitations": [
+    "Negative fixture: ask (1.10020) is below bid (1.10040) — a crossed quote the contract must reject."
+  ]
+}
