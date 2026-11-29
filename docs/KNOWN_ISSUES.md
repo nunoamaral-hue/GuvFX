@@ -2,6 +2,24 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟡 Research Library live search — BLOCKER for the live proof (GFX-TIM-RESEARCH-LIBRARY-LIVE-SEARCH / ADR-0134, 2026-11-29)
+
+- **No approved search provider / credential configured.** The provider seam (`HttpJsonSearchProvider`) resolves its
+  credential via `core.credentials.resolve_secret` from `RESEARCH_LIBRARY_SEARCH_API_KEY` + endpoint
+  `RESEARCH_LIBRARY_SEARCH_ENDPOINT`; neither is set anywhere (settings/env/`SECRET_INVENTORY.md`), so the live
+  adapter is **inert** and `adapter_name=live` returns **503 `live_search_unavailable`** (by design — never a fixture
+  fallback). The live UI proof is blocked on provisioning an approved provider + governed credential.
+- **No deployed authenticated test environment with the merged code + live provider.** The accepted live proof needs
+  a running GuvFX (authenticated) to initiate the search from the UI and capture a screenshot + receipt; a script
+  replay / out-of-band search does not count. Both are Sponsor/infra gates, tracked as the pending live proof.
+- **Repro of the unavailable path:** `POST /api/library/discover/ {"question":"...","adapter_name":"live"}` →
+  `503 {"reason":"live_search_unavailable"}`; or in the UI, pick the **Live web** source and search.
+- **Brave terms forbid persisting results (recommended provider).** Brave's standard API terms prohibit storing/caching
+  raw results; persistence needs a storage-rights plan. The code gates this with `RESEARCH_LIBRARY_SEARCH_STORAGE_RIGHTS`
+  (default OFF → live results are display-only, never saved; a minimal citation can be carried inline into a draft).
+  Do **not** enable storage without a Brave storage-rights plan. Rate limit: `RESEARCH_LIBRARY_LIVE_SEARCH_RATE_LIMIT`
+  (per-user → 429).
+
 ## 🟢 Research Library — sharp edges (GFX-TIM-RESEARCH-LIBRARY / ADR-0133, 2026-11-29)
 
 - **Independent of #709 by design.** The Library emits a Strategy Lab spec-submission PAYLOAD (origin=library +

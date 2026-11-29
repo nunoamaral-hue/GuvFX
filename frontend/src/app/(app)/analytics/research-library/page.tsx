@@ -97,12 +97,22 @@ export default function ResearchLibraryPage() {
   const [hypothesis, setHypothesis] = useState<Hypothesis | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
+  const [mode, setMode] = useState<"fixture" | "live">("fixture");
 
   // Propose form
   const [claim, setClaim] = useState("");
   const [symbol, setSymbol] = useState("EURUSD");
   const [timeframe, setTimeframe] = useState("M1");
   const [sourceId, setSourceId] = useState<number | "">("");
+  const [pendingCitation, setPendingCitation] = useState<Record<string, unknown>>({});
+  const [pendingTitle, setPendingTitle] = useState("");
+  // Separately-verified citation: a live-search citation is display-only and its
+  // provider fields are not persisted unless the user confirms them against the
+  // canonical source here (sent as verified:true).
+  const [verTitle, setVerTitle] = useState("");
+  const [verUrl, setVerUrl] = useState("");
+  const [verAuthor, setVerAuthor] = useState("");
+  const [verChecked, setVerChecked] = useState(false);
 
   // Add-source form
   const [newKind, setNewKind] = useState("paper");
@@ -139,7 +149,7 @@ export default function ResearchLibraryPage() {
     try {
       const resp = await apiFetch<DiscoverResponse>("/api/library/discover/", {
         method: "POST",
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({ question, adapter_name: mode }),
       });
       setDiscover(resp);
     } catch (e) {
@@ -176,7 +186,37 @@ export default function ResearchLibraryPage() {
     setError(null);
     try {
       const body: Record<string, unknown> = { claim, symbol, timeframe };
-      if (sourceId !== "") body.source_id = sourceId;
+      if (sourceId !== "") {
+        body.source_id = sourceId;
+      } else if (verChecked && verTitle.trim()) {
+        // Separately-verified canonical citation: persist it via the SEPARATE
+        // manual source path (add a source the user attests to), then cite it.
+        // The inline path is display-only — the backend strips provider fields
+        // from an inline citation when storage rights are off.
+        const src = await apiFetch<SourceDict>("/api/library/sources/", {
+          method: "POST",
+          body: JSON.stringify({
+            kind: "url",
+            title: verTitle.trim(),
+            author_or_publisher: verAuthor.trim(),
+            source_url: verUrl.trim(),
+            permitted_use: "citation_only",
+            access_level: "metadata_only",
+            citation: {
+              title: verTitle.trim(),
+              url: verUrl.trim(),
+              authors: verAuthor.trim() ? [verAuthor.trim()] : [],
+            },
+          }),
+        });
+        body.source_id = src.id;
+        await loadSources();
+      } else if (Object.keys(pendingCitation).length > 0) {
+        // Un-verified live citation stays display-only; the backend strips its
+        // provider-derived fields (title/url/source/snippet) before saving.
+        body.citation = pendingCitation;
+        body.source_title = pendingTitle;
+      }
       const h = await apiFetch<Hypothesis>("/api/library/propose/", {
         method: "POST",
         body: JSON.stringify(body),
@@ -212,6 +252,13 @@ export default function ResearchLibraryPage() {
             <input style={field} value={question} onChange={(e) => setQuestion(e.target.value)}
               placeholder={bi("e.g. Does EURUSD mean-revert intraday?", "例: EURUSDは日中に平均回帰する？")} />
           </div>
+          <div>
+            <label style={label}>{bi("Source", "ソース")}</label>
+            <select style={{ ...field, width: "auto" }} value={mode} onChange={(e) => setMode(e.target.value as "fixture" | "live")}>
+              <option value="fixture">{bi("Fixture", "フィクスチャ")}</option>
+              <option value="live">{bi("Live web", "ライブWeb")}</option>
+            </select>
+          </div>
           <button style={btn} onClick={runDiscover} disabled={busy === "discover" || !question}>
             {busy === "discover" ? bi("Searching…", "検索中…") : bi("Search", "検索")}
           </button>
@@ -237,12 +284,22 @@ export default function ResearchLibraryPage() {
                 {r.supports && <div style={{ fontSize: "0.78rem", color: "#86efac" }}><b>{bi("Supports", "支持")}:</b> {r.supports}</div>}
                 {r.contradicts && <div style={{ fontSize: "0.78rem", color: "#fbbf24" }}><b>{bi("Contradicts", "反証")}:</b> {r.contradicts}</div>}
                 {r.snippet && <div style={{ fontSize: "0.74rem", color: "#94a3b8", marginTop: 3 }}>{r.snippet}</div>}
-                {r.supports && (
-                  <button style={{ ...field, width: "auto", cursor: "pointer", marginTop: 6 }}
-                    onClick={() => { setClaim(r.supports); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
-                    {bi("Turn into a hypothesis ↑", "仮説にする ↑")}
-                  </button>
-                )}
+                <button style={{ ...field, width: "auto", cursor: "pointer", marginTop: 6 }}
+                  onClick={() => {
+                    setClaim(r.supports || r.snippet || r.title);
+                    setPendingCitation(r.citation || {});
+                    setPendingTitle(r.title);
+                    setSourceId("");
+                    // Pre-fill the verify fields from the result so the user can
+                    // confirm them against the canonical source; unchecked by default.
+                    setVerTitle(r.title);
+                    setVerUrl(r.url || "");
+                    setVerAuthor(r.author_or_publisher || "");
+                    setVerChecked(false);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}>
+                  {bi("Turn into a hypothesis ↑", "仮説にする ↑")}
+                </button>
               </div>
             ))}
           </div>
@@ -267,6 +324,41 @@ export default function ResearchLibraryPage() {
             </select>
           </div>
         </div>
+
+        {/* Separately-verified citation (shown when no saved source is cited). A
+            live-search result is display-only: its provider fields are not saved
+            unless the user confirms them here against the canonical source. */}
+        {sourceId === "" && (
+          <div style={{ marginTop: "0.7rem", padding: "0.7rem 0.8rem", border: "1px dashed rgba(255,255,255,0.14)", borderRadius: 8 }}>
+            <div style={{ fontSize: "0.74rem", color: "#94a3b8", marginBottom: "0.5rem" }}>
+              {bi(
+                "Verify the citation against the canonical source. Live web results are shown for reference only; confirming here saves the citation as one of your sources (the manual path) and cites it.",
+                "引用を正規のソースと照合してください。ライブWeb結果は参考表示のみです。ここで確認すると、引用はあなたのソース（手動パス）として保存され、引用されます。"
+              )}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "0.6rem" }}>
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={label}>{bi("Citation title", "引用タイトル")}</label>
+                <input style={field} value={verTitle} onChange={(e) => setVerTitle(e.target.value)} />
+              </div>
+              <div><label style={label}>URL</label><input style={field} value={verUrl} onChange={(e) => setVerUrl(e.target.value)} /></div>
+              <div><label style={label}>{bi("Author / publisher", "著者/発行者")}</label><input style={field} value={verAuthor} onChange={(e) => setVerAuthor(e.target.value)} /></div>
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: "0.6rem", fontSize: "0.78rem", color: "#cbd5e1", cursor: "pointer" }}>
+              <input type="checkbox" checked={verChecked} onChange={(e) => setVerChecked(e.target.checked)} />
+              {bi("I verified this citation from the canonical source", "この引用を正規のソースで確認しました")}
+            </label>
+            {pendingCitation.provenance === "live_search" && !(verChecked && verTitle.trim()) && (
+              <div style={{ fontSize: "0.72rem", color: "#fbbf24", marginTop: 5 }}>
+                {bi(
+                  "This live result will be carried as a pending, unverified citation — its provider title/URL will not be stored.",
+                  "このライブ結果は未確認の保留引用として引き継がれ、プロバイダーのタイトル/URLは保存されません。"
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         <button style={{ ...btn, marginTop: "0.7rem" }} onClick={propose} disabled={busy === "propose" || !claim}>
           {busy === "propose" ? bi("Proposing…", "提案中…") : bi("Propose →", "提案 →")}
         </button>

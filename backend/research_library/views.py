@@ -15,7 +15,7 @@ from rest_framework.views import APIView
 from research_library import services as svc
 from research_library.models import CitedHypothesis, ResearchSource
 from research_library.sealed_window import SealedWindowError
-from research_library.search_adapter import AdapterNotConfigured
+from research_library.search_adapter import AdapterNotConfigured, SearchUnavailable
 from research_library.serializers import (
     AddSourceSerializer,
     DiscoverSerializer,
@@ -59,8 +59,18 @@ class LibraryDiscoverView(APIView):
             query, results, saved_ids = svc.run_discovery(
                 request.user, data["question"], adapter_name=data["adapter_name"], save=data["save"]
             )
-        except AdapterNotConfigured as exc:
-            return Response({"detail": str(exc), "reason": "adapter_not_configured"}, status=400)
+        except svc.RateLimitedError as exc:
+            return Response(
+                {"detail": str(exc), "reason": "rate_limited"},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        except (AdapterNotConfigured, SearchUnavailable) as exc:
+            # Clear, honest error when live search is unavailable (missing credential,
+            # timeout, rate-limit or provider error). NEVER a fixture fallback.
+            return Response(
+                {"detail": str(exc), "reason": "live_search_unavailable"},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         return Response(
             {
                 "query_id": query.pk,
@@ -87,6 +97,8 @@ class LibraryProposeView(APIView):
                 timeframe=data["timeframe"],
                 available_data=data["available_data"],
                 source_id=data["source_id"],
+                citation=data["citation"],
+                source_title=data["source_title"],
             )
         except ResearchSource.DoesNotExist:
             return Response({"detail": "Source not found."}, status=404)
