@@ -189,14 +189,28 @@ export default function ResearchLibraryPage() {
       if (sourceId !== "") {
         body.source_id = sourceId;
       } else if (verChecked && verTitle.trim()) {
-        // User-verified citation (confirmed against the canonical source): persists.
-        body.citation = {
-          title: verTitle.trim(),
-          url: verUrl.trim(),
-          authors: verAuthor.trim() ? [verAuthor.trim()] : [],
-          verified: true,
-        };
-        body.source_title = verTitle.trim();
+        // Separately-verified canonical citation: persist it via the SEPARATE
+        // manual source path (add a source the user attests to), then cite it.
+        // The inline path is display-only — the backend strips provider fields
+        // from an inline citation when storage rights are off.
+        const src = await apiFetch<SourceDict>("/api/library/sources/", {
+          method: "POST",
+          body: JSON.stringify({
+            kind: "url",
+            title: verTitle.trim(),
+            author_or_publisher: verAuthor.trim(),
+            source_url: verUrl.trim(),
+            permitted_use: "citation_only",
+            access_level: "metadata_only",
+            citation: {
+              title: verTitle.trim(),
+              url: verUrl.trim(),
+              authors: verAuthor.trim() ? [verAuthor.trim()] : [],
+            },
+          }),
+        });
+        body.source_id = src.id;
+        await loadSources();
       } else if (Object.keys(pendingCitation).length > 0) {
         // Un-verified live citation stays display-only; the backend strips its
         // provider-derived fields (title/url/source/snippet) before saving.
@@ -318,8 +332,8 @@ export default function ResearchLibraryPage() {
           <div style={{ marginTop: "0.7rem", padding: "0.7rem 0.8rem", border: "1px dashed rgba(255,255,255,0.14)", borderRadius: 8 }}>
             <div style={{ fontSize: "0.74rem", color: "#94a3b8", marginBottom: "0.5rem" }}>
               {bi(
-                "Verify the citation against the canonical source. Live web results are shown for reference only and are not stored until you confirm them here.",
-                "引用を正規のソースと照合してください。ライブWeb結果は参考表示のみで、ここで確認するまで保存されません。"
+                "Verify the citation against the canonical source. Live web results are shown for reference only; confirming here saves the citation as one of your sources (the manual path) and cites it.",
+                "引用を正規のソースと照合してください。ライブWeb結果は参考表示のみです。ここで確認すると、引用はあなたのソース（手動パス）として保存され、引用されます。"
               )}
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "0.6rem" }}>

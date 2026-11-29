@@ -270,14 +270,64 @@ class ApiTests(TestCase):
         self.assertNotIn("url", c)
         self.assertTrue(c.get("citation_pending_verification"))
 
-    def test_direct_submission_verified_citation_persists(self):
+    def test_direct_submission_cannot_bypass_by_omitting_provenance(self):
+        # Bypass attempt 1: a direct request that omits provenance entirely must
+        # still NOT persist provider-shaped fields when storage rights are off.
         self.client.force_authenticate(self.owner)
         r = self.client.post("/api/library/propose/", {
             "claim": MR_CLAIM,
-            "citation": {"title": "V", "url": "https://ex.org/v", "provenance": "live_search", "verified": True},
+            "citation": {"title": "No-provenance", "url": "https://ex.org/np", "snippet": "x"},
         }, format="json")
         self.assertEqual(r.status_code, 201, r.content)
-        self.assertEqual(r.json()["spec_payload"]["citation"]["title"], "V")
+        c = r.json()["spec_payload"]["citation"]
+        for f in ("title", "url", "snippet"):
+            self.assertNotIn(f, c)
+        self.assertTrue(c.get("citation_pending_verification"))
+
+    def test_direct_submission_verified_flag_is_ignored(self):
+        # Bypass attempt 2: setting verified=true from a direct request must NOT
+        # force persistence — the server does not trust a client-set flag.
+        self.client.force_authenticate(self.owner)
+        r = self.client.post("/api/library/propose/", {
+            "claim": MR_CLAIM,
+            "citation": {"title": "V", "url": "https://ex.org/v", "verified": True, "provenance": "live_search"},
+        }, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        c = r.json()["spec_payload"]["citation"]
+        self.assertNotIn("title", c)
+        self.assertNotIn("url", c)
+        self.assertNotIn("verified", c)
+        self.assertTrue(c.get("citation_pending_verification"))
+
+    def test_direct_submission_source_title_not_in_spec_title(self):
+        # Bypass attempt 3: provider text passed via source_title must not persist
+        # into spec_payload["title"] when storage rights are off (falls back to claim).
+        self.client.force_authenticate(self.owner)
+        r = self.client.post("/api/library/propose/", {
+            "claim": MR_CLAIM, "source_title": "Provider result title",
+            "citation": {"title": "Provider result title", "url": "https://ex.org/pt"},
+        }, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        body = r.json()
+        self.assertEqual(body["spec_payload"]["title"], MR_CLAIM)
+        self.assertNotEqual(body["spec_payload"]["title"], "Provider result title")
+
+    def test_canonical_citation_persists_via_manual_source_path(self):
+        # The separate manual path: a user-attested source persists its citation,
+        # and citing it by source_id carries that citation into the spec.
+        self.client.force_authenticate(self.owner)
+        s = self.client.post("/api/library/sources/", {
+            "kind": "url", "title": "Verified canonical", "source_url": "https://ex.org/canon",
+            "permitted_use": "citation_only", "access_level": "metadata_only",
+            "citation": {"title": "Verified canonical", "url": "https://ex.org/canon"},
+        }, format="json")
+        self.assertEqual(s.status_code, 201, s.content)
+        src_id = s.json()["id"]
+        p = self.client.post("/api/library/propose/", {
+            "claim": MR_CLAIM, "source_id": src_id,
+        }, format="json")
+        self.assertEqual(p.status_code, 201, p.content)
+        self.assertEqual(p.json()["spec_payload"]["citation"]["title"], "Verified canonical")
 
 
 class _FakeProvider:
@@ -403,32 +453,30 @@ class LiveSearchAdapterTests(TestCase):
         self.assertTrue(saved_ids)
         self.assertEqual(ResearchSource.objects.get(pk=saved_ids[0]).permitted_use, "citation_only")
 
-    def test_inline_citation_carries_into_spec_without_saving(self):
-        # A displayed live result (not persisted) carries its citation inline.
+    def test_inline_citation_not_persisted_without_storage_rights(self):
+        # An inline (display-only) live result carries NO provider fields into a
+        # saved draft when storage rights are off — regardless of provenance.
         cite = {"title": "Live paper", "url": "https://ex.org/p", "retrieved_at": "2026-11-29T00:00:00Z"}
         hyp = svc.propose_from_claim(self.user, MR_CLAIM, citation=cite, source_title="Live paper")
         self.assertEqual(hyp.status, "ready_for_spec")
-        self.assertEqual(hyp.spec_payload["citation"], cite)
-        self.assertIsNone(hyp.source_id)  # no saved source required
+        for f in ("title", "url"):
+            self.assertNotIn(f, hyp.spec_payload["citation"])
+        self.assertTrue(hyp.spec_payload["citation"].get("citation_pending_verification"))
+        self.assertEqual(hyp.spec_payload["title"], MR_CLAIM)  # source_title did not persist
+        self.assertIsNone(hyp.source_id)
 
-    def test_live_citation_stripped_without_verification(self):
+    def test_live_citation_stripped_including_markers(self):
         live_cite = {"title": "Brave result", "url": "https://ex.org/b", "source": "ex.org",
                      "snippet": "excerpt", "accessed": "snippet", "provenance": "live_search",
-                     "retrieved_at": "2026-11-29T00:00:00Z"}
+                     "verified": True, "retrieved_at": "2026-11-29T00:00:00Z"}
         hyp = svc.propose_from_claim(self.user, MR_CLAIM, citation=live_cite)
         c = hyp.spec_payload["citation"]
-        for f in ("title", "url", "source", "snippet", "accessed"):
-            self.assertNotIn(f, c)  # provider-derived fields NOT persisted
+        # provider fields AND the client-set attestation markers are stripped
+        for f in ("title", "url", "source", "snippet", "accessed", "provenance", "verified"):
+            self.assertNotIn(f, c)
         self.assertTrue(c.get("citation_pending_verification"))
-        self.assertEqual(c.get("provenance"), "live_search")
 
-    def test_verified_live_citation_persists(self):
-        cite = {"title": "Verified paper", "url": "https://ex.org/v", "provenance": "live_search", "verified": True}
-        hyp = svc.propose_from_claim(self.user, MR_CLAIM, citation=cite)
-        self.assertEqual(hyp.spec_payload["citation"]["title"], "Verified paper")
-        self.assertEqual(hyp.spec_payload["citation"]["url"], "https://ex.org/v")
-
-    def test_storage_rights_on_live_citation_persists(self):
+    def test_storage_rights_on_inline_citation_persists(self):
         cite = {"title": "Stored", "url": "https://ex.org/s", "provenance": "live_search"}
         with mock.patch.dict("os.environ", {"RESEARCH_LIBRARY_SEARCH_STORAGE_RIGHTS": "1"}):
             hyp = svc.propose_from_claim(self.user, MR_CLAIM, citation=cite)

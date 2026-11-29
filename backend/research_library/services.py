@@ -51,31 +51,36 @@ def _live_storage_allowed() -> bool:
     return (os.environ.get("RESEARCH_LIBRARY_SEARCH_STORAGE_RIGHTS") or "").strip().lower() in ("1", "true", "yes")
 
 
-# Provider-derived citation fields. A live-search citation must not persist these
-# without a storage-rights plan or an explicit user verification.
+# Provider-shaped citation fields. With storage rights off, an inline (client-
+# submitted) citation on the propose endpoint persists NONE of these. The two
+# attestation markers (provenance/verified) are stripped alongside them so a
+# direct request cannot flip the boundary by forging them.
 _PROVIDER_CITATION_FIELDS = (
     "title", "url", "source", "snippet", "description",
     "author", "authors", "publisher", "container", "pages", "page", "doi", "accessed",
 )
+_INLINE_STRIP_FIELDS = _PROVIDER_CITATION_FIELDS + ("provenance", "verified")
 
 
 def _sanitize_inline_citation(citation) -> dict:
-    """
-    Strip provider-derived fields from a live-search citation unless a storage-rights
-    plan is active or the user explicitly verified it.
+    """Server-enforced storage-off boundary for an inline citation.
 
-    A citation the live adapter produced is marked ``provenance=live_search``; a
-    separately-verified citation (entered from the canonical source) carries
-    ``verified=True`` and persists as-is. Anything else (fixture / user-entered) is
-    not touched.
+    The inline ``citation`` on ``/propose/`` is CLIENT-controlled. With a storage-
+    rights plan active it persists as-is. Without one, every provider-shaped field
+    AND the client-set ``provenance``/``verified`` markers are stripped
+    **unconditionally** — the server does not trust those flags, so a direct
+    request cannot persist a live result by omitting/forging ``provenance`` or
+    setting ``verified=true``. A separately-verified canonical citation is saved
+    through the manual add-source path and cited by ``source_id`` (see
+    ``propose_from_claim``), never inline. The resulting draft is marked
+    ``citation_pending_verification``.
     """
     citation = dict(citation or {})
-    if citation.get("provenance") != "live_search":
+    if _live_storage_allowed():
         return citation
-    if _live_storage_allowed() or citation.get("verified") is True:
-        return citation
-    safe = {k: v for k, v in citation.items() if k not in _PROVIDER_CITATION_FIELDS}
-    safe["citation_pending_verification"] = True
+    safe = {k: v for k, v in citation.items() if k not in _INLINE_STRIP_FIELDS}
+    if safe != citation:
+        safe["citation_pending_verification"] = True
     return safe
 
 
@@ -202,9 +207,15 @@ def propose_from_claim(
         citation = dict(source.citation or {})
         source_title = source.title
     else:
-        # Inline (live-result-to-draft) path: never persist provider-derived fields
-        # from an unverified live-search citation without storage rights.
+        # Inline (live-result-to-draft) path. Server-enforced: with storage rights
+        # off, neither the citation's provider fields nor a client-supplied
+        # source_title persist (source_title would otherwise flow into
+        # spec_payload["title"]). The claim itself is user-authored free text — the
+        # documented attestation boundary — and is intentionally kept. Canonical
+        # citations persist only via the manual source path (source_id).
         citation = _sanitize_inline_citation(citation)
+        if not _live_storage_allowed():
+            source_title = ""
 
     if available_data is None:
         available_data = approved_available_data(symbol, timeframe)
