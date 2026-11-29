@@ -80,7 +80,7 @@ function verdictLabel(v: string): string {
 }
 
 export function DesignAndTest({ lang }: { lang: string }) {
-  const t = (en: string, ja: string) => (lang === "ja" ? ja : en);
+  const bi = (en: string, ja: string) => (lang === "ja" ? ja : en);
 
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("Mean reversion probe");
@@ -111,9 +111,9 @@ export function DesignAndTest({ lang }: { lang: string }) {
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      const s = params.get("symbol");
-      const tf = params.get("timeframe");
-      const tpl = params.get("template");
+      const s = params.gebi("symbol");
+      const tf = params.gebi("timeframe");
+      const tpl = params.gebi("template");
       if (s || tf || tpl) setOpen(true);
       if (s) setSymbol(s);
       if (tf) setTimeframe(tf);
@@ -218,17 +218,17 @@ export function DesignAndTest({ lang }: { lang: string }) {
       <div style={{ ...box, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
           <div style={{ fontSize: "0.95rem", color: "#e5f4ff", fontWeight: 600 }}>
-            {t("Design & Test a hypothesis", "仮説を設計してテスト")}
+            {bi("Design & Test a hypothesis", "仮説を設計してテスト")}
           </div>
           <div style={{ fontSize: "0.76rem", color: "#94a3b8", marginTop: 2 }}>
-            {t(
+            {bi(
               "Turn an idea into an editable test spec, run it, and get a deterministic verdict.",
               "アイデアを編集可能なテスト仕様にして実行し、決定論的な判定を得ます。"
             )}
           </div>
         </div>
         <button onClick={() => setOpen(true)} style={{ ...field, width: "auto", cursor: "pointer", color: "#4ab3ff" }}>
-          {t("Open", "開く")}
+          {bi("Open", "開く")}
         </button>
       </div>
     );
@@ -237,9 +237,9 @@ export function DesignAndTest({ lang }: { lang: string }) {
   return (
     <div style={box}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.8rem" }}>
-        <div style={secHeader}>{t("Design & Test", "設計とテスト")}</div>
+        <div style={secHeader}>{bi("Design & Test", "設計とテスト")}</div>
         <button onClick={() => setOpen(false)} style={{ ...field, width: "auto", cursor: "pointer" }}>
-          {t("Hide", "隠す")}
+          {bi("Hide", "隠す")}
         </button>
       </div>
 
@@ -253,23 +253,23 @@ export function DesignAndTest({ lang }: { lang: string }) {
         <>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "0.7rem" }}>
             <div style={{ gridColumn: "1 / -1" }}>
-              <label style={label}>{t("Title", "タイトル")}</label>
+              <label style={label}>{bi("Title", "タイトル")}</label>
               <input style={field} value={title} onChange={(e) => setTitle(e.target.value)} />
             </div>
             <div style={{ gridColumn: "1 / -1" }}>
-              <label style={label}>{t("Hypothesis (falsifiable)", "仮説（反証可能）")}</label>
+              <label style={label}>{bi("Hypothesis (falsifiable)", "仮説（反証可能）")}</label>
               <textarea style={{ ...field, minHeight: 54 }} value={hypothesis} onChange={(e) => setHypothesis(e.target.value)} />
             </div>
             <div>
-              <label style={label}>{t("Symbol", "銘柄")}</label>
+              <label style={label}>{bi("Symbol", "銘柄")}</label>
               <input style={field} value={symbol} onChange={(e) => setSymbol(e.target.value)} />
             </div>
             <div>
-              <label style={label}>{t("Timeframe", "時間軸")}</label>
+              <label style={label}>{bi("Timeframe", "時間軸")}</label>
               <input style={field} value={timeframe} onChange={(e) => setTimeframe(e.target.value)} />
             </div>
             <div>
-              <label style={label}>{t("Rule family", "ルール系統")}</label>
+              <label style={label}>{bi("Rule family", "ルール系統")}</label>
               <select style={field} value={template} onChange={(e) => setTemplate(e.target.value)}>
                 <option value="mean_reversion">mean_reversion</option>
                 <option value="momentum">momentum</option>
@@ -277,7 +277,7 @@ export function DesignAndTest({ lang }: { lang: string }) {
               </select>
             </div>
             <div>
-              <label style={label}>{t("Baseline", "ベースライン")}</label>
+              <label style={label}>{bi("Baseline", "ベースライン")}</label>
               <select style={field} value={baseline} onChange={(e) => setBaseline(e.target.value)}>
                 <option value="no_change">no_change</option>
                 <option value="majority">majority</option>
@@ -285,41 +285,41 @@ export function DesignAndTest({ lang }: { lang: string }) {
               </select>
             </div>
             <div style={{ gridColumn: "1 / -1" }}>
-              <label style={label}>{t("Dataset (fixture)", "データセット（フィクスチャ）")}</label>
+              <label style={label}>{bi("Dataset (fixture)", "データセット（フィクスチャ）")}</label>
               <input style={field} value={datasetRef} onChange={(e) => setDatasetRef(e.target.value)} />
             </div>
             <div>
-              <label style={label}>{t("From", "開始")}</label>
+              <label style={label}>{bi("From", "開始")}</label>
               <input style={field} type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
             </div>
             <div>
-              <label style={label}>{t("To (exclusive)", "終了（排他的）")}</label>
+              <label style={label}>{bi("To (exclusive)", "終了（排他的）")}</label>
               <input style={field} type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
             </div>
             <div>
-              <label style={label}>{t("Lookback", "ルックバック")}</label>
+              <label style={label}>{bi("Lookback", "ルックバック")}</label>
               <input style={field} type="number" value={lookback} onChange={(e) => setLookback(Number(e.target.value))} />
             </div>
             <div>
-              <label style={label}>{t("Cost / bar", "コスト/バー")}</label>
+              <label style={label}>{bi("Cost / bar", "コスト/バー")}</label>
               <input style={field} type="number" step="0.00001" value={costPerBar} onChange={(e) => setCostPerBar(Number(e.target.value))} />
             </div>
             <div>
-              <label style={label}>{t("Edge margin (pp)", "エッジ余裕 (pp)")}</label>
+              <label style={label}>{bi("Edge margin (pp)", "エッジ余裕 (pp)")}</label>
               <input style={field} type="number" step="0.1" value={edgeMarginPp} onChange={(e) => setEdgeMarginPp(Number(e.target.value))} />
             </div>
             <div>
-              <label style={label}>{t("Min sample (bars)", "最小サンプル")}</label>
+              <label style={label}>{bi("Min sample (bars)", "最小サンプル")}</label>
               <input style={field} type="number" value={minSample} onChange={(e) => setMinSample(Number(e.target.value))} />
             </div>
             <div>
-              <label style={label}>{t("Min trading days", "最小取引日数")}</label>
+              <label style={label}>{bi("Min trading days", "最小取引日数")}</label>
               <input style={field} type="number" value={minTradingDays} onChange={(e) => setMinTradingDays(Number(e.target.value))} />
             </div>
           </div>
           <div style={{ marginTop: "0.9rem" }}>
             <button onClick={() => setPhase("review")} style={{ ...field, width: "auto", cursor: "pointer", color: "#4ab3ff", fontWeight: 600 }}>
-              {t("Review →", "確認 →")}
+              {bi("Review →", "確認 →")}
             </button>
           </div>
         </>
@@ -329,16 +329,16 @@ export function DesignAndTest({ lang }: { lang: string }) {
         <div>
           <div style={{ fontSize: "0.82rem", color: "#cbd5e1", lineHeight: 1.6 }}>
             <div><b>{symbol}</b> {timeframe} · {template} vs <b>{baseline}</b></div>
-            <div>{t("Window", "期間")}: {dateFrom} → {dateTo} ({t("exclusive", "排他的")}) · {t("dataset", "データセット")}: {datasetRef}</div>
-            <div>{t("Lookback", "ルックバック")} {lookback} · {t("cost/bar", "コスト/バー")} {costPerBar}</div>
-            <div>{t("Gates", "判定基準")}: {t("edge", "エッジ")} ≥ {edgeMarginPp}pp · {t("min", "最小")} {minSample} {t("bars", "バー")} / {minTradingDays} {t("days", "日")} · {t("cost-aware PnL > 0", "コスト考慮PnL > 0")}</div>
+            <div>{bi("Window", "期間")}: {dateFrom} → {dateTo} ({bi("exclusive", "排他的")}) · {bi("dataset", "データセット")}: {datasetRef}</div>
+            <div>{bi("Lookback", "ルックバック")} {lookback} · {bi("cost/bar", "コスト/バー")} {costPerBar}</div>
+            <div>{bi("Gates", "判定基準")}: {bi("edge", "エッジ")} ≥ {edgeMarginPp}pp · {bi("min", "最小")} {minSample} {bi("bars", "バー")} / {minTradingDays} {bi("days", "日")} · {bi("cost-aware PnL > 0", "コスト考慮PnL > 0")}</div>
           </div>
           <div style={{ marginTop: "0.9rem", display: "flex", gap: "0.6rem" }}>
             <button onClick={() => setPhase("form")} style={{ ...field, width: "auto", cursor: "pointer" }}>
-              {t("← Edit", "← 編集")}
+              {bi("← Edit", "← 編集")}
             </button>
             <button onClick={submit} disabled={busy} style={{ ...field, width: "auto", cursor: busy ? "default" : "pointer", color: "#86efac", fontWeight: 600 }}>
-              {busy ? t("Submitting…", "送信中…") : t("Submit for testing", "テストを送信")}
+              {busy ? bi("Submitting…", "送信中…") : bi("Submit for testing", "テストを送信")}
             </button>
           </div>
         </div>
@@ -347,29 +347,29 @@ export function DesignAndTest({ lang }: { lang: string }) {
       {phase === "submitted" && (
         <div>
           <div style={{ fontSize: "0.82rem", color: "#cbd5e1", marginBottom: "0.6rem" }}>
-            {t("Run", "実行")} #{jobId} · {t("status", "状態")}:{" "}
+            {bi("Run", "実行")} #{jobId} · {bi("status", "状態")}:{" "}
             <b style={{ color: job && TERMINAL.includes(job.status) ? "#e5f4ff" : "#fbbf24" }}>
               {job ? job.status : "queued"}
             </b>
-            {job?.recovered && <span style={{ color: "#94a3b8" }}> · {t("recovered", "回復済み")}</span>}
-            {job && job.attempt_count > 1 && <span style={{ color: "#94a3b8" }}> · {t("attempt", "試行")} {job.attempt_count}</span>}
+            {job?.recovered && <span style={{ color: "#94a3b8" }}> · {bi("recovered", "回復済み")}</span>}
+            {job && job.attempt_count > 1 && <span style={{ color: "#94a3b8" }}> · {bi("attempt", "試行")} {job.attempt_count}</span>}
           </div>
 
           {job && !TERMINAL.includes(job.status) && (
             <div style={{ fontSize: "0.76rem", color: "#94a3b8", marginBottom: "0.6rem" }}>
-              {t(
+              {bi(
                 "Queued on the durable research queue. It is drained by a bounded worker (not scheduled live in this build).",
                 "永続的なリサーチキューに登録されました。バウンドされたワーカーが処理します（このビルドではライブ起動しません）。"
               )}
               <button onClick={cancel} style={{ ...field, width: "auto", cursor: "pointer", marginLeft: 10 }}>
-                {t("Cancel", "キャンセル")}
+                {bi("Cancel", "キャンセル")}
               </button>
             </div>
           )}
 
           {job?.status === "failed" && (
             <div style={{ color: "#f87171", fontSize: "0.82rem" }}>
-              {t("Failed", "失敗")}: {job.failure_reason || "unknown"}
+              {bi("Failed", "失敗")}: {job.failure_reason || "unknown"}
             </div>
           )}
 
@@ -388,38 +388,38 @@ export function DesignAndTest({ lang }: { lang: string }) {
                 {result.summary_text}
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "0.6rem" }}>
-                <Metric label={t("Net expectancy/bar", "期待値/バー")} value={result.net_expectancy_after_costs.toExponential(2)} />
-                <Metric label={t("Uncertainty (SE)", "不確実性 (SE)")} value={result.uncertainty.toExponential(2)} />
-                <Metric label={t("Edge vs baseline", "ベース比エッジ")} value={`${result.edge_vs_baseline_pp.toFixed(2)}pp`} />
-                <Metric label={t("Cost-aware PnL", "コスト考慮PnL")} value={result.cost_aware_pnl.toFixed(4)} />
-                <Metric label={t("Max drawdown", "最大DD")} value={result.max_drawdown.toFixed(4)} />
-                <Metric label={t("Trades", "取引")} value={String(result.trade_count)} />
-                <Metric label={t("Sample bars", "サンプルバー")} value={String(result.sample_bars)} />
-                <Metric label={t("Trading days", "取引日数")} value={String(result.trading_days)} />
-                <Metric label={t("Accuracy", "精度")} value={`${(result.accuracy * 100).toFixed(2)}%`} />
-                <Metric label={`${t("Baseline", "ベースライン")} (${result.baseline_label})`} value={`${(result.baseline_accuracy * 100).toFixed(2)}%`} />
-                <Metric label={t("Attempts", "試行回数")} value={String(result.attempt_count)} />
+                <Metric label={bi("Net expectancy/bar", "期待値/バー")} value={result.net_expectancy_after_costs.toExponential(2)} />
+                <Metric label={bi("Uncertainty (SE)", "不確実性 (SE)")} value={result.uncertainty.toExponential(2)} />
+                <Metric label={bi("Edge vs baseline", "ベース比エッジ")} value={`${result.edge_vs_baseline_pp.toFixed(2)}pp`} />
+                <Metric label={bi("Cost-aware PnL", "コスト考慮PnL")} value={result.cost_aware_pnl.toFixed(4)} />
+                <Metric label={bi("Max drawdown", "最大DD")} value={result.max_drawdown.toFixed(4)} />
+                <Metric label={bi("Trades", "取引")} value={String(result.trade_count)} />
+                <Metric label={bi("Sample bars", "サンプルバー")} value={String(result.sample_bars)} />
+                <Metric label={bi("Trading days", "取引日数")} value={String(result.trading_days)} />
+                <Metric label={bi("Accuracy", "精度")} value={`${(result.accuracy * 100).toFixed(2)}%`} />
+                <Metric label={`${bi("Baseline", "ベースライン")} (${result.baseline_label})`} value={`${(result.baseline_accuracy * 100).toFixed(2)}%`} />
+                <Metric label={bi("Attempts", "試行回数")} value={String(result.attempt_count)} />
               </div>
 
               <div style={{ marginTop: "0.8rem" }}>
-                <div style={label}>{t("Cost sensitivity", "コスト感応度")}</div>
+                <div style={label}>{bi("Cost sensitivity", "コスト感応度")}</div>
                 <div style={{ fontSize: "0.78rem", color: "#cbd5e1" }}>
                   {Object.entries(result.cost_sensitivity).map(([k, v]) => `${k}: ${v.toFixed(4)}`).join("   ·   ")}
                 </div>
               </div>
 
-              <DetailList title={t("Tested assumptions", "検証した前提")} items={result.tested_assumptions} />
-              <DetailList title={t("Data limitations", "データの限界")} items={result.data_limitations} />
+              <DetailList title={bi("Tested assumptions", "検証した前提")} items={result.tested_assumptions} />
+              <DetailList title={bi("Data limitations", "データの限界")} items={result.data_limitations} />
 
               <div style={{ fontSize: "0.68rem", color: "#475569", marginTop: "0.6rem" }}>
-                {t("digest", "ダイジェスト")}: {result.result_digest.slice(0, 16)}…
+                {bi("digest", "ダイジェスト")}: {result.result_digest.slice(0, 16)}…
               </div>
             </div>
           )}
 
           <div style={{ marginTop: "0.8rem" }}>
             <button onClick={reset} style={{ ...field, width: "auto", cursor: "pointer" }}>
-              {t("New test", "新しいテスト")}
+              {bi("New test", "新しいテスト")}
             </button>
           </div>
         </div>
