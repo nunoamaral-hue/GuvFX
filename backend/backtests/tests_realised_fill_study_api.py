@@ -214,6 +214,14 @@ class RealisedFillStudyApiTests(TestCase):
         self.assertEqual(res_stats["total"], 4)
         self.assertEqual(_q2(res_stats["net_total"]), Decimal("371.00"))
 
+        # Every live-reporting ROUTE (summary/open-trades/equity-curve) resolves accounts via
+        # resolve_scope -> owned_accounts, so it inherits the exclusion: the default ALL-scope
+        # excludes research, and explicit selection of a research account is denied (404, no oracle).
+        route_accts, err = PF.resolve_scope(self.user, "ALL")
+        self.assertIsNone(err)
+        self.assertEqual([a.id for a in route_accts], [live.id])
+        self.assertEqual(PF.resolve_scope(self.user, str(research.id)), (None, 404))
+
     def test_other_user_cannot_ingest_into_foreign_account(self):
         from django.core.exceptions import PermissionDenied
         research = _acct(self.user, is_research=True, number="RSRCH")
