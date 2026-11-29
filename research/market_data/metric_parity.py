@@ -78,7 +78,8 @@ def validate_ledger(ledger: dict) -> None:
             raise ContractError(f"ledger missing field: {field}")
     if ledger["schema_version"] != SCHEMA_VERSION:
         raise ContractError("ledger schema_version must be '1.0'")
-    _require_decimal(ledger["start_equity"], "start_equity")
+    if _require_decimal(ledger["start_equity"], "start_equity") < 0:
+        raise ContractError("start_equity must be non-negative")
     if not isinstance(ledger["events"], list) or not ledger["events"]:
         raise ContractError("events must be a non-empty list")
     for ev in ledger["events"]:
@@ -99,6 +100,9 @@ def fold(events: list[dict], state: LedgerState) -> LedgerState:
     with localcontext() as ctx:
         ctx.prec = _PRECISION
         for ev in events:
+            # Screen every event on the resume path too (not only via validate_ledger).
+            if find_prohibited_key(ev):
+                raise ContractError("prohibited key in event")
             eid = ev["event_id"]
             if not isinstance(eid, str) or not eid:
                 raise ContractError("event_id must be a non-empty string")

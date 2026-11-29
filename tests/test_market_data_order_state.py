@@ -26,7 +26,7 @@ from research.market_data import order_state as osr  # noqa: E402
 
 FIX = os.path.join(REPO_ROOT, "tests", "fixtures", "market_data", "order_state", "canonical_stream_v1.json")
 
-GOLDEN_STATE_DIGEST = "dbc4d5155d803a332d9c92924fdae7648f01d52a915b138812611ec87a9e18fc"
+GOLDEN_STATE_DIGEST = "d4792f18d17dfed698145eaf2c3006c7e0260001d5097fbe85041800ab46f12c"
 
 
 def _events():
@@ -57,6 +57,35 @@ class OrderStateTests(unittest.TestCase):
         s2 = osr.reconcile(shuffled)
         self.assertEqual(s2, self.summary)
         self.assertEqual(osr.state_digest(s2), osr.state_digest(self.summary))
+
+    def test_all_flat_flag_true_for_flat_book(self):
+        self.assertTrue(self.summary["all_flat"])
+
+    def test_conflicting_duplicate_event_id_rejected(self):
+        # Same event_id, DIFFERENT payload -> rejected (not silently dropped).
+        ev = copy.deepcopy(self.events)
+        clash = copy.deepcopy(ev[3])      # a fill
+        clash["filled_qty"] = "999"       # same id, different qty
+        ev.append(clash)
+        with self.assertRaises(ContractError):
+            osr.reconcile(ev)
+
+    def test_identical_duplicate_is_idempotent(self):
+        ev = copy.deepcopy(self.events)
+        ev.append(copy.deepcopy(ev[3]))   # exact duplicate -> skipped
+        self.assertEqual(osr.reconcile(ev), self.summary)
+
+    def test_missing_ordering_field_raises_contract_error(self):
+        ev = copy.deepcopy(self.events)
+        del ev[0]["time_utc"]             # dereferenced during sort, before validation
+        with self.assertRaises(ContractError):
+            osr.reconcile(ev)
+
+    def test_ack_symbol_mismatch_rejected(self):
+        ev = copy.deepcopy(self.events)
+        ev[2]["symbol"] = "GBPUSD"        # ack for a different symbol than its order
+        with self.assertRaises(ContractError):
+            osr.reconcile(ev)
 
     def test_duplicate_fills_not_double_counted(self):
         # Re-deliver every fill twice (same event_id) interleaved with the stream.

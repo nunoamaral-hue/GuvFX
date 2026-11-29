@@ -20,7 +20,7 @@ reported so a non-flat book is explicit.
 
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 from research.market_data.contracts import (
     ContractError,
@@ -45,7 +45,10 @@ class ReconcileState:
         self.cash: dict[str, Decimal] = {}         # per-symbol: sell proceeds − buy cost (ex fees)
         self.positions: dict[str, Decimal] = {}    # per-symbol net qty (buy +, sell −)
         self.fees_total = Decimal(0)
-        self.seen_ids: set[str] = set()
+        # event_id -> canonical bytes of the event, so an identical re-delivery is
+        # skipped (idempotent) while a CONFLICTING duplicate (same id, different
+        # payload) is rejected. Persists across fold() calls for restart dedup.
+        self.seen_ids: dict[str, bytes] = {}
         self.event_count = 0
 
 
@@ -66,6 +69,10 @@ def _dec(value, field: str, *, positive=False, non_negative=False) -> Decimal:
 
 
 def _sort_key(ev: dict):
+    # Presence is checked here (sorting runs before _validate_common) so a missing
+    # ordering field fails closed with ContractError, not a bare KeyError.
+    if not isinstance(ev, dict) or "time_utc" not in ev or "sequence" not in ev:
+        raise ContractError("event missing ordering field: time_utc/sequence")
     inst = parse_canonical_utc_instant(ev["time_utc"])
     seq = ev["sequence"]
     if not isinstance(seq, int) or isinstance(seq, bool) or seq < 0:
@@ -90,13 +97,28 @@ def _validate_common(ev: dict) -> None:
 
 
 def fold(events: list[dict], state: ReconcileState) -> ReconcileState:
-    """Fold events into ``state`` in (time, sequence) order, idempotently."""
+    """Fold events into ``state`` in (time, sequence) order, idempotently.
+
+    Decimal math runs at a wide fixed precision so sums stay exact and
+    order-independent at any realistic scale.
+    """
     ordered = sorted(events, key=_sort_key)
+    with localcontext() as ctx:
+        ctx.prec = 60
+        _fold_ordered(ordered, state)
+    return state
+
+
+def _fold_ordered(ordered: list[dict], state: ReconcileState) -> None:
     for ev in ordered:
         _validate_common(ev)
         eid = ev["event_id"]
-        if eid in state.seen_ids:
-            continue  # idempotent: duplicate delivery counted once
+        key = canonical_json_bytes(ev)
+        prev = state.seen_ids.get(eid)
+        if prev is not None:
+            if prev != key:
+                raise ContractError("conflicting duplicate event_id (same id, different payload)")
+            continue  # idempotent: identical re-delivery counted once
         etype = ev["event_type"]
         oid = ev["order_id"]
         symbol = ev["symbol"]
@@ -125,6 +147,8 @@ def fold(events: list[dict], state: ReconcileState) -> ReconcileState:
             o = state.orders.get(oid)
             if o is None:
                 raise ContractError("acknowledgement for unknown order")
+            if o["symbol"] != symbol:
+                raise ContractError("acknowledgement symbol does not match order")
             o["status"] = _max_status(o["status"], "acknowledged")
 
         elif etype == "fill":
@@ -154,9 +178,8 @@ def fold(events: list[dict], state: ReconcileState) -> ReconcileState:
             state.cash[symbol] = state.cash.get(symbol, Decimal(0)) + delta
             state.fees_total = state.fees_total + fee
 
-        state.seen_ids.add(eid)
+        state.seen_ids[eid] = key
         state.event_count += 1
-    return state
 
 
 def _max_status(a: str, b: str) -> str:
@@ -165,9 +188,21 @@ def _max_status(a: str, b: str) -> str:
 
 
 def finalize(state: ReconcileState) -> dict:
-    realized = sum(state.cash.values(), Decimal(0)) - state.fees_total
+    """Canonical reconciled summary.
+
+    ``realized_pnl`` is **cash-basis** (``Σ(sell proceeds − buy cost) − fees``): it
+    equals true realized P&L only when every symbol is FLAT. ``all_flat`` says
+    whether that holds; ``positions`` exposes any open net quantity. A
+    weighted-average-cost realised-P&L ledger with open-position handling is a
+    separate, richer artifact (the fills→ledger bridge).
+    """
+    with localcontext() as ctx:
+        ctx.prec = 60
+        realized = sum(state.cash.values(), Decimal(0)) - state.fees_total
+    all_flat = all(q == 0 for q in state.positions.values())
     return {
         "event_count": state.event_count,
+        "all_flat": all_flat,
         "orders": {
             oid: {
                 "symbol": o["symbol"], "side": o["side"],

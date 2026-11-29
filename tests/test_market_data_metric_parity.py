@@ -111,6 +111,20 @@ class MetricParityTests(unittest.TestCase):
         with self.assertRaises(ContractError):
             mp.compute_metrics(led)
 
+    def test_negative_start_equity_rejected(self):
+        led = copy.deepcopy(self.ledger)
+        led["start_equity"] = "-1.00"
+        with self.assertRaises(ContractError):
+            mp.compute_metrics(led)
+
+    def test_fold_screens_prohibited_key_on_resume(self):
+        # The direct fold() restart path must also reject a prohibited key.
+        state = mp.LedgerState(Decimal(self.ledger["start_equity"]))
+        bad = copy.deepcopy(self.ledger["events"][0])
+        bad["token"] = "x"
+        with self.assertRaises(ContractError):
+            mp.fold([bad], state)
+
 
 if __name__ == "__main__":
     unittest.main()

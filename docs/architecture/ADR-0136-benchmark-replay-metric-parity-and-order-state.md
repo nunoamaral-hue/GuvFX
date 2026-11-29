@@ -42,3 +42,12 @@ Two discover steps added to the `market-data-foundation` job (`test_market_data_
 - `tests/test_market_data_metric_parity.py` — **10 tests**: hand-calculated equity/net-return/max-drawdown over `frozen_ledger_v1.json`, path-independent replay from checkpoints, pinned digest, recompute stability, and negatives (duplicate id, non-increasing sequence/time, float PnL, prohibited key, empty).
 - `tests/test_market_data_order_state.py` — **13 tests**: hand-calculated reconciliation over `canonical_stream_v1.json` (flat book, realized PnL 490.00), out-of-order identical, duplicate fills not double-counted, restart recovery at several checkpoints, partial-then-filled status, pinned digest, and negatives (overfill, unknown-order fill, order field mismatch, prohibited key, bad side, float price, missing field).
 - Existing `market-data-foundation` (141) + `research-foundation` (35) suites unaffected.
+
+## Review fixes (2026-11-29, #713)
+
+Independent + author review found no blocking bug; the worthwhile minor findings are fixed:
+- **order_state:** a missing ordering field now raises `ContractError` (not `KeyError`) — `_sort_key` checks presence before sorting; a **conflicting duplicate** (same `event_id`, different payload) is **rejected** while an identical re-delivery stays idempotently skipped (dedup now keyed by canonical bytes); an **acknowledgement** symbol is verified against its order; decimal math runs at a fixed wide precision (`localcontext`, prec 60); `finalize` exposes **`all_flat`** and the docstring states `realized_pnl` is cash-basis (true only when flat). Golden `state_digest` updated for the new `all_flat` field.
+- **metric_parity:** the direct `fold` (restart) path now screens each event for prohibited keys; `start_equity` must be non-negative. The two modules' duplicate semantics are intentionally distinct: a **frozen ledger rejects all duplicate ids** (append-only artifact), while the **order stream dedups identical re-deliveries** and rejects only conflicting ones (at-least-once delivery).
+- Open as a documented limitation: `order_state` "out-of-order tolerance" and "restart recovery" compose only when the restart split is at a time boundary (the realistic crash-resume model); the cash-basis `realized_pnl` is superseded by the weighted-average-cost realised-P&L fills→ledger bridge (ADR-0137) for open-position accounting.
+
+Tests: order_state **18**, metric_parity **12** (adds conflicting-duplicate, missing-field, ack-mismatch, all_flat, prohibited-key-on-resume, negative-start-equity).
