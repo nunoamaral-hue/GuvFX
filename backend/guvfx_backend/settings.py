@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     "backtests",
     "analytics",
     "ai_helper",
+    "research_library",  # Research Library — sources, replaceable search adapter, cited-hypothesis proposer (DARK; repo + fixtures)
     "execution",  # NEW
     "hosting",
     "mt5",

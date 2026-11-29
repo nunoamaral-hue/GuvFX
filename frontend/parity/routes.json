@@ -19,6 +19,7 @@
   "src/app/(app)/admin/operations/wayond-metrics/page.tsx",
   "src/app/(app)/admin/operations/workers/page.tsx",
   "src/app/(app)/analytics/strategy-lab/page.tsx",
+  "src/app/(app)/analytics/research-library/page.tsx",
   "src/app/(app)/analytics/strategy-metrics/page.tsx",
   "src/app/(app)/backtests/[id]/page.tsx",
   "src/app/(app)/backtests/page.tsx",

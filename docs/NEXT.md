@@ -1,5 +1,16 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ RESEARCH LIBRARY — SOURCES + ONLINE DISCOVERY + CITED HYPOTHESES (2026-11-29; GFX-TIM-RESEARCH-LIBRARY; ADR-0133; repository + fixtures PR)
+Deliverable 2 of the Strategy Lab / continuous-research programme, built **INDEPENDENTLY** on main (not stacked on
+the unreviewed #709). New `research_library` app: fail-closed source storage, a replaceable fixture search adapter
+(original papers / official statistics / broker docs prioritised; inert live seam), retrieved-text sanitation, and a
+deterministic proposer that emits a cited Strategy Lab spec payload (origin=library, citation carried) or a BLOCKED
+hypothesis with explicit gaps. `/api/library/` + a `/analytics/research-library` route (parity-registered). 19
+fixtures-only tests green; frontend ESLint + build green. Off main `a09f3311` on `feat/research-library`; DARK (no
+external search credentials, scheduled discovery or live execution). **One bounded next action:** drive required CI
+to terminal at the full head, then Sponsor review; STOP before merge. On #709 merge, wire the Library `spec_payload`
+straight to `/api/backtests/lab/specs/` and unify the duplicated sealed-window constant.
+
 ## ★ TIM FIRST GOVERNED RELEASE — OPERATIONAL CLI WORKFLOW (2026-11-26; GFX-TIM-GO2D-RELEASE-CLI-WORKFLOW; ADR-0127; repository + CI PR)
 GO #2d continuation (deadline mode). Four fail-closed, value-blind CLI entry points (`tools/tim_release_cli.py`:
 build / assemble / publish / validate) turn the merged in-process GO #2d proof into the real producer↔consumer

@@ -1,0 +1,204 @@
+"""
+Research Library — service layer (ownership + sanitation + proposer wiring).
+
+Entry points:
+  * add_source        — a source the user already has (book/PDF/paper/URL);
+  * run_discovery     — find sources online for a question (replaceable adapter);
+  * propose_from_claim— turn a supported claim into a cited Strategy Lab hypothesis.
+
+All stored text is sanitised; full-text storage is fail-closed at the model
+layer.  Ownership is enforced here and at the DRF layer.
+"""
+from __future__ import annotations
+
+import logging
+
+from django.utils import timezone
+
+from research_library import proposer as proposer_mod
+from research_library.models import (
+    CitedHypothesis,
+    ResearchSource,
+    SourceDiscoveryQuery,
+)
+from research_library.sanitize import sanitize_retrieved_text
+from research_library.search_adapter import get_search_adapter
+
+logger = logging.getLogger(__name__)
+
+_TEXT_FIELDS = ("snippet", "full_text", "selection_reason", "supports_claim", "contradictory_findings")
+
+
+def approved_available_data(symbol: str, timeframe: str) -> list[str]:
+    """
+    The data the approved pipeline currently has for this instrument.
+
+    Price bars are available (via the market-data lane / fixtures); point-in-time
+    macro releases and historical forecasts are NOT yet modelled, so a macro
+    event-study hypothesis is correctly blocked until that data exists.
+    """
+    return [f"{symbol.lower()}_{timeframe.lower()}_bars"]
+
+
+# ---------------------------------------------------------------------------
+# Ownership helpers.
+# ---------------------------------------------------------------------------
+def _get_user_source(source_id: int, user) -> ResearchSource:
+    qs = ResearchSource.objects.all()
+    if not user.is_staff:
+        qs = qs.filter(owner=user)
+    return qs.get(pk=source_id)
+
+
+def _get_user_hypothesis(hyp_id: int, user) -> CitedHypothesis:
+    qs = CitedHypothesis.objects.select_related("source")
+    if not user.is_staff:
+        qs = qs.filter(owner=user)
+    return qs.get(pk=hyp_id)
+
+
+# ---------------------------------------------------------------------------
+# Entry point 1 — add a source I already have.
+# ---------------------------------------------------------------------------
+def add_source(user, **fields) -> ResearchSource:
+    for key in _TEXT_FIELDS:
+        if fields.get(key):
+            fields[key] = sanitize_retrieved_text(fields[key])
+    if "retrieved_at" not in fields:
+        fields["retrieved_at"] = timezone.now()
+    source = ResearchSource.objects.create(owner=user, **fields)
+    logger.info("Added ResearchSource %d for user %s", source.pk, user.pk)
+    return source
+
+
+# ---------------------------------------------------------------------------
+# Entry point 2 — find sources online for a research question.
+# ---------------------------------------------------------------------------
+def run_discovery(user, question: str, adapter_name: str = "fixture", save: bool = False):
+    adapter = get_search_adapter(adapter_name)
+    results = adapter.search(question)
+    query = SourceDiscoveryQuery.objects.create(
+        owner=user, question=question, adapter_name=adapter.name, result_count=len(results)
+    )
+    saved_ids: list[int] = []
+    if save:
+        now = timezone.now()
+        for r in results:
+            src = ResearchSource.objects.create(
+                owner=user,
+                kind=r.kind,
+                title=r.title,
+                author_or_publisher=r.author_or_publisher,
+                source_url=r.url,
+                citation=r.citation,
+                page_refs=r.page_refs,
+                permitted_use=r.permitted_use,
+                access_level=r.access_level,
+                snippet=sanitize_retrieved_text(r.snippet),
+                selection_reason=r.selection_reason,
+                supports_claim=r.supports,
+                contradictory_findings=r.contradicts,
+                discovered=True,
+                adapter_name=adapter.name,
+                retrieved_at=now,
+            )
+            saved_ids.append(src.pk)
+    return query, [r.to_dict() for r in results], saved_ids
+
+
+# ---------------------------------------------------------------------------
+# Turn a supported claim into a cited Strategy Lab hypothesis.
+# ---------------------------------------------------------------------------
+def propose_from_claim(
+    user,
+    claim: str,
+    symbol: str = "EURUSD",
+    timeframe: str = "M1",
+    available_data=None,
+    source_id=None,
+    persist: bool = True,
+):
+    source = None
+    citation: dict = {}
+    source_title = ""
+    if source_id is not None:
+        source = _get_user_source(source_id, user)
+        citation = dict(source.citation or {})
+        source_title = source.title
+
+    if available_data is None:
+        available_data = approved_available_data(symbol, timeframe)
+
+    payload = proposer_mod.propose(
+        claim=claim,
+        symbol=symbol,
+        timeframe=timeframe,
+        available_data=available_data,
+        citation=citation,
+        source_title=source_title,
+    )
+    if not persist:
+        return payload
+
+    hyp = CitedHypothesis.objects.create(
+        owner=user,
+        source=source,
+        claim=payload["claim"],
+        hypothesis_text=payload["hypothesis_text"],
+        rule=payload["rule"],
+        baseline=payload["baseline"],
+        required_data=payload["required_data"],
+        available_data=payload["available_data"],
+        gaps=payload["gaps"],
+        status=payload["status"],
+        citation=payload["citation"],
+        spec_payload=payload["spec_payload"],
+    )
+    logger.info("Proposed CitedHypothesis %d (%s) for user %s", hyp.pk, hyp.status, user.pk)
+    return hyp
+
+
+# ---------------------------------------------------------------------------
+# Serialisation helpers.
+# ---------------------------------------------------------------------------
+def source_dict(s: ResearchSource) -> dict:
+    return {
+        "id": s.pk,
+        "kind": s.kind,
+        "title": s.title,
+        "author_or_publisher": s.author_or_publisher,
+        "publication_date": s.publication_date,
+        "edition": s.edition,
+        "source_url": s.source_url,
+        "document_sha256": s.document_sha256,
+        "citation": s.citation,
+        "page_refs": s.page_refs,
+        "permitted_use": s.permitted_use,
+        "access_level": s.access_level,
+        "retrieved_at": s.retrieved_at,
+        "selection_reason": s.selection_reason,
+        "supports_claim": s.supports_claim,
+        "contradictory_findings": s.contradictory_findings,
+        "snippet": s.snippet,
+        "has_full_text": bool(s.full_text),
+        "is_citation_only": s.is_citation_only,
+        "discovered": s.discovered,
+        "adapter_name": s.adapter_name,
+    }
+
+
+def hypothesis_dict(h: CitedHypothesis) -> dict:
+    return {
+        "id": h.pk,
+        "source_id": h.source_id,
+        "claim": h.claim,
+        "hypothesis_text": h.hypothesis_text,
+        "rule": h.rule,
+        "baseline": h.baseline,
+        "required_data": h.required_data,
+        "available_data": h.available_data,
+        "gaps": h.gaps,
+        "status": h.status,
+        "citation": h.citation,
+        "spec_payload": h.spec_payload,
+    }
