@@ -1,5 +1,42 @@
 # GuvFX — Project Status
 
+> **2026-11-29 — TIM review + build/isolation/reproducibility verification; Study reproduction fix (GuvFX-TIM;
+> ADR-0139; ADDITIVE; repository + isolated build + synthetic fixtures; DARK; STOP before merge).** On
+> `feat/tim-realised-fill-study-api` (#715). Reconciled #713 `b19a65c0` / #714 `302cdf8e` / #715 (pre-fix
+> `ec9abd34`), all 5/5 green; reviewed in dependency order — ledger (`order_state`/`metric_parity`/`fill_ledger`)
+> and Study API clean against event identity, conflicting dups, partial fills, fees, open positions, restart
+> recovery, realised-only accounting, ownership, bounded validation, atomic + retry-safe submission.
+> **Reproducibility gap found + fixed:** the study persisted only `input_digest` (a hash that verifies a *copy*,
+> not recovers the input) and the scalar columns re-format `start_equity` (`DecimalField(…,5)`), so neither the
+> input nor the ledger digest was byte-reproducible from the row. Added `RealisedFillStudy.input_ref` — the exact
+> digest **preimage** retained verbatim (owner-scoped, size-bounded) — so a cold reader resolves it and recomputes
+> `input_digest`, the ledger digest and all four metrics byte-exact (new `test_reproduce_from_recovered_input`).
+> **12 Study-API tests OK**, 154 Django (backtests-integration + analytics-portfolio) OK, 184 research-venv
+> market-data OK, `manage.py check` clean. **Build-path finding:** `backend/Dockerfile` ships the ledger
+> (repo-root context) but several documented release commands still use `backend/` context (OPERATIONS_RUNBOOK:86,
+> OPERATIONS_DASHBOARD:57, EMAIL_DEPLOYMENT_GUIDE:50, T1 runbook:61, MT5-monitoring-dark-deploy:27, wayond-listener
+> base) — a `backend/`-context build omits `research/` and (since the package imports at URLconf load) would fail
+> to boot once #715 merges; the release command must change to repo-root context (Sponsor-gated). `input_ref`
+> amended into migration 0012 (still unmerged/DARK). DARK; sealed EURUSD window untouched; no merge.
+
+> **2026-11-29 — Durable realised-fill Study API + live-report isolation + backend-image packaging (GuvFX-TIM;
+> ADR-0138/0139; ADDITIVE; repository + synthetic fixtures; DARK; STOP before merge).** On
+> `feat/tim-realised-fill-study-api` (stacked on #714). **Packaging (ADR-0138, committed on #714):** the backend
+> image now builds from the repo-root context (`COPY research /research`), so `research.market_data` ships;
+> **image-level proof PASSED** (fresh container, no mount/shim — digest `sha256:ae98befd…`, import from
+> `/research/market_data/fill_ledger.py`, `manage.py check` clean, frozen fixture digest `3889a83c…` + net 371.00 /
+> max dd 305.00). Release build command changes to repo-root context (Sponsor-gated; not deployed). **Study API
+> (ADR-0139):** immutable `RealisedFillStudy` model (owner, unique idempotency key, input/ledger digests,
+> `realised_only_wac_v1` convention, evaluator version, provenance, four Decimal metrics); `submit_study`
+> (retry-safe, 409 conflict on key-reuse-with-different-input, size-bounded validation before save, atomic — no
+> partial record) + `get_study`; DRF `POST`/`GET /api/backtests/realised-fill-studies/`. **Isolation:**
+> `TradingAccount.is_research` (migration 0023) excluded by `owned_accounts`, so research/study trades never reach
+> live reports; `research_accounts` is the research scope. **API parity:** study (reloaded) / replay /
+> research-reporting all give net 371.00, max drawdown 305.00, final equity 100371.00, net return 0.371%. **11
+> Django tests** (idempotency, conflict, validation, partial-failure atomicity, ownership, parity, isolation);
+> `manage.py check` clean; portfolio + integration suites unaffected. Migrations backtests 0012 + trading 0023.
+> Dependency: #713→#714→this API PR. DARK; sealed EURUSD window untouched; no merge.
+
 > **2026-11-29 — Native ledger integration + metric parity through REAL entry points (GuvFX-TIM; ADR-0138; ADDITIVE;
 > repository + fixtures only; DARK; STOP before merge).** On `feat/tim-fills-ledger-parity` (#714), replacing the
 > ADR-0137 shim/seeded-row proof. **Namespace collision resolved natively:** `backend/research/__init__.py` extends

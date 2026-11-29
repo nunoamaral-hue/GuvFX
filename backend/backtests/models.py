@@ -1084,3 +1084,61 @@ class StrategyLabResult(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("StrategyLabResult records are immutable and cannot be deleted.")
+
+class RealisedFillStudy(models.Model):
+    """Durable, owner-scoped realised-fill study (GuvFX-TIM, ADR-0139).
+
+    Immutable record of a realised-fill research run: the input's immutable
+    reference (``input_digest``), the canonical ledger digest, the accounting
+    convention and evaluator version, per-event provenance, and the four metrics.
+    Submission is retry-safe per owner via ``(owner, idempotency_key)``: the same
+    request returns the same study; the same key with a different input is a
+    conflict (enforced in the service). All money/ratio metrics are Decimal.
+    """
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="realised_fill_studies"
+    )
+    idempotency_key = models.CharField(max_length=128)
+    input_digest = models.CharField(max_length=64, help_text="sha256 of the canonical fills input (immutable ref).")
+    ledger_digest = models.CharField(max_length=64)
+    accounting_convention = models.CharField(max_length=64, default="realised_only_wac_v1")
+    evaluator_version = models.CharField(max_length=64, blank=True, default="")
+
+    symbol = models.CharField(max_length=32, default="EURUSD")
+    currency = models.CharField(max_length=8, default="USD")
+    start_equity = models.DecimalField(max_digits=24, decimal_places=5)
+    observation_count = models.IntegerField(default=0)
+
+    # The four metrics (Decimal; rounded at display, stored exact).
+    realised_pnl = models.DecimalField(max_digits=24, decimal_places=5)
+    final_equity = models.DecimalField(max_digits=24, decimal_places=5)
+    net_return = models.DecimalField(max_digits=18, decimal_places=12, help_text="Fraction; percent = *100.")
+    max_drawdown = models.DecimalField(max_digits=24, decimal_places=5)
+
+    provenance = models.JSONField(default=list, blank=True, help_text="Per-event order/fill ids.")
+    # The exact digest PREIMAGE ({fills, start_equity, symbol, currency}) the input_digest is
+    # taken over, retained verbatim so the study can be REPRODUCED — a cold reader resolves this
+    # reference and recomputes the ledger digest + metrics (not a mere copy-verify against the
+    # digest). Owner-scoped (this row); size-bounded at submit (MAX_FILLS). The scalar columns
+    # above are for display/indexing; the DecimalField re-quantises start_equity, so the raw
+    # string lives here to keep the digest and ledger byte-reproducible.
+    input_ref = models.JSONField(default=dict, blank=True, help_text="Exact digest preimage; resolves the immutable input reference.")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "idempotency_key"], name="rfs_owner_idem_uniq"),
+        ]
+        indexes = [models.Index(fields=["owner", "created_at"], name="rfs_owner_created_idx")]
+
+    def __str__(self) -> str:
+        return f"RealisedFillStudy #{self.pk} | owner={self.owner_id} | key={self.idempotency_key}"
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("RealisedFillStudy records are immutable and cannot be updated.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("RealisedFillStudy records are immutable and cannot be deleted.")
