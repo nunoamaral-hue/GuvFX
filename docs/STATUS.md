@@ -1,5 +1,24 @@
 # GuvFX — Project Status
 
+> **2026-11-29 — Strategy Lab end-to-end research workflow (GFX-TIM-STRATEGY-LAB-FOUNDATION; ADR-0132; repository
+> + fixtures only; DARK; governed PR; auto-merge OFF; STOP before merge).** Off canonical main `a09f3311` on
+> `feat/strategy-lab-foundation`. The keystone of the Strategy Lab / continuous-research programme: a persisted
+> **hypothesis → editable, versioned test specification → durable queued research run → deterministic verdict**
+> (Evidence of edge / No edge demonstrated / Insufficient evidence), extending `backtests`
+> (migration `0011_strategy_lab`; `StrategyLabSpecification` / `StrategyLabJob` / immutable `StrategyLabResult`).
+> Reuses the `BacktestStatus` enum + the atomic `select_for_update(skip_locked)` claim and grafts the
+> `execution.ExecutionJob` lease (`lease_expires_at` / `recovered` / `recovery_reason`) for **restart recovery**.
+> The deterministic evaluator (`backtests/strategy_lab.py`) **owns the verdict** and **fails closed** on any
+> dataset overlapping the sealed EURUSD forward window (30 Nov → 00:00 GMT 19 Dec 2026). Owner-scoped API under
+> `/api/backtests/lab/` (per-user quota, duplicate-safe submission, cancellation); bounded worker
+> `run_strategy_lab_worker` + `reclaim_stale_lab_jobs` (**not** wired to any live scheduler). Frontend: dashboard
+> "Research this setup" hand-off + a self-contained "Design & Test" panel. Each completed run is recorded into the
+> `ResearchObservation` registry. **Tests:** `backtests/tests_strategy_lab.py` — 18, fixtures only
+> (completed / blocked-insufficient / sealed-window refusal / restart recovery / cross-user denial / duplicate-safe
+> / deterministic repeatability / quota / cancel / versioning / worker command); full backend suite green; frontend
+> ESLint clean (0 errors) + `next build` green. **DARK:** no live scheduling, acquisition, shadow/demo or broker
+> execution; any language-model adapter has **no verdict or order authority**. Pins: base `a09f3311`.
+
 > **2026-11-28 — TIM v0.4 session timezone-evidence successor (GFX-TIM-TZV2; ADR-0131; repository + CI only;
 > DARK; governed PR; auto-merge OFF; STOP before merge).** Off canonical main `0cf6db6f` (PR #704 landed) on
 > `feat/tim-timezone-evidence-v2`. Closes the ninth evidence role for the IS6FX #50 pilot: the v0.3
