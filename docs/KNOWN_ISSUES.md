@@ -16,6 +16,24 @@ List active problems with reproduction steps and workarounds.
   modelled, so a claim like "gold vs US inflation surprises" is correctly BLOCKED with its gaps named — not runnable.
   Building that point-in-time store is later work.
 
+## 🟢 Strategy Lab foundation — sharp edges (GFX-TIM-STRATEGY-LAB-FOUNDATION / ADR-0132, 2026-11-29)
+
+- **A submitted Lab run sits QUEUED until a worker drains it.** `run_strategy_lab_worker` is intentionally **not**
+  wired into any live scheduler by this PR (no live scheduling is in scope). Run it manually
+  (`python manage.py run_strategy_lab_worker --once`) or rely on the acceptance tests, which drive the full path. The
+  UI states the QUEUED state honestly rather than fabricating a result.
+- **Datasets are deterministic fixtures only.** `dataset_ref` must start with `synthetic:` / `fixture:`; a real/approved
+  dataset raises `DatasetUnavailableError` (the live/approved dataset path is separately gated). The sealed EURUSD
+  forward window (30 Nov → 00:00 GMT 19 Dec 2026) is refused by construction at spec creation and inside the evaluator.
+- **Pre-existing `backtests` migration drift (NOT introduced here).** `makemigrations --check` locally reports an
+  `AlterField` on `researchobservation` (`id` → BigAutoField, `quality_buckets` help_text). This predates this work;
+  migration `0011_strategy_lab` deliberately contains **only** the Strategy Lab models, and CI's backend job runs
+  `manage.py test` (no `makemigrations --check`), so it is unaffected. Reconcile separately.
+- **Local-only frontend test-env flake.** `npm run lint` runs `vitest` via its `prelint` hook; on some local machines
+  the jsdom `window.localStorage` mock reports `clear is not a function` in `dashboard/localization.test.tsx` and
+  `support/page.test.tsx` (files untouched by this PR), failing at `beforeEach` before any render. CI's clean
+  `npm ci` environment passes these. Validate this PR's frontend locally with `npx eslint <files>` + `npm run build`.
+
 ## 🟢 TIM release CLI — sharp edges for operators (GFX-TIM-GO2D-RELEASE-CLI-WORKFLOW / ADR-0127, 2026-11-26)
 
 - **DARK; it never signs.** `tools/tim_release_cli.py` adds no signing primitive (producer signs; TIM verifies —

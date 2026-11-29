@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/Badge";
 import { useLang } from "@/components/AppShell";
 import { LocalizedBetaSurface } from "@/components/i18n/LocalizedBetaSurface";
 import { localizeBackendCustomerText, localizeControlledEnum } from "@/lib/active-beta-i18n";
+import { DesignAndTest } from "./DesignAndTest";
 
 // ─────────────────────────────────────────────────────────────────
 // Types
@@ -408,6 +409,9 @@ export default function StrategyLabPage() {
       <p style={{ fontSize: "0.72rem", color: "#64748b", marginBottom: "1.25rem" }}>
         Results may differ from MT5 Strategy Tester or live execution. Not financial advice.
       </p>
+
+      {/* ── Design & Test: hypothesis → spec → durable run → verdict ── */}
+      <DesignAndTest lang={lang} />
 
       {/* ── Controls ── */}
       <div style={{ ...glass, display: "flex", gap: "1rem", alignItems: "flex-end", flexWrap: "wrap" }}>

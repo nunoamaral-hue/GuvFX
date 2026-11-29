@@ -11,6 +11,18 @@ external search credentials, scheduled discovery or live execution). **One bound
 to terminal at the full head, then Sponsor review; STOP before merge. On #709 merge, wire the Library `spec_payload`
 straight to `/api/backtests/lab/specs/` and unify the duplicated sealed-window constant.
 
+## ★ STRATEGY LAB FOUNDATION — END-TO-END RESEARCH WORKFLOW (2026-11-29; GFX-TIM-STRATEGY-LAB-FOUNDATION; ADR-0132; repository + fixtures PR)
+The keystone build of the Strategy Lab / continuous-research programme. Persisted hypothesis → editable, versioned
+test spec → durable queued run → deterministic verdict, extending `backtests` (migration `0011_strategy_lab`),
+reusing the atomic-claim queue + grafting the `execution.ExecutionJob` lease for restart recovery; the deterministic
+evaluator owns the verdict and fails closed on the sealed EURUSD forward window. Owner-scoped `/api/backtests/lab/`
+API, bounded worker + reclaim (not scheduled live), dashboard hand-off + "Design & Test" panel. 18 acceptance tests
+(fixtures only) green; full backend suite green; frontend ESLint clean + `next build` green. Off main `a09f3311`
+on `feat/strategy-lab-foundation`; DARK (no live scheduling/acquisition/shadow/broker). **One bounded next action:**
+drive required CI to terminal at the full head, then Sponsor `GO — merge PR`; STOP before merge. The Research Library
+(deliverable 2) and the continuous discovery loop (deliverable 3) then build on this subsystem's spec + registry
+interfaces.
+
 ## ★ TIM FIRST GOVERNED RELEASE — OPERATIONAL CLI WORKFLOW (2026-11-26; GFX-TIM-GO2D-RELEASE-CLI-WORKFLOW; ADR-0127; repository + CI PR)
 GO #2d continuation (deadline mode). Four fail-closed, value-blind CLI entry points (`tools/tim_release_cli.py`:
 build / assemble / publish / validate) turn the merged in-process GO #2d proof into the real producer↔consumer
