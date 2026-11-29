@@ -225,26 +225,10 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_tim_contract_v0_3.py' -v
 
-      - name: GUVFX-TIM GO #2d operational-release proof (disposable key, real verifier; synthetic data)
-        run: |
-          python -m unittest discover -s tests -p 'test_tim_release_operational_proof.py' -v
-
-      - name: GUVFX-TIM GO #2d operational-release CLI workflow (build/assemble/publish/validate; disposable key, local mount substitute; synthetic data)
-        run: |
-          python -m unittest discover -s tests -p 'test_tim_release_cli.py' -v
-
-      - name: GUVFX-TIM v0.4 session-aware release contract (ADR-0130; calendar/coverage/gap, full build-sign-assemble-validate, hidden-bar detection, v0.3 back-compat; disposable key, synthetic data)
-        run: |
-          python -m unittest discover -s tests -p 'test_tim_session_aware.py' -v
-
-      - name: GUVFX-TIM v0.4 real-data builder + session quality_report successor (ADR-0130; from-Parquet build with out-of-session quotes, removed in-session bar, conflicting quality evidence; disposable key, synthetic data)
-        run: |
-          python -m unittest discover -s tests -p 'test_tim_session_realdata.py' -v
-
-      - name: GUVFX-TIM v0.4 session timezone-evidence successor (ADR-0131; dated UTC offsets bound to the approved calendar, release spanning an offset change, wrong-transition/conflicting/placeholder rejection, production fail-closed; disposable key, synthetic data)
-        run: |
-          python -m unittest discover -s tests -p 'test_tim_timezone_v2.py' -v
-
+      # NOTE (Candidate A, TIM-scoped): the #700–705 operational-release / v0.4 session
+      # CI steps are intentionally omitted — those test files are excluded from this
+      # candidate. Their steps would discover 0 tests and fail (exit 5). Only the TIM
+      # ledger (#713/#714) market-data steps run here.
       - name: GUVFX-TIM frozen-ledger metric parity (ADR-0136; hand-calculated equity/net-return/max-drawdown, path-independent replay from a checkpoint, pinned digest; pure Python, synthetic data)
         run: |
           python -m unittest discover -s tests -p 'test_market_data_metric_parity.py' -v
