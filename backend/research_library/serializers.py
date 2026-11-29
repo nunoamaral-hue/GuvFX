@@ -37,3 +37,5 @@ class ProposeSerializer(serializers.Serializer):
         child=serializers.CharField(), required=False, allow_null=True, default=None
     )
     source_id = serializers.IntegerField(required=False, allow_null=True, default=None)
+    citation = serializers.DictField(required=False, default=dict)
+    source_title = serializers.CharField(max_length=512, required=False, allow_blank=True, default="")

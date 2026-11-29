@@ -12,6 +12,8 @@ layer.  Ownership is enforced here and at the DRF layer.
 from __future__ import annotations
 
 import logging
+import os
+from datetime import timedelta
 
 from django.utils import timezone
 
@@ -25,6 +27,40 @@ from research_library.sanitize import sanitize_retrieved_text
 from research_library.search_adapter import get_search_adapter
 
 logger = logging.getLogger(__name__)
+
+
+def _svc_env_int(name: str, default: int) -> int:
+    try:
+        return int((os.environ.get(name) or "").strip() or default)
+    except ValueError:
+        return default
+
+
+# Per-user live-search throttle (abuse / provider-cost control).
+LIVE_SEARCH_RATE_LIMIT = _svc_env_int("RESEARCH_LIBRARY_LIVE_SEARCH_RATE_LIMIT", 20)
+LIVE_SEARCH_RATE_WINDOW_SECONDS = _svc_env_int("RESEARCH_LIBRARY_LIVE_SEARCH_RATE_WINDOW_SECONDS", 60)
+
+
+class RateLimitedError(Exception):
+    """Raised when a user exceeds the live-search rate limit."""
+
+
+def _live_storage_allowed() -> bool:
+    # Provider terms (e.g. the Brave standard plan) forbid persisting results. Saving
+    # live results requires an explicit storage-rights plan, signalled by this flag.
+    return (os.environ.get("RESEARCH_LIBRARY_SEARCH_STORAGE_RIGHTS") or "").strip().lower() in ("1", "true", "yes")
+
+
+def _enforce_live_rate_limit(user) -> None:
+    since = timezone.now() - timedelta(seconds=LIVE_SEARCH_RATE_WINDOW_SECONDS)
+    recent = SourceDiscoveryQuery.objects.filter(
+        owner=user, adapter_name="live", created_at__gte=since
+    ).count()
+    if recent >= LIVE_SEARCH_RATE_LIMIT:
+        raise RateLimitedError(
+            f"live search rate limit ({LIVE_SEARCH_RATE_LIMIT} per {LIVE_SEARCH_RATE_WINDOW_SECONDS}s) exceeded"
+        )
+
 
 _TEXT_FIELDS = ("snippet", "full_text", "selection_reason", "supports_claim", "contradictory_findings")
 
@@ -75,10 +111,20 @@ def add_source(user, **fields) -> ResearchSource:
 # ---------------------------------------------------------------------------
 def run_discovery(user, question: str, adapter_name: str = "fixture", save: bool = False):
     adapter = get_search_adapter(adapter_name)
-    results = adapter.search(question)
+    is_live = adapter.name == "live"
+    if is_live:
+        _enforce_live_rate_limit(user)  # counts prior live attempts in the window
+        if save and not _live_storage_allowed():
+            # Provider terms forbid persistence without a storage-rights plan:
+            # fetch for transient display only, do not save.
+            save = False
+    # Record the attempt up-front so the rate limit counts attempts, incl. failures.
     query = SourceDiscoveryQuery.objects.create(
-        owner=user, question=question, adapter_name=adapter.name, result_count=len(results)
+        owner=user, question=question, adapter_name=adapter.name, result_count=0
     )
+    results = adapter.search(question)
+    query.result_count = len(results)
+    query.save(update_fields=["result_count"])
     saved_ids: list[int] = []
     if save:
         now = timezone.now()
@@ -115,12 +161,15 @@ def propose_from_claim(
     timeframe: str = "M1",
     available_data=None,
     source_id=None,
+    citation=None,
+    source_title: str = "",
     persist: bool = True,
 ):
     source = None
-    citation: dict = {}
-    source_title = ""
+    citation = dict(citation or {})  # inline citation (e.g. an un-persisted live result)
+    source_title = source_title or ""
     if source_id is not None:
+        # A saved source's citation takes precedence over an inline one.
         source = _get_user_source(source_id, user)
         citation = dict(source.citation or {})
         source_title = source.title

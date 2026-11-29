@@ -104,6 +104,8 @@ export default function ResearchLibraryPage() {
   const [symbol, setSymbol] = useState("EURUSD");
   const [timeframe, setTimeframe] = useState("M1");
   const [sourceId, setSourceId] = useState<number | "">("");
+  const [pendingCitation, setPendingCitation] = useState<Record<string, unknown>>({});
+  const [pendingTitle, setPendingTitle] = useState("");
 
   // Add-source form
   const [newKind, setNewKind] = useState("paper");
@@ -177,7 +179,12 @@ export default function ResearchLibraryPage() {
     setError(null);
     try {
       const body: Record<string, unknown> = { claim, symbol, timeframe };
-      if (sourceId !== "") body.source_id = sourceId;
+      if (sourceId !== "") {
+        body.source_id = sourceId;
+      } else if (Object.keys(pendingCitation).length > 0) {
+        body.citation = pendingCitation;
+        body.source_title = pendingTitle;
+      }
       const h = await apiFetch<Hypothesis>("/api/library/propose/", {
         method: "POST",
         body: JSON.stringify(body),
@@ -245,12 +252,16 @@ export default function ResearchLibraryPage() {
                 {r.supports && <div style={{ fontSize: "0.78rem", color: "#86efac" }}><b>{bi("Supports", "支持")}:</b> {r.supports}</div>}
                 {r.contradicts && <div style={{ fontSize: "0.78rem", color: "#fbbf24" }}><b>{bi("Contradicts", "反証")}:</b> {r.contradicts}</div>}
                 {r.snippet && <div style={{ fontSize: "0.74rem", color: "#94a3b8", marginTop: 3 }}>{r.snippet}</div>}
-                {r.supports && (
-                  <button style={{ ...field, width: "auto", cursor: "pointer", marginTop: 6 }}
-                    onClick={() => { setClaim(r.supports); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
-                    {bi("Turn into a hypothesis ↑", "仮説にする ↑")}
-                  </button>
-                )}
+                <button style={{ ...field, width: "auto", cursor: "pointer", marginTop: 6 }}
+                  onClick={() => {
+                    setClaim(r.supports || r.snippet || r.title);
+                    setPendingCitation(r.citation || {});
+                    setPendingTitle(r.title);
+                    setSourceId("");
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}>
+                  {bi("Turn into a hypothesis ↑", "仮説にする ↑")}
+                </button>
               </div>
             ))}
           </div>

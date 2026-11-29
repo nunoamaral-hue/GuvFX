@@ -13,7 +13,9 @@ Covers both entry points and the capabilities the packet names:
   * cross-user access denial; inert live adapter.
 """
 import datetime as dt
+from unittest import mock
 
+import requests
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -25,14 +27,17 @@ from research_library.models import (
     CitedHypothesis,
     PermittedUse,
     ResearchSource,
+    SourceDiscoveryQuery,
     SourceKind,
 )
 from research_library.sanitize import contains_injection_markers, sanitize_retrieved_text
 from research_library.search_adapter import (
     AdapterNotConfigured,
+    BraveSearchProvider,
     HttpJsonSearchProvider,
     LiveSearchAdapter,
     SearchUnavailable,
+    _bounded_json_get,
     get_search_adapter,
 )
 from research_library.sealed_window import SealedWindowError
@@ -336,10 +341,12 @@ class LiveSearchAdapterTests(TestCase):
             {"title": "Live cited paper", "url": "https://example.org/live",
              "snippet": "eurusd mean reversion", "author": "L. Author", "kind": "paper"},
         ]))
-        with mock.patch("research_library.services.get_search_adapter", return_value=fake):
-            _q, _res, saved_ids = svc.run_discovery(
-                self.user, "eurusd mean reversion", adapter_name="live", save=True
-            )
+        # Persisting live results requires a storage-rights plan (provider terms).
+        with mock.patch.dict("os.environ", {"RESEARCH_LIBRARY_SEARCH_STORAGE_RIGHTS": "1"}):
+            with mock.patch("research_library.services.get_search_adapter", return_value=fake):
+                _q, _res, saved_ids = svc.run_discovery(
+                    self.user, "eurusd mean reversion", adapter_name="live", save=True
+                )
         self.assertTrue(saved_ids)
         src = ResearchSource.objects.get(pk=saved_ids[0])
         self.assertEqual(src.permitted_use, "citation_only")
@@ -348,3 +355,121 @@ class LiveSearchAdapterTests(TestCase):
         hyp = svc.propose_from_claim(self.user, MR_CLAIM, source_id=src.pk)
         self.assertEqual(hyp.status, "ready_for_spec")
         self.assertEqual(hyp.spec_payload["citation"], src.citation)  # citation survives live -> spec
+
+    def test_rate_limit_enforced(self):
+        for _ in range(2):
+            SourceDiscoveryQuery.objects.create(
+                owner=self.user, question="q", adapter_name="live", result_count=0
+            )
+        with mock.patch.object(svc, "LIVE_SEARCH_RATE_LIMIT", 2):
+            with self.assertRaises(svc.RateLimitedError):
+                svc.run_discovery(self.user, "q", adapter_name="live")
+
+    def test_storage_gate_blocks_persistence_without_rights(self):
+        fake = LiveSearchAdapter(provider=_FakeProvider([
+            {"title": "T", "url": "https://x/1", "snippet": "s"}]))
+        with mock.patch("research_library.services.get_search_adapter", return_value=fake):
+            _q, results, saved_ids = svc.run_discovery(self.user, "q", adapter_name="live", save=True)
+        self.assertTrue(results)
+        self.assertEqual(saved_ids, [])  # provider terms: not persisted without storage rights
+
+    def test_storage_gate_allows_persistence_with_rights(self):
+        fake = LiveSearchAdapter(provider=_FakeProvider([
+            {"title": "T", "url": "https://x/1", "snippet": "s"}]))
+        with mock.patch.dict("os.environ", {"RESEARCH_LIBRARY_SEARCH_STORAGE_RIGHTS": "1"}):
+            with mock.patch("research_library.services.get_search_adapter", return_value=fake):
+                _q, _results, saved_ids = svc.run_discovery(self.user, "q", adapter_name="live", save=True)
+        self.assertTrue(saved_ids)
+        self.assertEqual(ResearchSource.objects.get(pk=saved_ids[0]).permitted_use, "citation_only")
+
+    def test_inline_citation_carries_into_spec_without_saving(self):
+        # A displayed live result (not persisted) carries its citation inline.
+        cite = {"title": "Live paper", "url": "https://ex.org/p", "retrieved_at": "2026-11-29T00:00:00Z"}
+        hyp = svc.propose_from_claim(self.user, MR_CLAIM, citation=cite, source_title="Live paper")
+        self.assertEqual(hyp.status, "ready_for_spec")
+        self.assertEqual(hyp.spec_payload["citation"], cite)
+        self.assertIsNone(hyp.source_id)  # no saved source required
+
+
+class _FakeResp:
+    def __init__(self, status=200, body=b'{"results":[]}'):
+        self.status_code = status
+        self._body = body if isinstance(body, bytes) else body.encode()
+
+    def iter_content(self, chunk_size=8192):
+        for i in range(0, len(self._body), chunk_size):
+            yield self._body[i:i + chunk_size]
+
+    def close(self):
+        pass
+
+
+class BraveProviderTests(TestCase):
+    def _data(self):
+        return {"web": {"results": [
+            {"title": "EURUSD paper", "url": "https://ex.org/p",
+             "description": "mean reversion intraday", "meta_url": {"hostname": "ex.org"}},
+            {"title": "T2", "url": "https://ex.org/2", "description": "d2", "meta_url": {"hostname": "y.org"}},
+        ]}}
+
+    def test_extract_maps_fields(self):
+        items = BraveSearchProvider()._extract(self._data(), 10)
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0]["description"], "mean reversion intraday")
+        self.assertEqual(items[0]["source"], "ex.org")
+
+    def test_valid_empty(self):
+        self.assertEqual(BraveSearchProvider()._extract({"web": {"results": []}}, 10), [])
+
+    def test_malformed_no_web_is_distinct_from_empty(self):
+        with self.assertRaises(SearchUnavailable):
+            BraveSearchProvider()._extract({"query": {}}, 10)
+
+    def test_malformed_results_not_list(self):
+        with self.assertRaises(SearchUnavailable):
+            BraveSearchProvider()._extract({"web": {"results": "nope"}}, 10)
+
+    def test_brave_item_maps_through_live_adapter(self):
+        items = BraveSearchProvider()._extract(self._data(), 10)
+        out = LiveSearchAdapter(provider=_FakeProvider(items)).search("q")
+        self.assertEqual(out[0].snippet, "mean reversion intraday")  # description -> snippet
+        self.assertEqual(out[0].access_level, "snippet")
+        self.assertEqual(out[0].author_or_publisher, "ex.org")       # source -> publisher
+        self.assertEqual(out[0].permitted_use, "citation_only")
+        self.assertEqual(out[0].url, "https://ex.org/p")
+
+
+class HttpLayerTests(TestCase):
+    def test_rejects_non_https(self):
+        with self.assertRaises(AdapterNotConfigured):
+            _bounded_json_get("http://example.org/s", params={}, headers={}, timeout=1.0)
+
+    def test_refuses_redirect(self):
+        with mock.patch("requests.get", return_value=_FakeResp(status=302)):
+            with self.assertRaises(SearchUnavailable):
+                _bounded_json_get("https://example.org/s", params={}, headers={}, timeout=1.0)
+
+    def test_caps_response_size(self):
+        with mock.patch("requests.get", return_value=_FakeResp(status=200, body=b"x" * 500)):
+            with self.assertRaises(SearchUnavailable):
+                _bounded_json_get("https://example.org/s", params={}, headers={}, timeout=1.0, max_bytes=100)
+
+    def test_non_json_is_unavailable(self):
+        with mock.patch("requests.get", return_value=_FakeResp(status=200, body=b"not json")):
+            with self.assertRaises(SearchUnavailable):
+                _bounded_json_get("https://example.org/s", params={}, headers={}, timeout=1.0)
+
+    def test_http_429_retried_then_unavailable(self):
+        prov = HttpJsonSearchProvider(endpoint="https://example.org/s", max_retries=1)
+        with mock.patch.object(HttpJsonSearchProvider, "_api_key", return_value="k" * 16):
+            with mock.patch("requests.get", return_value=_FakeResp(status=429)) as gm:
+                with self.assertRaises(SearchUnavailable):
+                    prov.fetch("q", limit=5, timeout=1.0)
+                self.assertEqual(gm.call_count, 2)  # initial + 1 bounded retry
+
+    def test_timeout_retried_then_unavailable(self):
+        prov = HttpJsonSearchProvider(endpoint="https://example.org/s", max_retries=1)
+        with mock.patch.object(HttpJsonSearchProvider, "_api_key", return_value="k" * 16):
+            with mock.patch("requests.get", side_effect=requests.Timeout()):
+                with self.assertRaises(SearchUnavailable):
+                    prov.fetch("q", limit=5, timeout=1.0)

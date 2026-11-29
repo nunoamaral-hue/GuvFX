@@ -59,6 +59,11 @@ class LibraryDiscoverView(APIView):
             query, results, saved_ids = svc.run_discovery(
                 request.user, data["question"], adapter_name=data["adapter_name"], save=data["save"]
             )
+        except svc.RateLimitedError as exc:
+            return Response(
+                {"detail": str(exc), "reason": "rate_limited"},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
         except (AdapterNotConfigured, SearchUnavailable) as exc:
             # Clear, honest error when live search is unavailable (missing credential,
             # timeout, rate-limit or provider error). NEVER a fixture fallback.
@@ -92,6 +97,8 @@ class LibraryProposeView(APIView):
                 timeframe=data["timeframe"],
                 available_data=data["available_data"],
                 source_id=data["source_id"],
+                citation=data["citation"],
+                source_title=data["source_title"],
             )
         except ResearchSource.DoesNotExist:
             return Response({"detail": "Source not found."}, status=404)

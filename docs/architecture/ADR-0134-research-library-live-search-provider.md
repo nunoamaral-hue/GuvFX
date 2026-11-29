@@ -27,4 +27,15 @@ Extend the replaceable adapter in `research_library/search_adapter.py`:
 
 ## Verification
 
-`research_library/tests.py` (fixtures / injected fake provider — **no network**): provider response mapping; sanitation of all provider fields; `javascript:` URL dropped; access-level labelling; `citation_only` + fail-closed full-text; result-limit; empty results; unavailable (inert adapter → 503); runtime failure → `SearchUnavailable`; unknown adapter → 400; owner isolation; and **live-result citation survival** discovery → Strategy Lab spec. Backend suite green (29 tests); frontend ESLint clean + `next build` green (parity OK).
+`research_library/tests.py` (fixtures / injected fake provider — **no network**): provider response mapping; sanitation of all provider fields; `javascript:` URL dropped; access-level labelling; `citation_only` + fail-closed full-text; result-limit; empty results; unavailable (inert adapter → 503); runtime failure → `SearchUnavailable`; unknown adapter → 400; owner isolation; and **live-result citation survival** discovery → Strategy Lab spec. Backend suite green (44 tests); frontend ESLint clean + `next build` green (parity OK).
+
+## Review update (2026-11-29) — provider hardening + Brave + storage terms
+
+Following the #711 security review, the HTTP layer was hardened and a Brave-specific provider was added:
+
+- **HTTPS enforced** (`_bounded_json_get` refuses a non-https endpoint); **redirects refused** (`allow_redirects=False` — the auth/subscription header never follows a redirect); **response read under a byte cap** (`RESEARCH_LIBRARY_SEARCH_MAX_RESPONSE_BYTES`); **retries bounded** to timeout / HTTP-429 only; the credential and query are never logged.
+- **`BraveSearchProvider`** (name `brave`, the default via `RESEARCH_LIBRARY_SEARCH_PROVIDER`): `X-Subscription-Token` auth, `count` (≤ 20), parses `web.results`, maps `description` → snippet and `meta_url.hostname` → source. A missing `web`/`web.results` is **malformed** (`SearchUnavailable`); `web.results: []` is a **valid empty** result.
+- **Per-user rate limit** on live search (`RESEARCH_LIBRARY_LIVE_SEARCH_RATE_LIMIT` per window; counts attempts incl. failures) → **429 `rate_limited`**.
+- **Provider-terms storage gate:** Brave's standard terms prohibit persisting results; saving live results requires an explicit storage-rights plan, gated by `RESEARCH_LIBRARY_SEARCH_STORAGE_RIGHTS` (default OFF → live results are fetched for transient display only, never saved). A displayed result's citation can still be carried **inline** (title + URL + retrieval timestamp) into a Strategy Lab draft as attribution, not caching.
+
+**Provider recommendation:** Brave Web Search API (`https://api.search.brave.com/res/v1/web/search`). **What GuvFX may persist on the standard plan: nothing from the raw results** — fetch + display transiently; carry only a minimal citation into a user's draft. Persisting titles/URLs/snippets requires a Brave storage-rights plan ("Data for AI" or equivalent) and `RESEARCH_LIBRARY_SEARCH_STORAGE_RIGHTS=1`; confirm with Brave first.

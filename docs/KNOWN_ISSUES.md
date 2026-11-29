@@ -14,6 +14,11 @@ List active problems with reproduction steps and workarounds.
   replay / out-of-band search does not count. Both are Sponsor/infra gates, tracked as the pending live proof.
 - **Repro of the unavailable path:** `POST /api/library/discover/ {"question":"...","adapter_name":"live"}` →
   `503 {"reason":"live_search_unavailable"}`; or in the UI, pick the **Live web** source and search.
+- **Brave terms forbid persisting results (recommended provider).** Brave's standard API terms prohibit storing/caching
+  raw results; persistence needs a storage-rights plan. The code gates this with `RESEARCH_LIBRARY_SEARCH_STORAGE_RIGHTS`
+  (default OFF → live results are display-only, never saved; a minimal citation can be carried inline into a draft).
+  Do **not** enable storage without a Brave storage-rights plan. Rate limit: `RESEARCH_LIBRARY_LIVE_SEARCH_RATE_LIMIT`
+  (per-user → 429).
 
 ## 🟢 Research Library — sharp edges (GFX-TIM-RESEARCH-LIBRARY / ADR-0133, 2026-11-29)
 
