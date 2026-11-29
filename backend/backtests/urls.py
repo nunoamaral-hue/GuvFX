@@ -2,6 +2,7 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from . import strategy_lab_views as lab
+from .realised_fill_study_views import RealisedFillStudyDetailView, RealisedFillStudySubmitView
 from .views import (
     BacktestConfigViewSet,
     BacktestJobArtifactsView,
@@ -179,6 +180,17 @@ urlpatterns = [
         "windows/result/",
         WindowsBacktestResultView.as_view(),
         name="windows-backtest-result",
+    ),
+    # Durable realised-fill Study API (GuvFX-TIM, ADR-0139).
+    path(
+        "realised-fill-studies/",
+        RealisedFillStudySubmitView.as_view(),
+        name="realised-fill-study-submit",
+    ),
+    path(
+        "realised-fill-studies/<int:study_id>/",
+        RealisedFillStudyDetailView.as_view(),
+        name="realised-fill-study-detail",
     ),
 ]
 

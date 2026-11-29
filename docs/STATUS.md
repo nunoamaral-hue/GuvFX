@@ -1,5 +1,23 @@
 # GuvFX — Project Status
 
+> **2026-11-29 — Durable realised-fill Study API + live-report isolation + backend-image packaging (GuvFX-TIM;
+> ADR-0138/0139; ADDITIVE; repository + synthetic fixtures; DARK; STOP before merge).** On
+> `feat/tim-realised-fill-study-api` (stacked on #714). **Packaging (ADR-0138, committed on #714):** the backend
+> image now builds from the repo-root context (`COPY research /research`), so `research.market_data` ships;
+> **image-level proof PASSED** (fresh container, no mount/shim — digest `sha256:ae98befd…`, import from
+> `/research/market_data/fill_ledger.py`, `manage.py check` clean, frozen fixture digest `3889a83c…` + net 371.00 /
+> max dd 305.00). Release build command changes to repo-root context (Sponsor-gated; not deployed). **Study API
+> (ADR-0139):** immutable `RealisedFillStudy` model (owner, unique idempotency key, input/ledger digests,
+> `realised_only_wac_v1` convention, evaluator version, provenance, four Decimal metrics); `submit_study`
+> (retry-safe, 409 conflict on key-reuse-with-different-input, size-bounded validation before save, atomic — no
+> partial record) + `get_study`; DRF `POST`/`GET /api/backtests/realised-fill-studies/`. **Isolation:**
+> `TradingAccount.is_research` (migration 0023) excluded by `owned_accounts`, so research/study trades never reach
+> live reports; `research_accounts` is the research scope. **API parity:** study (reloaded) / replay /
+> research-reporting all give net 371.00, max drawdown 305.00, final equity 100371.00, net return 0.371%. **11
+> Django tests** (idempotency, conflict, validation, partial-failure atomicity, ownership, parity, isolation);
+> `manage.py check` clean; portfolio + integration suites unaffected. Migrations backtests 0012 + trading 0023.
+> Dependency: #713→#714→this API PR. DARK; sealed EURUSD window untouched; no merge.
+
 > **2026-11-29 — Native ledger integration + metric parity through REAL entry points (GuvFX-TIM; ADR-0138; ADDITIVE;
 > repository + fixtures only; DARK; STOP before merge).** On `feat/tim-fills-ledger-parity` (#714), replacing the
 > ADR-0137 shim/seeded-row proof. **Namespace collision resolved natively:** `backend/research/__init__.py` extends
