@@ -44,25 +44,55 @@ image `975e2d60…`. If either changed, reconcile the new baseline first.
 
 ---
 
-## 2.0 Operator verification step A — backup SCOPE (metadata-only, at execution time)
+## 2.0 Operator verification step A — backup scope + sealed-EURUSD exclusion
 
-Establish, **from metadata only** (catalogs, migration state, `pg_restore --list` TOC — **never** row
-contents), that the backup's scope is what is intended and that sealed material is excluded:
+Two **separate** sub-steps: a metadata **inventory** (what *could* hold sealed data) and a read-only
+**aggregate data check** (whether any *does*). Absence of Research Library tables alone does **NOT**
+establish exclusion. Claude documents these; the **operator** runs them read-only.
+
+### A1 — Metadata inventory (read-only; catalogs + mounts, never row contents)
 
 - **Source identity + scope:** confirm the exact source database (`guvfx`), server version, the
   **included schemas** (expected: `public` only), and that the dump is a full logical dump of that DB
-  (no unexpected additional databases/schemas). Capture `db_size`, dump size, and the artifact digest.
-- **Isolated target:** confirm the restore target is the isolated cluster (marker DB present), a fresh
-  empty DB, owned by a non-superuser, allowlisted — not production.
-- **Sealed-EURUSD exclusion — positive, not by absence.** Do **NOT** treat "no `research_library`
-  tables" as proof that every sealed artifact is excluded. Enumerate, metadata-only, any object that
-  could carry sealed forward-window material — e.g. market-data / quote / candle / tick tables and any
-  research/market_data or window-scoped tables — and confirm either (a) the table is absent, or (b) it
-  holds **no rows dated on/after `2026-11-30T00:00Z`** for the sealed window (a bounded `count(*)
-  where … >= '2026-11-30'` is metadata/aggregate, not content). Record the exact objects checked and
-  the result. If any sealed artifact cannot be shown excluded, **mark BLOCKED** and stop before restore.
-- **Record only redacted scope / integrity / timing evidence** (schemas, object list, counts,
-  digests, durations) — no credentials, no decryption material, no plaintext, no user/trade records.
+  (no unexpected additional databases/schemas). Capture `db_size`, dump size, artifact digest.
+- **Isolated target:** restore target is the isolated cluster (marker DB present), a fresh empty DB,
+  owned by a non-superuser, allowlisted — not production.
+- **Inventory every object that could contain sealed EURUSD records** — enumerate from the catalogs
+  (and the `pg_restore --list` TOC) the **schemas, tables, and partitions** that hold EURUSD-scoped
+  time-series or event rows: e.g. trade/deal tables, equity/snapshot tables, and any market-data /
+  quote / candle / tick / bar / window-scoped tables (whether or not `research_library` is present).
+  Also inventory **external data mounts** (files/Parquet/object-store paths) that could carry sealed
+  EURUSD artifacts. Record the object list.
+
+### A2 — Aggregate sealed-window data check (operator-run, read-only)
+
+Run against **the backup's consistent source snapshot** (e.g. a repeatable-read transaction taken with
+the backup) **or an equivalent scope tied to the exact backup** (e.g. the restored copy before it is
+used). For **each** inventoried source, using the **reviewed EURUSD symbol mappings** (all broker
+spellings that map to EURUSD, not one literal) and **that source's documented timestamp semantics**
+(e.g. broker deal time = UTC+3; bar time = bar-open vs bar-close; tick time), count records against the
+**exact half-open UTC interval**:
+
+```
+event time >= 2026-11-30T00:00:00Z   AND   event time < 2026-12-19T00:00:00Z
+```
+
+- **Point-in-time records** (trades, deals, ticks, equity points): the event timestamp (normalised to
+  UTC per its source) falls in `[2026-11-30T00:00Z, 2026-12-19T00:00Z)`.
+- **Interval / bar records:** the record **overlaps** the sealed interval —
+  `record_start < 2026-12-19T00:00Z` **AND** `record_end > 2026-11-30T00:00Z` (a point record is the
+  degenerate case). Use the bar's documented start/end, not a single column.
+- **External mounts:** confirm any inventoried external sealed artifacts are **outside the backup and
+  restore scope** and are **not mounted** into the rehearsal environment.
+
+Emit, per source and in aggregate, one of **ZERO / NONZERO / UNVERIFIED** (an aggregate `count(*)`, not
+rows). **ZERO** across every source (and no sealed external mount) establishes exclusion. **NONZERO**
+(sealed records present) or **UNVERIFIED** (a source could not be checked — unknown mapping/semantics,
+unreadable object, or an external mount that cannot be ruled out) ⇒ **BLOCKED before restore.**
+
+**Return only redacted evidence:** backup reference, the logical scope checked (schemas/objects + the
+symbol-mapping set used), the UTC bounds, and the per-source + aggregate **ZERO / NONZERO / UNVERIFIED**
+verdict. **No rows, prices, event timestamps, trade IDs, credentials, or record contents.**
 
 ---
 
