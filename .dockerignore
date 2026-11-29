@@ -1,0 +1,32 @@
+# Build context for the backend image is the repository root (so research/market_data
+# ships). Exclude everything the backend image does not need, to keep it lean/fast.
+.git
+.gitignore
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/*.pyd
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+
+# Virtualenvs (large) — never shipped.
+**/.venv
+.venv-research
+backend/.venv
+
+# Frontend is a separate image.
+frontend
+
+# Node / build artefacts.
+**/node_modules
+**/.next
+
+# Repo tooling / docs / deploy manifests not needed at backend runtime.
+.claude
+docs
+deploy
+tests
+evidence
+mt5_worker
+*.log
