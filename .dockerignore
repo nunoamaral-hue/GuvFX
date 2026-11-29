@@ -30,3 +30,15 @@ tests
 evidence
 mt5_worker
 *.log
+
+# Secrets / local env / local databases — never enter the build context or image.
+# (The image only COPYs backend/ + research/, but backend/.env would otherwise be baked at /app/.env.)
+**/.env
+**/.env.*
+*.env
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.sqlite3
+**/*.sqlite
