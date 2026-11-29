@@ -56,6 +56,9 @@ def study_dict(s: RealisedFillStudy) -> dict:
             "max_drawdown": str(s.max_drawdown.quantize(Decimal("0.01"))),
         },
         "provenance": s.provenance,
+        # Exact digest preimage: a reload RESOLVES this reference to recover the original
+        # input and recompute the ledger digest + metrics (reproduce), not merely copy-verify.
+        "input_ref": s.input_ref,
         "created_at": s.created_at,
     }
 

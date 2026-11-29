@@ -22,6 +22,8 @@ from research.market_data import metric_parity as mp
 from analytics import portfolio as PF
 from analytics.portfolio import _closed_trade_stats
 from backtests.models import RealisedFillStudy
+from backtests.realised_fill_study_api import ACCOUNTING_CONVENTION, _input_digest
+from backtests.strategy_lab import EVALUATOR_REVISION
 from trading.fill_ledger_ingest import ingest_realised_fill_ledger
 from trading.models import BrokerServer, Trade, TradingAccount
 
@@ -144,6 +146,42 @@ class RealisedFillStudyApiTests(TestCase):
         self.assertEqual(report["max_dd"], Decimal("305.00"))
         self.assertEqual(reloaded["display"]["final_equity"], "100371.00")
         self.assertEqual(reloaded["display"]["net_return_pct"], "0.37")
+
+    # ---- Reproduction from the RECOVERED input (not a digest copy) ----
+    def test_reproduce_from_recovered_input(self):
+        """A reloaded study recovers its original input and RECOMPUTES the ledger
+        digest + all four metrics — reproduction, not copy-verification."""
+        study = self._submit().json()
+        # Fresh read from the DB (reload), as a cold reader would do.
+        reloaded = self.client.get(f"{SUBMIT_URL}{study['id']}/").json()
+
+        # 1. The input is durably RECOVERABLE (the exact digest preimage, not just a hash).
+        ref = reloaded["input_ref"]
+        self.assertTrue(ref and ref.get("fills"), "input must be recoverable for reproduction")
+        self.assertEqual(len(ref["fills"]), len(self.fills))
+        self.assertEqual(ref["start_equity"], self.start)            # raw string preserved byte-for-byte
+
+        # 2. The resolved reference reproduces the immutable input_digest (preimage hash).
+        from research.market_data import contracts as _c
+        self.assertEqual(_c.sha256_hex(_c.canonical_json_bytes(ref)), reloaded["input_digest"])
+        self.assertEqual(_input_digest(ref["fills"], ref["start_equity"], ref["symbol"], ref["currency"]),
+                         reloaded["input_digest"])
+
+        # 3. Recompute the ledger + metrics from the RECOVERED input using the RECORDED
+        #    accounting convention and evaluator version — reproduction, not a copy.
+        self.assertEqual(reloaded["accounting_convention"], ACCOUNTING_CONVENTION)
+        self.assertEqual(reloaded["evaluator_version"], EVALUATOR_REVISION)
+        ledger = fl.build_ledger(ref["fills"], start_equity=ref["start_equity"], currency=ref["currency"])
+        self.assertEqual(fl.ledger_digest(ledger), reloaded["ledger_digest"])   # recomputed == stored
+        m = mp.compute_metrics(fl.to_metric_ledger(ledger))
+
+        # 4. Recomputed metrics equal the frozen hand-calc expectations AND the stored row.
+        self.assertEqual(_q2(m["final_equity"]), Decimal("100371.00"))
+        self.assertEqual(_q2(Decimal(m["final_equity"]) - Decimal(ref["start_equity"])), Decimal("371.00"))
+        self.assertEqual(_q2(m["max_drawdown_abs"]), Decimal("305.00"))
+        self.assertEqual(m["net_return"], "0.003710000000")
+        self.assertEqual(reloaded["display"], EXP)
+        self.assertEqual(reloaded["net_return"], "0.003710000000")
 
     # ---- Live-report isolation (step 3) ----
     def test_research_ingest_isolated_from_live_reports(self):

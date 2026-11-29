@@ -29,6 +29,7 @@ class Migration(migrations.Migration):
                 ('net_return', models.DecimalField(decimal_places=12, help_text='Fraction; percent = *100.', max_digits=18)),
                 ('max_drawdown', models.DecimalField(decimal_places=5, max_digits=24)),
                 ('provenance', models.JSONField(blank=True, default=list, help_text='Per-event order/fill ids.')),
+                ('input_ref', models.JSONField(blank=True, default=dict, help_text='Exact digest preimage; resolves the immutable input reference.')),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('owner', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='realised_fill_studies', to=settings.AUTH_USER_MODEL)),
             ],

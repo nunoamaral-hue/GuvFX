@@ -41,10 +41,14 @@ def _auth(user):
         raise PermissionDenied("authentication required")
 
 
+def _input_preimage(fills, start_equity, symbol, currency) -> dict:
+    """The exact object the input_digest is taken over — retained verbatim so a cold
+    reader can resolve the input reference and reproduce (not just copy-verify)."""
+    return {"fills": fills, "start_equity": str(start_equity), "symbol": symbol, "currency": currency}
+
+
 def _input_digest(fills, start_equity, symbol, currency) -> str:
-    return _c.sha256_hex(_c.canonical_json_bytes(
-        {"fills": fills, "start_equity": str(start_equity), "symbol": symbol, "currency": currency}
-    ))
+    return _c.sha256_hex(_c.canonical_json_bytes(_input_preimage(fills, start_equity, symbol, currency)))
 
 
 def _validate(fills, start_equity, idempotency_key, symbol, currency) -> None:
@@ -79,7 +83,8 @@ def submit_study(user, *, fills, start_equity, idempotency_key, symbol="EURUSD",
     """
     _auth(user)
     _validate(fills, start_equity, idempotency_key, symbol, currency)
-    input_digest = _input_digest(fills, start_equity, symbol, currency)
+    preimage = _input_preimage(fills, start_equity, symbol, currency)
+    input_digest = _c.sha256_hex(_c.canonical_json_bytes(preimage))
 
     existing = RealisedFillStudy.objects.filter(owner=user, idempotency_key=idempotency_key).first()
     if existing is not None:
@@ -116,6 +121,7 @@ def submit_study(user, *, fills, start_equity, idempotency_key, symbol="EURUSD",
                 net_return=Decimal(m["net_return"]),
                 max_drawdown=Decimal(m["max_drawdown_abs"]),
                 provenance=provenance,
+                input_ref=preimage,         # exact preimage retained so the study reproduces (recompute), not just copy-verifies
             )
     except IntegrityError:
         # Concurrent submission with the same key won the unique constraint.

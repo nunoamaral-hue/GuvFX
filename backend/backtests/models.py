@@ -1117,6 +1117,13 @@ class RealisedFillStudy(models.Model):
     max_drawdown = models.DecimalField(max_digits=24, decimal_places=5)
 
     provenance = models.JSONField(default=list, blank=True, help_text="Per-event order/fill ids.")
+    # The exact digest PREIMAGE ({fills, start_equity, symbol, currency}) the input_digest is
+    # taken over, retained verbatim so the study can be REPRODUCED — a cold reader resolves this
+    # reference and recomputes the ledger digest + metrics (not a mere copy-verify against the
+    # digest). Owner-scoped (this row); size-bounded at submit (MAX_FILLS). The scalar columns
+    # above are for display/indexing; the DecimalField re-quantises start_equity, so the raw
+    # string lives here to keep the digest and ledger byte-reproducible.
+    input_ref = models.JSONField(default=dict, blank=True, help_text="Exact digest preimage; resolves the immutable input reference.")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
