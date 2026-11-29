@@ -24,6 +24,7 @@ from decimal import Decimal, InvalidOperation
 
 from research.market_data.contracts import (
     ContractError,
+    MINUTE_UTC_RE,
     ProhibitedKeyError,
     SLUG_RE,
     SYMBOL_RE,
@@ -119,6 +120,14 @@ def validate_tick_export(export: dict) -> None:
     if export["range_semantics"] != RANGE_SEMANTICS:
         raise ContractError("range_semantics must be [start,end)")
 
+    # Range bounds are minute-aligned (second ":00", no sub-second), matching the
+    # M1 / v1 bar contract. A sub-minute start would be inconsistent with the
+    # minute-floored replay bars (whose first bar's label can precede a non-aligned
+    # start), so it is rejected here rather than surfacing later in
+    # validate_replayed_bars.
+    for bound in ("range_start_utc", "range_end_utc"):
+        if not isinstance(export[bound], str) or not MINUTE_UTC_RE.match(export[bound]):
+            raise ContractError(f"{bound} must be a minute-aligned UTC 'Z' instant")
     start = parse_canonical_utc_instant(export["range_start_utc"])
     end = parse_canonical_utc_instant(export["range_end_utc"])
     if not (end > start):
@@ -190,9 +199,11 @@ def replay_ticks_to_bid_bars(export: dict) -> list[dict]:
     are the ticks' own canonical decimal strings, emitted verbatim — no float, no
     reformatting — so the result is byte-stable.
 
-    The caller should ``validate_tick_export`` first; this trusts that ordering and
-    price invariants already hold.
+    Self-validating: it runs ``validate_tick_export`` first, so it is fail-closed
+    (a bad price or out-of-order tick raises ``ContractError``, never an untyped
+    error or a silently-wrong open/close) and safe to call on any input.
     """
+    validate_tick_export(export)
     buckets: dict[int, dict] = {}
     order: list[int] = []
     for tick in export["ticks"]:

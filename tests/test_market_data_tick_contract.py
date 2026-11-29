@@ -81,9 +81,20 @@ class TickContractTests(unittest.TestCase):
 
     def test_tick_before_range_start_rejected(self):
         e = copy.deepcopy(self.export)
-        e["range_start_utc"] = "2025-01-02T00:00:00.200Z"  # now tick 0 precedes start
+        # minute-aligned start later than tick 0 (00:00:00.100) -> tick precedes start
+        e["range_start_utc"] = "2025-01-02T00:01:00Z"
         with self.assertRaises(ContractError):
             tc.validate_tick_export(e)
+
+    def test_non_minute_aligned_range_rejected(self):
+        # Range bounds must be minute-aligned so replay bars (minute-floored) stay
+        # inside the range and the three functions agree.
+        for bound, val in (("range_start_utc", "2025-01-02T00:00:30Z"),
+                           ("range_end_utc", "2025-01-02T00:03:00.500Z")):
+            e = copy.deepcopy(self.export)
+            e[bound] = val
+            with self.assertRaises(ContractError):
+                tc.validate_tick_export(e)
 
     def test_non_canonical_price_rejected(self):
         for bad in ("1", "-1.1", "1.1e3", "01.5", "1.", "abc", 1.1):
@@ -181,6 +192,18 @@ class TickReplayTests(unittest.TestCase):
         bars[0]["time_epoch_s"] = self.start - 60
         with self.assertRaises(ContractError):
             tc.validate_replayed_bars(bars, self.export)
+
+    def test_replay_self_validates_bad_export(self):
+        # replay is fail-closed: an invalid export raises ContractError, never an
+        # untyped decimal error or a silently-wrong bar.
+        bad_price = copy.deepcopy(self.export)
+        bad_price["ticks"][0]["bid"] = "not-a-number"
+        with self.assertRaises(ContractError):
+            tc.replay_ticks_to_bid_bars(bad_price)
+        out_of_order = copy.deepcopy(self.export)
+        out_of_order["ticks"][0]["time_utc"] = "2025-01-02T00:02:30Z"  # breaks ordering
+        with self.assertRaises(ContractError):
+            tc.replay_ticks_to_bid_bars(out_of_order)
 
 
 if __name__ == "__main__":

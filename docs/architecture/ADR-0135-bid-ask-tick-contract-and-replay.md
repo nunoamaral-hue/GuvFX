@@ -51,3 +51,12 @@ One discover step added to the `market-data-foundation` job: `python -m unittest
 `tests/test_market_data_tick_contract.py` (pure Python, no network, no DuckDB) — **20 tests**: positive fixture validates; replay matches expected OHLC; determinism (two runs identical); pinned golden digest; point-in-time (dropping a later minute's ticks leaves earlier bars byte-identical); replayed-bar structural validation; and negatives — crossed quote, non-monotonic time, duplicate / non-increasing sequence, tick at range end, tick before range start, non-canonical/zero price, bad size, unknown export/tick field, empty ticks. Existing `market-data-foundation` (141) + `research-foundation` (35) suites unaffected.
 
 Fixtures: `tests/fixtures/market_data/tick/synthetic_bid_ask_ticks_v1.json` (+ `negative/crossed_quote.json`).
+
+## Review fixes (2026-11-29)
+
+Two low-severity findings from the #712 review (one author, one independent subagent review), both now fixed on the branch:
+
+1. **Minute-aligned range bounds enforced.** `validate_tick_export` previously accepted a sub-minute `range_start_utc`/`range_end_utc` (it parsed with `parse_canonical_utc_instant`), which was inconsistent with the minute-floored replay bars — `validate_replayed_bars` would then reject the module's *own* replay output whose first bar's minute label preceded a non-aligned start. Range bounds are now required to be minute-aligned (`MINUTE_UTC_RE`, matching the M1/v1 intent and the fixtures), so the three functions agree on every accepted input.
+2. **`replay_ticks_to_bid_bars` is self-validating.** It now calls `validate_tick_export` first, so it is fail-closed on any input: a bad price raises `ContractError` (not a raw `decimal.InvalidOperation`) and an out-of-order export is rejected rather than producing a silently-wrong `open`/`close`. The "caller must validate first" precondition is now enforced, not merely documented.
+
+Tests: **22** (adds non-minute-aligned-range rejection and replay self-validation). Pinned golden digest unchanged (the fixture is already minute-aligned and valid).
