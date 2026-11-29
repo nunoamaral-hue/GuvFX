@@ -97,6 +97,7 @@ export default function ResearchLibraryPage() {
   const [hypothesis, setHypothesis] = useState<Hypothesis | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
+  const [mode, setMode] = useState<"fixture" | "live">("fixture");
 
   // Propose form
   const [claim, setClaim] = useState("");
@@ -139,7 +140,7 @@ export default function ResearchLibraryPage() {
     try {
       const resp = await apiFetch<DiscoverResponse>("/api/library/discover/", {
         method: "POST",
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({ question, adapter_name: mode }),
       });
       setDiscover(resp);
     } catch (e) {
@@ -211,6 +212,13 @@ export default function ResearchLibraryPage() {
             <label style={label}>{bi("Research question", "リサーチの質問")}</label>
             <input style={field} value={question} onChange={(e) => setQuestion(e.target.value)}
               placeholder={bi("e.g. Does EURUSD mean-revert intraday?", "例: EURUSDは日中に平均回帰する？")} />
+          </div>
+          <div>
+            <label style={label}>{bi("Source", "ソース")}</label>
+            <select style={{ ...field, width: "auto" }} value={mode} onChange={(e) => setMode(e.target.value as "fixture" | "live")}>
+              <option value="fixture">{bi("Fixture", "フィクスチャ")}</option>
+              <option value="live">{bi("Live web", "ライブWeb")}</option>
+            </select>
           </div>
           <button style={btn} onClick={runDiscover} disabled={busy === "discover" || !question}>
             {busy === "discover" ? bi("Searching…", "検索中…") : bi("Search", "検索")}

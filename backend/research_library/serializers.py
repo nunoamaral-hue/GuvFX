@@ -25,7 +25,7 @@ class AddSourceSerializer(serializers.Serializer):
 
 class DiscoverSerializer(serializers.Serializer):
     question = serializers.CharField()
-    adapter_name = serializers.CharField(max_length=64, required=False, default="fixture")
+    adapter_name = serializers.ChoiceField(choices=("fixture", "live"), required=False, default="fixture")
     save = serializers.BooleanField(required=False, default=False)
 
 

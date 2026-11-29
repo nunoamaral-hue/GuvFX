@@ -1,5 +1,17 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ RESEARCH LIBRARY — REAL LIVE SEARCH PROVIDER (2026-11-29; GFX-TIM-RESEARCH-LIBRARY-LIVE-SEARCH; ADR-0134; repository + fixtures PR; live proof PENDING)
+Wires a replaceable real provider seam into the Research Library "Find sources online" action (server-side credential
+via `core.credentials.resolve_secret`; query-only; bounded timeout/retries/429; sanitised, citation-only,
+access-labelled, URL-scheme-validated; never fixtures-as-live; 503 `live_search_unavailable` when unconfigured) plus a
+Fixture/Live UI selector. **Provider decision: no approved provider/credential configured in GuvFX** → the adapter is
+inert and the **live UI proof (real provider response initiated from the GuvFX UI + receipt + screenshot) is
+PENDING** a credential + a deployed authenticated test environment. 29 fixtures/fake-provider tests green; frontend
+ESLint + build green. Off main `20edcc2b` on `feat/research-library-live-search`; scheduling DISABLED. **One bounded
+next action:** drive required CI to terminal, then Sponsor review; STOP before merge. To complete the live proof,
+provision an approved search provider + governed credential and a deployed authenticated test env, then run the one
+real search from the UI and capture the redacted receipt + screenshot.
+
 ## ★ RESEARCH LIBRARY — SOURCES + ONLINE DISCOVERY + CITED HYPOTHESES (2026-11-29; GFX-TIM-RESEARCH-LIBRARY; ADR-0133; repository + fixtures PR)
 Deliverable 2 of the Strategy Lab / continuous-research programme, built **INDEPENDENTLY** on main (not stacked on
 the unreviewed #709). New `research_library` app: fail-closed source storage, a replaceable fixture search adapter

@@ -1,5 +1,23 @@
 # GuvFX — Project Status
 
+> **2026-11-29 — Research Library replaceable LIVE search provider (GFX-TIM-RESEARCH-LIBRARY-LIVE-SEARCH; ADR-0134;
+> repository + fixtures only; provider INERT; live proof PENDING; DARK; governed PR; auto-merge OFF; STOP before
+> merge).** Off main `20edcc2b` on `feat/research-library-live-search`. Wires a real provider seam into the Research
+> Library "Find sources online" action so a user can initiate a live search from GuvFX: a `SearchProvider` protocol +
+> `HttpJsonSearchProvider` (credential resolved **server-side** via `core.credentials.resolve_secret`; query + limit
+> only; bounded timeout/retries + 429 handling; inert without `RESEARCH_LIBRARY_SEARCH_ENDPOINT` + credential), and an
+> extended `LiveSearchAdapter` that maps untrusted results → sanitised `SearchResult`s (every field sanitised; URL
+> scheme-validated; access `snippet`/`metadata_only` — never `full_text`; `permitted_use=citation_only`; retrieval
+> timestamp) and **never returns fixtures**. `DiscoverSerializer.adapter_name` fixture/live choice; `discover`
+> returns **503 `live_search_unavailable`** when unconfigured; the `/analytics/research-library` page gains a
+> **Fixture/Live** selector. **Provider decision:** GuvFX has **no approved provider + no governed credential**
+> (none in settings/env/SECRET_INVENTORY) → adapter inert → **live UI proof (real provider response + screenshot)
+> PENDING a credential + a deployed authenticated test env** (both Sponsor/infra-gated). **Tests:**
+> `research_library/tests.py` — 29 (mapping / sanitation / URL-scheme / access-labels / citation-only+fail-closed /
+> limit / empty / unavailable / timeout / rate-limit / unknown-adapter / owner-isolation / live→spec citation
+> survival; injected fake provider, no network). Backend green; frontend ESLint clean + `next build` green.
+> Scheduling DISABLED; sealed EURUSD forward window untouched. Pins: base `20edcc2b`.
+
 > **2026-11-29 — Research Library: sources + replaceable search adapter + cited-hypothesis proposer
 > (GFX-TIM-RESEARCH-LIBRARY; ADR-0133; repository + fixtures only; DARK; governed PR; auto-merge OFF; STOP before
 > merge).** Off canonical main `a09f3311` on `feat/research-library` — **INDEPENDENT** of the unreviewed Strategy
