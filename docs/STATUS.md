@@ -1,5 +1,21 @@
 # GuvFX — Project Status
 
+> **2026-11-29 — Native ledger integration + metric parity through REAL entry points (GuvFX-TIM; ADR-0138; ADDITIVE;
+> repository + fixtures only; DARK; STOP before merge).** On `feat/tim-fills-ledger-parity` (#714), replacing the
+> ADR-0137 shim/seeded-row proof. **Namespace collision resolved natively:** `backend/research/__init__.py` extends
+> its package path to the repo-root `research`, so `import research.market_data` resolves in Django, replay tools and
+> CI with **no sys.modules/file-path shim** (backend's own `research` submodules unaffected). Two additive,
+> authenticated, owner-scoped entry points: `backtests.realised_fill_study.run_realised_fill_study` (Strategy Lab —
+> uses the evaluator's own `_max_drawdown`; provenance in the result) and
+> `trading.fill_ledger_ingest.ingest_realised_fill_ledger` (reporting — ingests the ledger into `Trade` rows,
+> idempotent, `source_stage=TEST`; the real `portfolio._closed_trade_stats` then computes). **Parity through the
+> three REAL entry points** on one fill stream: Strategy Lab / reporting / replay all give net **371.00**, max
+> drawdown **305.00**, final equity 100371.00, net return 0.371% (0.37% display). **9 Django tests** (ownership,
+> provenance, prior-report-semantics TEST∉LIVE, conflicting-dup reject, checkpoint recovery, idempotent re-ingest);
+> `manage.py check` clean; strategy_lab + portfolio suites unaffected. **Limits:** fill→Trade ingestion is a NEW
+> additive path (not the broker MT5 worker); no persistence/migration (result returned); flip/multi-ccy/MTM out of
+> v1. Stacked on #713→#714; DARK; sealed EURUSD window untouched; no merge.
+
 > **2026-11-29 — Fills → shared metrics ledger + application metric parity (GuvFX-TIM roadmap; ADR-0137; ADDITIVE;
 > repository + fixtures only; DARK; STOP before merge).** Branch `feat/tim-fills-ledger-parity`, **stacked on the
 > reviewed #713 head `b19a65c0`** (depends on #713; must not merge before it). `research/market_data/fill_ledger.py`
