@@ -1,5 +1,20 @@
 # GuvFX — Project Status
 
+> **2026-11-29 — Benchmark/replay foundation: frozen-ledger metric parity + order-state reconciliation
+> (GuvFX-TIM roadmap; ADR-0136; ADDITIVE; repository + fixtures only; DARK; STOP before merge).** Off main on
+> `feat/tim-benchmark-replay-fixtures`, independent of #711 and the tick PR #712. Two pure-Python, dependency-free,
+> float-free modules. `research/market_data/metric_parity.py`: folds a **frozen event ledger** into an equity/peak
+> curve, net return and max drawdown (abs + ratio, Decimal, 1e-12 quantized); **path-independent** (full fold ==
+> replay resumed from a checkpoint) and matched to hand-calculated expectations; pinned digest `401da2e7…`.
+> `research/market_data/order_state.py`: reconciles intent/order/acknowledgement/fill events into order states,
+> positions and cash-basis realized PnL — **idempotent** (dup `event_id` ignored → no double-counted fills),
+> **order-independent** (folds in (time,sequence) order), **resumable** (restart recovery), status-monotonic,
+> overfill-rejecting; pinned digest `dbc4d515…`. Fixtures under `tests/fixtures/market_data/{metric_parity,
+> order_state}/`. **Tests:** `test_market_data_metric_parity.py` (10) + `test_market_data_order_state.py` (13), all
+> green; existing market-data (141) + research (35) foundations unaffected. **CI:** two additive discover steps in
+> `market-data-foundation` (Amber gate-touch — coverage only). **DARK:** no data source, no scheduling, sealed
+> EURUSD window untouched. QuantStats/Riskfolio NOT introduced (unauthorised deps). No PR opened.
+
 > **2026-11-29 — Research Library: sources + replaceable search adapter + cited-hypothesis proposer
 > (GFX-TIM-RESEARCH-LIBRARY; ADR-0133; repository + fixtures only; DARK; governed PR; auto-merge OFF; STOP before
 > merge).** Off canonical main `a09f3311` on `feat/research-library` — **INDEPENDENT** of the unreviewed Strategy
