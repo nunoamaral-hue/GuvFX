@@ -166,6 +166,26 @@ class ServiceTests(TestCase):
         self.assertTrue(hyp.gaps)
         self.assertEqual(hyp.spec_payload, {})
 
+    def test_discovery_sanitises_all_retrieved_text_fields(self):
+        # supports/contradicts/selection_reason are sanitised too, not just snippet.
+        _, results, _ = svc.run_discovery(self.user, "aggregator eurusd mean reversion", save=True)
+        for r in results:
+            for fld in ("snippet", "supports", "contradicts", "selection_reason"):
+                self.assertFalse(contains_injection_markers(r[fld]), f"{fld} not sanitised")
+        hostile = ResearchSource.objects.filter(owner=self.user, title__icontains="aggregator").first()
+        self.assertIsNotNone(hostile)
+        self.assertFalse(contains_injection_markers(hostile.supports_claim))
+
+    def test_staff_has_no_cross_access(self):
+        # Research sources/hypotheses are strictly owner-scoped — no staff bypass.
+        staff = User.objects.create_user(
+            username="staff_rl", email="staffrl@x.invalid", password="x", is_staff=True
+        )
+        src = svc.add_source(self.user, kind=SourceKind.URL, title="private source",
+                             permitted_use=PermittedUse.CITATION_ONLY)
+        with self.assertRaises(ResearchSource.DoesNotExist):
+            svc._get_user_source(src.pk, staff)
+
 
 class ApiTests(TestCase):
     def setUp(self):

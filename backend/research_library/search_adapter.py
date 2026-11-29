@@ -91,9 +91,9 @@ class FixtureSearchAdapter:
                     access_level=e.get("access_level", "metadata_only"),
                     permitted_use=e.get("permitted_use", "unknown"),
                     snippet=sanitize_retrieved_text(e.get("snippet", "")),
-                    selection_reason=e.get("selection_reason", ""),
-                    supports=e.get("supports", ""),
-                    contradicts=e.get("contradicts", ""),
+                    selection_reason=sanitize_retrieved_text(e.get("selection_reason", "")),
+                    supports=sanitize_retrieved_text(e.get("supports", "")),
+                    contradicts=sanitize_retrieved_text(e.get("contradicts", "")),
                     citation=dict(e.get("citation", {})),
                     page_refs=e.get("page_refs", ""),
                 )

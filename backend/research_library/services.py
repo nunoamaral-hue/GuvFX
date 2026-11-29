@@ -42,19 +42,18 @@ def approved_available_data(symbol: str, timeframe: str) -> list[str]:
 
 # ---------------------------------------------------------------------------
 # Ownership helpers.
+#
+# Research sources and hypotheses are private; these are strictly owner-scoped
+# with NO staff cross-access (consistent with the owner-only list view and the
+# per-account data-isolation rules). An admin read affordance, if ever needed,
+# would be a separate, explicitly audited endpoint — not this silent bypass.
 # ---------------------------------------------------------------------------
 def _get_user_source(source_id: int, user) -> ResearchSource:
-    qs = ResearchSource.objects.all()
-    if not user.is_staff:
-        qs = qs.filter(owner=user)
-    return qs.get(pk=source_id)
+    return ResearchSource.objects.filter(owner=user).get(pk=source_id)
 
 
 def _get_user_hypothesis(hyp_id: int, user) -> CitedHypothesis:
-    qs = CitedHypothesis.objects.select_related("source")
-    if not user.is_staff:
-        qs = qs.filter(owner=user)
-    return qs.get(pk=hyp_id)
+    return CitedHypothesis.objects.select_related("source").filter(owner=user).get(pk=hyp_id)
 
 
 # ---------------------------------------------------------------------------
@@ -95,9 +94,9 @@ def run_discovery(user, question: str, adapter_name: str = "fixture", save: bool
                 permitted_use=r.permitted_use,
                 access_level=r.access_level,
                 snippet=sanitize_retrieved_text(r.snippet),
-                selection_reason=r.selection_reason,
-                supports_claim=r.supports,
-                contradictory_findings=r.contradicts,
+                selection_reason=sanitize_retrieved_text(r.selection_reason),
+                supports_claim=sanitize_retrieved_text(r.supports),
+                contradictory_findings=sanitize_retrieved_text(r.contradicts),
                 discovered=True,
                 adapter_name=adapter.name,
                 retrieved_at=now,
