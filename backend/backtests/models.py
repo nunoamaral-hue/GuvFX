@@ -963,9 +963,7 @@ class StrategyLabJob(models.Model):
 
     idempotency_key = models.CharField(
         max_length=128,
-        unique=True,
-        db_index=True,
-        help_text="Duplicate-safe submission key: re-submitting the same key returns the same job.",
+        help_text="Duplicate-safe submission key (per owner): re-submitting the same key returns the same job.",
     )
 
     status = models.CharField(
@@ -1003,6 +1001,11 @@ class StrategyLabJob(models.Model):
         indexes = [
             models.Index(fields=["owner", "status"], name="lab_job_owner_status_idx"),
             models.Index(fields=["status", "created_at"], name="lab_job_status_created_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "idempotency_key"], name="lab_job_owner_idem_uniq"
+            ),
         ]
 
     def __str__(self) -> str:

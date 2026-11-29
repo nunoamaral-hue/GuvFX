@@ -35,6 +35,7 @@ from backtests.strategy_lab import (
     SEALED_FORWARD_START,
     SealedWindowError,
     SpecView,
+    WindowTooLargeError,
     evaluate,
 )
 
@@ -247,6 +248,65 @@ class StrategyLabServiceTests(TestCase):
         call_command("run_strategy_lab_worker", "--once")
         job.refresh_from_db()
         self.assertEqual(job.status, BacktestStatus.COMPLETED)
+
+    def test_window_too_large_refused(self):
+        with self.assertRaises(WindowTooLargeError):
+            svc.create_specification(
+                self.user,
+                **_spec_fields(date_from=dt.date(2020, 1, 1), date_to=dt.date(2025, 1, 1)),
+            )
+
+    def test_cross_user_idempotency_key_isolated(self):
+        # The same key used by two different users must NOT collide.
+        other = User.objects.create_user(username="lab_owner2", email="owner2@x.invalid", password="x")
+        spec_a = svc.create_specification(self.user, **_spec_fields())
+        spec_b = svc.create_specification(other, **_spec_fields())
+        job_a, created_a = svc.submit_run(self.user, spec_a.pk, idempotency_key="shared-key")
+        job_b, created_b = svc.submit_run(other, spec_b.pk, idempotency_key="shared-key")
+        self.assertTrue(created_a)
+        self.assertTrue(created_b)
+        self.assertNotEqual(job_a.pk, job_b.pk)
+
+    def test_attempt_cap_dead_letters_poison_job(self):
+        spec = svc.create_specification(self.user, **_spec_fields())
+        job, _ = svc.submit_run(self.user, spec.pk, idempotency_key="poison-1")
+        last_action = None
+        for _ in range(svc.MAX_ATTEMPTS):
+            claimed = svc.claim_next_lab_job(self.worker)
+            self.assertIsNotNone(claimed)
+            claimed.lease_expires_at = timezone.now() - dt.timedelta(minutes=10)
+            claimed.save(update_fields=["lease_expires_at"])
+            actions = svc.reclaim_stale_lab_jobs()
+            last_action = actions[0]["action"] if actions else None
+        job.refresh_from_db()
+        self.assertEqual(last_action, "dead_letter")
+        self.assertEqual(job.status, BacktestStatus.FAILED)
+        self.assertEqual(job.failure_reason, "max_attempts_exceeded")
+
+    def test_zombie_worker_cannot_clobber_completed(self):
+        # The lease-recovery race: W1 hangs, J is reclaimed + re-run by W2 to
+        # COMPLETED, then zombie W1 returns and must NOT clobber the result.
+        spec = svc.create_specification(self.user, **_spec_fields())
+        job, _ = svc.submit_run(self.user, spec.pk, idempotency_key="zombie-1")
+
+        w1_job = svc.claim_next_lab_job(self.worker)   # attempt 1 (hangs)
+        self.assertEqual(w1_job.attempt_count, 1)
+        w1_job.lease_expires_at = timezone.now() - dt.timedelta(minutes=10)
+        w1_job.save(update_fields=["lease_expires_at"])
+        svc.reclaim_stale_lab_jobs()                   # requeue (attempt still 1)
+
+        w2_job = svc.claim_next_lab_job(self.worker)   # attempt 2
+        self.assertEqual(w2_job.attempt_count, 2)
+        svc.run_lab_job(w2_job)                         # completes + writes result
+        job.refresh_from_db()
+        self.assertEqual(job.status, BacktestStatus.COMPLETED)
+        self.assertEqual(StrategyLabResult.objects.filter(job=job).count(), 1)
+
+        # Zombie W1 finishes its stale claim (attempt 1) — CAS must discard it.
+        svc.run_lab_job(w1_job)
+        job.refresh_from_db()
+        self.assertEqual(job.status, BacktestStatus.COMPLETED)
+        self.assertEqual(StrategyLabResult.objects.filter(job=job).count(), 1)
 
 
 class StrategyLabApiTests(TestCase):

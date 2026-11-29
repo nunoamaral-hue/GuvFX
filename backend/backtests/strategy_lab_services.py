@@ -38,7 +38,9 @@ from backtests.strategy_lab import (
     DatasetUnavailableError,
     InsufficientDataError,
     SealedWindowError,
+    WindowTooLargeError,
     assert_window_excludes_sealed_forward,
+    assert_window_within_budget,
     evaluate,
     spec_view_from_model,
 )
@@ -54,6 +56,10 @@ MAX_ACTIVE_JOBS_PER_USER = 5
 
 DEFAULT_TIME_BUDGET_SECONDS = 120
 DEFAULT_MEMORY_BUDGET_MB = 1024
+
+# A poison job (one that keeps killing its worker) is dead-lettered after this
+# many claim attempts instead of being requeued forever.
+MAX_ATTEMPTS = 3
 
 _ACTIVE_STATUSES = (BacktestStatus.QUEUED, BacktestStatus.RUNNING)
 
@@ -111,6 +117,7 @@ def create_specification(user, **fields) -> StrategyLabSpecification:
     """Create version 1 of a specification; refuses a sealed-window dataset."""
     data = {key: fields[key] for key in _SPEC_FIELDS if key in fields}
     assert_window_excludes_sealed_forward(data["date_from"], data["date_to"])
+    assert_window_within_budget(data["date_from"], data["date_to"])
     spec = StrategyLabSpecification.objects.create(
         owner=user,
         version=1,
@@ -135,6 +142,7 @@ def revise_specification(spec_id: int, user, changes: dict) -> StrategyLabSpecif
         if key in _SPEC_FIELDS:
             data[key] = value
     assert_window_excludes_sealed_forward(data["date_from"], data["date_to"])
+    assert_window_within_budget(data["date_from"], data["date_to"])
     revision = StrategyLabSpecification.objects.create(
         owner=prior.owner,
         version=prior.version + 1,
@@ -172,11 +180,11 @@ def submit_run(
     spec = _get_user_spec(spec_id, user)
     key = (idempotency_key or "").strip() or f"lab-{uuid.uuid4().hex}"
 
-    # Duplicate-safe short-circuit.
-    existing = StrategyLabJob.objects.filter(idempotency_key=key).first()
+    # Duplicate-safe short-circuit — scoped to the OWNER. The idempotency key is
+    # per-owner (not global), so one tenant can never collide with, block, or
+    # probe another tenant's keys.
+    existing = StrategyLabJob.objects.filter(owner=user, idempotency_key=key).first()
     if existing is not None:
-        if existing.owner_id != user.pk and not user.is_staff:
-            raise OwnershipError("idempotency_key belongs to another user")
         return existing, False
 
     active = StrategyLabJob.objects.filter(
@@ -200,8 +208,8 @@ def submit_run(
                 memory_budget_mb=memory_budget_mb or DEFAULT_MEMORY_BUDGET_MB,
             )
     except IntegrityError:
-        # Lost a race on the unique idempotency_key — return the winner.
-        job = StrategyLabJob.objects.get(idempotency_key=key)
+        # Lost a race on the per-owner (owner, idempotency_key) constraint.
+        job = StrategyLabJob.objects.get(owner=user, idempotency_key=key)
         return job, False
 
     logger.info("Queued StrategyLabJob %d (spec %d) for user %s", job.pk, spec.pk, user.pk)
@@ -264,10 +272,16 @@ def run_lab_job(job: StrategyLabJob) -> None:
     immutable result + verdict, record a ResearchObservation, and finalize the
     job.  Honors cancellation before and after evaluation.  Fails closed on a
     sealed-window overlap or an unusable dataset.
+
+    Every terminal transition is a compare-and-swap guarded by the claim this
+    worker holds (``attempt_count`` while still RUNNING).  A job reclaimed out
+    from under a zombie/partitioned worker is finished by its new owner and can
+    never be clobbered, nor its result double-written, by the stale worker.
     """
+    claimed_attempt = job.attempt_count
     job.refresh_from_db()
     if job.cancel_requested:
-        _finalize_cancelled(job)
+        _finalize(job.pk, claimed_attempt, BacktestStatus.CANCELLED)
         return
 
     spec = job.specification
@@ -276,30 +290,46 @@ def run_lab_job(job: StrategyLabJob) -> None:
         view = spec_view_from_model(spec)
         payload = evaluate(view)
     except SealedWindowError:
-        _finalize_failed(job, "sealed_window")
+        _finalize(job.pk, claimed_attempt, BacktestStatus.FAILED, failure_reason="sealed_window")
         return
     except (InsufficientDataError, DatasetUnavailableError):
-        _finalize_failed(job, "dataset_unavailable")
+        _finalize(job.pk, claimed_attempt, BacktestStatus.FAILED, failure_reason="dataset_unavailable")
         return
     except Exception as exc:  # pragma: no cover - defensive
         logger.exception("StrategyLabJob %d evaluator error: %s", job.pk, exc)
-        _finalize_failed(job, "evaluator_error")
+        _finalize(job.pk, claimed_attempt, BacktestStatus.FAILED, failure_reason="evaluator_error")
         return
 
-    elapsed = time.monotonic() - started
-    if elapsed > job.time_budget_seconds:
-        _finalize_failed(job, "time_budget_exceeded")
+    if time.monotonic() - started > job.time_budget_seconds:
+        _finalize(job.pk, claimed_attempt, BacktestStatus.FAILED, failure_reason="time_budget_exceeded")
         return
 
-    # Re-check cancellation after the (potentially long) evaluation.
-    job.refresh_from_db(fields=["cancel_requested"])
-    if job.cancel_requested:
-        _finalize_cancelled(job)
-        return
-
+    # Compare-and-swap completion: write the result + COMPLETED only if THIS
+    # worker still owns the claim (same attempt, still RUNNING). Serialised by the
+    # row lock, so a concurrent reclaim or other worker cannot interleave.
     with transaction.atomic():
+        locked = StrategyLabJob.objects.select_for_update().filter(pk=job.pk).first()
+        if (
+            locked is None
+            or locked.status != BacktestStatus.RUNNING
+            or locked.attempt_count != claimed_attempt
+        ):
+            logger.warning(
+                "StrategyLabJob %d: claim lost (attempt %s no longer current); discarding result",
+                job.pk,
+                claimed_attempt,
+            )
+            return
+        if locked.cancel_requested:
+            locked.status = BacktestStatus.CANCELLED
+            locked.completed_at = timezone.now()
+            locked.lease_expires_at = None
+            locked.save(update_fields=["status", "completed_at", "lease_expires_at", "updated_at"])
+            logger.info("StrategyLabJob %d cancelled", job.pk)
+            return
+
         StrategyLabResult.objects.create(
-            job=job,
+            job=locked,
             verdict=payload["verdict"],
             net_expectancy_after_costs=payload["net_expectancy_after_costs"],
             uncertainty=payload["uncertainty"],
@@ -321,36 +351,47 @@ def run_lab_job(job: StrategyLabJob) -> None:
         )
         _record_observation(spec, payload)
 
-        now = timezone.now()
-        job.status = BacktestStatus.COMPLETED
-        job.completed_at = now
-        job.lease_expires_at = None
-        job.save(
+        locked.status = BacktestStatus.COMPLETED
+        locked.completed_at = timezone.now()
+        locked.lease_expires_at = None
+        locked.save(
             update_fields=["status", "completed_at", "lease_expires_at", "updated_at"]
         )
 
     logger.info("StrategyLabJob %d completed: %s", job.pk, payload["verdict"])
 
 
-def _finalize_failed(job: StrategyLabJob, reason: str) -> None:
-    now = timezone.now()
-    job.status = BacktestStatus.FAILED
-    job.failure_reason = reason[:64]
-    job.completed_at = now
-    job.lease_expires_at = None
-    job.save(
-        update_fields=["status", "failure_reason", "completed_at", "lease_expires_at", "updated_at"]
+def _finalize(job_pk: int, claimed_attempt: int, status: str, failure_reason: str = "") -> None:
+    """
+    Compare-and-swap terminal transition.
+
+    Applies the terminal status only while this worker still owns the claim (job
+    still RUNNING with the same ``attempt_count``). If the job was reclaimed and
+    re-run by another worker, this is a no-op — the stale worker never overwrites
+    a newer terminal state.
+    """
+    with transaction.atomic():
+        locked = StrategyLabJob.objects.select_for_update().filter(pk=job_pk).first()
+        if (
+            locked is None
+            or locked.status != BacktestStatus.RUNNING
+            or locked.attempt_count != claimed_attempt
+        ):
+            return
+        locked.status = status
+        update_fields = ["status", "completed_at", "lease_expires_at", "updated_at"]
+        if failure_reason:
+            locked.failure_reason = failure_reason[:64]
+            update_fields.append("failure_reason")
+        locked.completed_at = timezone.now()
+        locked.lease_expires_at = None
+        locked.save(update_fields=update_fields)
+    logger.info(
+        "StrategyLabJob %d finalized: %s%s",
+        job_pk,
+        status,
+        f" ({failure_reason})" if failure_reason else "",
     )
-    logger.info("StrategyLabJob %d failed: %s", job.pk, reason)
-
-
-def _finalize_cancelled(job: StrategyLabJob) -> None:
-    now = timezone.now()
-    job.status = BacktestStatus.CANCELLED
-    job.completed_at = now
-    job.lease_expires_at = None
-    job.save(update_fields=["status", "completed_at", "lease_expires_at", "updated_at"])
-    logger.info("StrategyLabJob %d cancelled", job.pk)
 
 
 def _record_observation(spec: StrategyLabSpecification, payload: dict) -> None:
@@ -389,36 +430,64 @@ def reclaim_stale_lab_jobs(now=None, apply: bool = True) -> list[dict]:
     Returns a list of {job_id, action} dicts (dry-run when apply=False).
     """
     now = now or timezone.now()
-    stale = StrategyLabJob.objects.filter(
-        status=BacktestStatus.RUNNING,
-        lease_expires_at__isnull=False,
-        lease_expires_at__lt=now,
+    # Scan unlocked, then re-check each row under its own lock (CAS): the status
+    # or lease may have changed between the scan and the write (e.g. the real
+    # worker just completed it), and a terminal job must never be resurrected.
+    stale_ids = list(
+        StrategyLabJob.objects.filter(
+            status=BacktestStatus.RUNNING,
+            lease_expires_at__isnull=False,
+            lease_expires_at__lt=now,
+        ).values_list("pk", flat=True)
     )
     actions: list[dict] = []
-    for job in stale:
-        actions.append({"job_id": job.pk, "action": "requeue", "attempt_count": job.attempt_count})
-        if not apply:
-            continue
-        job.status = BacktestStatus.QUEUED
-        job.worker_id = ""
-        job.started_at = None
-        job.lease_expires_at = None
-        job.recovered = True
-        job.recovery_reason = (
-            f"lease expired at {now.isoformat()}; requeued after attempt {job.attempt_count}"
-        )
-        job.save(
-            update_fields=[
-                "status",
-                "worker_id",
-                "started_at",
-                "lease_expires_at",
-                "recovered",
-                "recovery_reason",
-                "updated_at",
-            ]
-        )
-        logger.info("Reclaimed stale StrategyLabJob %d (requeued)", job.pk)
+    for pk in stale_ids:
+        with transaction.atomic():
+            job = StrategyLabJob.objects.select_for_update().filter(pk=pk).first()
+            if (
+                job is None
+                or job.status != BacktestStatus.RUNNING
+                or job.lease_expires_at is None
+                or job.lease_expires_at >= now
+            ):
+                continue  # changed since the unlocked scan — leave it alone
+            dead = job.attempt_count >= MAX_ATTEMPTS
+            action = "dead_letter" if dead else "requeue"
+            actions.append({"job_id": pk, "action": action, "attempt_count": job.attempt_count})
+            if not apply:
+                continue
+            job.recovered = True
+            if dead:
+                # Poison job — don't requeue forever; fail it closed.
+                job.status = BacktestStatus.FAILED
+                job.failure_reason = "max_attempts_exceeded"
+                job.completed_at = now
+                job.lease_expires_at = None
+                job.recovery_reason = (
+                    f"lease expired at {now.isoformat()}; dead-lettered after {job.attempt_count} attempts"
+                )
+                job.save(
+                    update_fields=[
+                        "status", "failure_reason", "completed_at", "lease_expires_at",
+                        "recovered", "recovery_reason", "updated_at",
+                    ]
+                )
+                logger.warning("Dead-lettered poison StrategyLabJob %d (attempt %d)", pk, job.attempt_count)
+            else:
+                job.status = BacktestStatus.QUEUED
+                job.worker_id = ""
+                job.started_at = None
+                job.lease_expires_at = None
+                job.recovery_reason = (
+                    f"lease expired at {now.isoformat()}; requeued after attempt {job.attempt_count}"
+                )
+                job.save(
+                    update_fields=[
+                        "status", "worker_id", "started_at", "lease_expires_at",
+                        "recovered", "recovery_reason", "updated_at",
+                    ]
+                )
+                logger.info("Reclaimed stale StrategyLabJob %d (requeued)", pk)
     return actions
 
 

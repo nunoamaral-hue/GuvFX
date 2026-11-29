@@ -82,6 +82,26 @@ def assert_window_excludes_sealed_forward(date_from, date_to) -> None:
         )
 
 
+# Hard upper bound on a specification's historical window span, to bound per-job
+# CPU/memory for the single shared worker (the fixture generator produces
+# ~1000 bars per trading day, and the evaluator builds several lists that size).
+# Enforced at spec creation/revision and re-checked in the evaluator.
+# memory_budget_mb / time_budget_seconds are advisory; THIS is the hard cost bound.
+MAX_DATASET_SPAN_DAYS = 550
+
+
+class WindowTooLargeError(ValueError):
+    """Raised when a specification's dataset window exceeds MAX_DATASET_SPAN_DAYS."""
+
+
+def assert_window_within_budget(date_from, date_to) -> None:
+    span = (_as_date(date_to) - _as_date(date_from)).days
+    if span > MAX_DATASET_SPAN_DAYS:
+        raise WindowTooLargeError(
+            f"dataset window spans {span} days; maximum is {MAX_DATASET_SPAN_DAYS}"
+        )
+
+
 # ---------------------------------------------------------------------------
 # Deterministic fixture dataset.
 # A real/approved dataset_ref (prefix "approved:") is NOT served here — that
@@ -204,8 +224,9 @@ def evaluate(spec: SpecView) -> dict:
         (cost_aware_pnl > 0 when require_cost_aware_pnl_positive).
       * NO_EDGE_DEMONSTRATED otherwise.
     """
-    # Defense in depth: re-assert the barrier at evaluation time.
+    # Defense in depth: re-assert the barriers at evaluation time.
     assert_window_excludes_sealed_forward(spec.date_from, spec.date_to)
+    assert_window_within_budget(spec.date_from, spec.date_to)
 
     returns, days = load_returns(spec.dataset_ref, spec.date_from, spec.date_to)
 

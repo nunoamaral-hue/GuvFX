@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from backtests.models import StrategyLabJob, StrategyLabSpecification
 from backtests import strategy_lab_services as svc
-from backtests.strategy_lab import SealedWindowError
+from backtests.strategy_lab import SealedWindowError, WindowTooLargeError
 from backtests.strategy_lab_serializers import (
     LabRunSubmitSerializer,
     LabSpecificationCreateSerializer,
@@ -30,6 +30,8 @@ class LabSpecCreateView(APIView):
             spec = svc.create_specification(request.user, **serializer.validated_data)
         except SealedWindowError as exc:
             return Response({"detail": str(exc), "reason": "sealed_window"}, status=400)
+        except WindowTooLargeError as exc:
+            return Response({"detail": str(exc), "reason": "window_too_large"}, status=400)
         return Response(svc.spec_dict(spec), status=status.HTTP_201_CREATED)
 
 
@@ -56,6 +58,8 @@ class LabSpecReviseView(APIView):
             return Response({"detail": "Not found."}, status=404)
         except SealedWindowError as exc:
             return Response({"detail": str(exc), "reason": "sealed_window"}, status=400)
+        except WindowTooLargeError as exc:
+            return Response({"detail": str(exc), "reason": "window_too_large"}, status=400)
         return Response(svc.spec_dict(spec), status=status.HTTP_201_CREATED)
 
 

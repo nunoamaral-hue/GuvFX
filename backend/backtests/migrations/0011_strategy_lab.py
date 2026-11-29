@@ -48,7 +48,7 @@ class Migration(migrations.Migration):
             name='StrategyLabJob',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('idempotency_key', models.CharField(db_index=True, help_text='Duplicate-safe submission key: re-submitting the same key returns the same job.', max_length=128, unique=True)),
+                ('idempotency_key', models.CharField(help_text='Duplicate-safe submission key (per owner): re-submitting the same key returns the same job.', max_length=128)),
                 ('status', models.CharField(choices=[('queued', 'Queued'), ('running', 'Running'), ('completed', 'Completed'), ('failed', 'Failed'), ('cancelled', 'Cancelled')], db_index=True, default='queued', max_length=20)),
                 ('pinned_evaluator_revision', models.CharField(blank=True, default='', max_length=64)),
                 ('pinned_dataset_ref', models.CharField(blank=True, default='', max_length=128)),
@@ -110,5 +110,9 @@ class Migration(migrations.Migration):
         migrations.AddIndex(
             model_name='strategylabjob',
             index=models.Index(fields=['status', 'created_at'], name='lab_job_status_created_idx'),
+        ),
+        migrations.AddConstraint(
+            model_name='strategylabjob',
+            constraint=models.UniqueConstraint(fields=['owner', 'idempotency_key'], name='lab_job_owner_idem_uniq'),
         ),
     ]
