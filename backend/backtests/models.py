@@ -799,3 +799,285 @@ class BacktestSummary(models.Model):
             f"BacktestSummary | exec={self.execution_id} | "
             f"trades={self.total_trades} | wr={self.win_rate}"
         )
+
+
+# =========================================================================
+# Strategy Lab — end-to-end research workflow (GFX-TIM Strategy Lab)
+# =========================================================================
+#
+# A persisted, authenticated hypothesis -> editable test specification ->
+# durable queued research run -> deterministic verdict.  Extends the
+# backtests app and REUSES the BacktestStatus enum plus the atomic-claim
+# worker pattern; grafts on the lease-based restart recovery from
+# execution.ExecutionJob.
+#
+# Governance invariants (enforced in code, not just documented):
+#  * The deterministic evaluator OWNS the verdict.  No language model
+#    places, sizes, or approves anything; any NL summary is derived from
+#    recorded evidence only.
+#  * The sealed EURUSD prospective forward window is excluded BY
+#    CONSTRUCTION from every specification and run — see
+#    backtests.strategy_lab.assert_window_excludes_sealed_forward().
+#  * Research workers have NO broker-order authority.
+# =========================================================================
+
+
+class LabVerdict(models.TextChoices):
+    """Verdict computed by the deterministic Strategy Lab evaluator."""
+
+    EVIDENCE_OF_EDGE = "evidence_of_edge", "Evidence of edge"
+    NO_EDGE_DEMONSTRATED = "no_edge_demonstrated", "No edge demonstrated"
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence", "Insufficient evidence"
+
+
+class LabSpecOrigin(models.TextChoices):
+    """Where a specification's hypothesis came from."""
+
+    USER_IDEA = "user_idea", "User idea"
+    DASHBOARD_SUGGESTION = "dashboard_suggestion", "Dashboard suggestion"
+    LIBRARY = "library", "Research library"
+
+
+class StrategyLabSpecification(models.Model):
+    """
+    An editable, versioned test specification for a Strategy Lab experiment.
+
+    Captures a stated, falsifiable hypothesis plus the full test design
+    (instrument, timeframe, frozen rule family, entry/exit rules, holding
+    period, pinned historical dataset window, costs, baseline, parameter
+    limits, success criteria).  A parameter edit creates a NEW version with
+    an immutable lineage via revise_specification(); the prior version is
+    retained unchanged.
+    """
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="strategy_lab_specs",
+    )
+    title = models.CharField(max_length=160)
+
+    # Hypothesis provenance
+    origin = models.CharField(
+        max_length=32,
+        choices=LabSpecOrigin.choices,
+        default=LabSpecOrigin.USER_IDEA,
+    )
+    hypothesis_text = models.TextField(
+        blank=True,
+        default="",
+        help_text="The stated, falsifiable hypothesis / idea in free text.",
+    )
+    citation = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Reserved for Research Library provenance (source/title/page). Empty for user ideas.",
+    )
+
+    # Test design
+    symbol = models.CharField(max_length=32)
+    timeframe = models.CharField(max_length=20)
+    template = models.CharField(
+        max_length=64,
+        help_text="Frozen rule family the evaluator applies (e.g. mean_reversion, momentum, no_change).",
+    )
+    entry_rule = models.TextField(blank=True, default="")
+    exit_rule = models.TextField(blank=True, default="")
+    holding_period_bars = models.PositiveIntegerField(default=1)
+    parameters = models.JSONField(default=dict, blank=True)
+    parameter_limits = models.JSONField(default=dict, blank=True)
+
+    # Pinned dataset window (historical; MUST precede the sealed forward window)
+    dataset_ref = models.CharField(
+        max_length=128,
+        help_text="Pinned dataset identifier (approved series or deterministic fixture).",
+    )
+    date_from = models.DateField()
+    date_to = models.DateField(
+        help_text="Exclusive upper bound of the historical test window.",
+    )
+
+    # Economics + comparison + decision gates
+    costs = models.JSONField(default=dict, blank=True)
+    baseline = models.CharField(
+        max_length=40,
+        default="no_change",
+        help_text="Trivial baseline to beat (no_change / majority / buy_and_hold).",
+    )
+    success_criteria = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "Decision gates: edge_margin_pp, require_cost_aware_pnl_positive, "
+            "min_sample, min_trading_days."
+        ),
+    )
+
+    # Versioning (edit -> new version)
+    version = models.PositiveIntegerField(default=1)
+    previous_version = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="revisions",
+    )
+    pinned_evaluator_revision = models.CharField(max_length=64, blank=True, default="")
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["owner", "symbol", "timeframe"], name="lab_spec_owner_sym_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"StrategyLabSpec #{self.pk} v{self.version} | "
+            f"{self.owner_id} | {self.symbol}/{self.timeframe}"
+        )
+
+
+class StrategyLabJob(models.Model):
+    """
+    A durable, owner-scoped research run of a StrategyLabSpecification.
+
+    Mirrors the backtests atomic-claim queue pattern and grafts on the
+    lease-based restart recovery from execution.ExecutionJob.  A single
+    DB-backed queue is drained by one bounded worker
+    (run_strategy_lab_worker).  No external broker / Celery / Redis / K8s.
+    """
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="strategy_lab_jobs",
+    )
+    specification = models.ForeignKey(
+        StrategyLabSpecification,
+        on_delete=models.CASCADE,
+        related_name="jobs",
+    )
+
+    idempotency_key = models.CharField(
+        max_length=128,
+        unique=True,
+        db_index=True,
+        help_text="Duplicate-safe submission key: re-submitting the same key returns the same job.",
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=BacktestStatus.choices,
+        default=BacktestStatus.QUEUED,
+        db_index=True,
+    )
+
+    # Pins frozen at submit
+    pinned_evaluator_revision = models.CharField(max_length=64, blank=True, default="")
+    pinned_dataset_ref = models.CharField(max_length=128, blank=True, default="")
+
+    # Explicit resource budgets (soft-enforced by the worker)
+    time_budget_seconds = models.PositiveIntegerField(default=120)
+    memory_budget_mb = models.PositiveIntegerField(default=1024)
+
+    # Worker-claim + lease-based restart recovery
+    worker_id = models.CharField(max_length=255, blank=True, default="")
+    lease_expires_at = models.DateTimeField(null=True, blank=True)
+    recovered = models.BooleanField(default=False)
+    recovery_reason = models.TextField(blank=True, default="")
+    attempt_count = models.PositiveIntegerField(default=0)
+    cancel_requested = models.BooleanField(default=False)
+    failure_reason = models.CharField(max_length=64, blank=True, default="")
+
+    requested_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["owner", "status"], name="lab_job_owner_status_idx"),
+            models.Index(fields=["status", "created_at"], name="lab_job_status_created_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"StrategyLabJob #{self.pk} | {self.owner_id} | {self.status}"
+
+
+class StrategyLabResultQuerySet(models.QuerySet):
+    """QuerySet that blocks bulk update/delete to enforce immutability."""
+
+    def update(self, **kwargs):
+        raise ValueError("StrategyLabResult records are immutable and cannot be updated.")
+
+    def delete(self):
+        raise ValueError("StrategyLabResult records are immutable and cannot be deleted.")
+
+
+class StrategyLabResultManager(models.Manager):
+    def get_queryset(self):
+        return StrategyLabResultQuerySet(self.model, using=self._db)
+
+
+class StrategyLabResult(models.Model):
+    """
+    Immutable result + verdict for a StrategyLabJob.
+
+    The deterministic evaluator writes this exactly once; it is append-only
+    (same immutability pattern as BacktestArtifact).  The verdict is computed
+    by the evaluator from recorded evidence only.
+    """
+
+    objects = StrategyLabResultManager()
+
+    job = models.OneToOneField(
+        StrategyLabJob,
+        on_delete=models.CASCADE,
+        related_name="result",
+    )
+
+    verdict = models.CharField(max_length=32, choices=LabVerdict.choices)
+
+    net_expectancy_after_costs = models.FloatField(default=0.0)
+    uncertainty = models.FloatField(
+        default=0.0,
+        help_text="Standard error of the per-bar cost-aware return.",
+    )
+    max_drawdown = models.FloatField(default=0.0)
+    trade_count = models.IntegerField(default=0)
+
+    baseline_label = models.CharField(max_length=40, blank=True, default="")
+    accuracy = models.FloatField(default=0.0)
+    baseline_accuracy = models.FloatField(default=0.0)
+    edge_vs_baseline_pp = models.FloatField(default=0.0)
+    cost_aware_pnl = models.FloatField(default=0.0)
+
+    cost_sensitivity = models.JSONField(default=dict, blank=True)
+    tested_assumptions = models.JSONField(default=list, blank=True)
+    data_limitations = models.JSONField(default=list, blank=True)
+
+    sample_bars = models.IntegerField(default=0)
+    trading_days = models.IntegerField(default=0)
+
+    evaluator_revision = models.CharField(max_length=64, blank=True, default="")
+    result_digest = models.CharField(max_length=64, blank=True, default="")
+    summary_text = models.TextField(blank=True, default="")
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return f"StrategyLabResult job={self.job_id} | {self.verdict}"
+
+    def save(self, *args, **kwargs):
+        # Append-only: block updates to existing records
+        if self.pk and StrategyLabResult.objects.filter(pk=self.pk).exists():
+            raise ValueError("StrategyLabResult records are immutable and cannot be updated.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("StrategyLabResult records are immutable and cannot be deleted.")

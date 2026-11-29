@@ -1,6 +1,7 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from . import strategy_lab_views as lab
 from .views import (
     BacktestConfigViewSet,
     BacktestJobArtifactsView,
@@ -149,6 +150,14 @@ urlpatterns = [
     path("trader-profiles/", TraderProfilesView.as_view(), name="backtests-trader-profiles"),
     path("market-state/", MarketStateView.as_view(), name="backtests-market-state"),
     path("strategy-selection/", StrategySelectionView.as_view(), name="backtests-strategy-selection"),
+    # Strategy Lab — end-to-end research workflow
+    path("lab/specs/", lab.LabSpecCreateView.as_view(), name="lab-spec-create"),
+    path("lab/specs/<int:spec_id>/", lab.LabSpecDetailView.as_view(), name="lab-spec-detail"),
+    path("lab/specs/<int:spec_id>/revise/", lab.LabSpecReviseView.as_view(), name="lab-spec-revise"),
+    path("lab/runs/", lab.LabRunSubmitView.as_view(), name="lab-run-submit"),
+    path("lab/runs/<int:job_id>/status/", lab.LabRunStatusView.as_view(), name="lab-run-status"),
+    path("lab/runs/<int:job_id>/result/", lab.LabRunResultView.as_view(), name="lab-run-result"),
+    path("lab/runs/<int:job_id>/cancel/", lab.LabRunCancelView.as_view(), name="lab-run-cancel"),
     # Process pending runs
     path(
         "process-pending/",

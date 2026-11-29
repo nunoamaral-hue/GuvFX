@@ -1197,7 +1197,7 @@ export default function DashboardPage() {
                 </div>
               </div>}
           <div style={{ marginTop: "auto", borderTop: "1px solid rgba(255,255,255,0.05)", paddingTop: 8 }}>
-            <Link href="/analytics/strategy-lab" style={{ fontSize: "0.74rem", color: "#4ab3ff", textDecoration: "none" }}>Research this setup →</Link>
+            <Link href={`/analytics/strategy-lab${symbol ? `?symbol=${encodeURIComponent(symbol)}&timeframe=H1` : ""}`} style={{ fontSize: "0.74rem", color: "#4ab3ff", textDecoration: "none" }}>Research this setup →</Link>
           </div>
         </SectionCard>
 
