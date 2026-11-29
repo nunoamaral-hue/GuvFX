@@ -2,6 +2,20 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟢 Research Library — sharp edges (GFX-TIM-RESEARCH-LIBRARY / ADR-0133, 2026-11-29)
+
+- **Independent of #709 by design.** The Library emits a Strategy Lab spec-submission PAYLOAD (origin=library +
+  citation); it does not import the Strategy Lab models (which live on the unreviewed #709 branch). Citation survival
+  is verified at the payload level. When #709 merges, wire the payload to `/api/backtests/lab/specs/` and unify the
+  duplicated `research_library/sealed_window.py` constant with the Lab's barrier.
+- **Fixtures only; live discovery is inert.** `FixtureSearchAdapter` is deterministic and offline; `LiveSearchAdapter`
+  raises `AdapterNotConfigured`. External search credentials and scheduled discovery are out of scope.
+- **Fail-closed full-text storage.** `ResearchSource.save()` discards `full_text` unless
+  `permitted_use == store_full_text`; citation-only material is never stored even if full text is supplied.
+- **Macro event-study claims are blocked.** Point-in-time macro releases and historical forecasts are not yet
+  modelled, so a claim like "gold vs US inflation surprises" is correctly BLOCKED with its gaps named — not runnable.
+  Building that point-in-time store is later work.
+
 ## 🟢 Strategy Lab foundation — sharp edges (GFX-TIM-STRATEGY-LAB-FOUNDATION / ADR-0132, 2026-11-29)
 
 - **A submitted Lab run sits QUEUED until a worker drains it.** `run_strategy_lab_worker` is intentionally **not**

@@ -100,6 +100,7 @@ const navGroups: NavGroup[] = [
       { labelKey: "nav.performance", href: "/dashboard/performance", soon: true },
       { labelKey: "nav.strategyMetrics", href: "/analytics/strategy-metrics" },
       { labelKey: "nav.strategyLab", href: "/analytics/strategy-lab" },
+      { labelKey: "nav.researchLibrary", href: "/analytics/research-library" },
       { labelKey: "nav.charts", href: "/charts" },
     ],
   },

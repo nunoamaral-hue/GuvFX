@@ -1,5 +1,21 @@
 # GuvFX — Project Status
 
+> **2026-11-29 — Research Library: sources + replaceable search adapter + cited-hypothesis proposer
+> (GFX-TIM-RESEARCH-LIBRARY; ADR-0133; repository + fixtures only; DARK; governed PR; auto-merge OFF; STOP before
+> merge).** Off canonical main `a09f3311` on `feat/research-library` — **INDEPENDENT** of the unreviewed Strategy
+> Lab PR #709 (the Lab link is at the spec-payload contract level; no import of #709's models; ADR-0132 reserved by
+> #709, so this is 0133). New `research_library` app (`0001_initial`): `ResearchSource` (fail-closed full-text
+> storage), `SourceDiscoveryQuery`, `CitedHypothesis`. Two owner-scoped entry points under `/api/library/`: add a
+> source I have, and find sources online via a replaceable `FixtureSearchAdapter` (original papers / official
+> statistics / broker docs prioritised; read access level tracked; contradictory findings surfaced; inert
+> `LiveSearchAdapter` seam). The deterministic proposer turns a supported claim into a cited, editable Strategy Lab
+> spec payload (origin=library, **citation carried**) or a BLOCKED hypothesis naming the gaps (the gold/inflation
+> example needs point-in-time releases + forecasts). Retrieved text is sanitised and never steers the proposer
+> (structured inputs only); the sealed EURUSD forward window is excluded. Frontend: `/analytics/research-library`
+> route + nav entry (parity-registered). **Tests:** `research_library/tests.py` — 19, fixtures only. Backend green;
+> frontend ESLint clean + `next build` green. **DARK:** no external search credentials, scheduled discovery or live
+> execution. Pins: base `a09f3311`.
+
 > **2026-11-29 — Strategy Lab end-to-end research workflow (GFX-TIM-STRATEGY-LAB-FOUNDATION; ADR-0132; repository
 > + fixtures only; DARK; governed PR; auto-merge OFF; STOP before merge).** Off canonical main `a09f3311` on
 > `feat/strategy-lab-foundation`. The keystone of the Strategy Lab / continuous-research programme: a persisted

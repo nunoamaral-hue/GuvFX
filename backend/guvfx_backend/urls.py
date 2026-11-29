@@ -23,6 +23,7 @@ urlpatterns = [
     path("api/trading/", include("trading.urls")),
     path("api/strategies/", include("strategies.urls")),
     path("api/backtests/", include("backtests.urls")),
+    path("api/library/", include("research_library.urls")),  # Research Library (DARK; repo + fixtures)
     path("api/analytics/", include("analytics.urls")),
     path("api/ai/", include("ai_helper.urls")),
     path("api/execution/", include("execution.urls")),  # Execution control stubs

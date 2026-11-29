@@ -1,5 +1,16 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ RESEARCH LIBRARY — SOURCES + ONLINE DISCOVERY + CITED HYPOTHESES (2026-11-29; GFX-TIM-RESEARCH-LIBRARY; ADR-0133; repository + fixtures PR)
+Deliverable 2 of the Strategy Lab / continuous-research programme, built **INDEPENDENTLY** on main (not stacked on
+the unreviewed #709). New `research_library` app: fail-closed source storage, a replaceable fixture search adapter
+(original papers / official statistics / broker docs prioritised; inert live seam), retrieved-text sanitation, and a
+deterministic proposer that emits a cited Strategy Lab spec payload (origin=library, citation carried) or a BLOCKED
+hypothesis with explicit gaps. `/api/library/` + a `/analytics/research-library` route (parity-registered). 19
+fixtures-only tests green; frontend ESLint + build green. Off main `a09f3311` on `feat/research-library`; DARK (no
+external search credentials, scheduled discovery or live execution). **One bounded next action:** drive required CI
+to terminal at the full head, then Sponsor review; STOP before merge. On #709 merge, wire the Library `spec_payload`
+straight to `/api/backtests/lab/specs/` and unify the duplicated sealed-window constant.
+
 ## ★ STRATEGY LAB FOUNDATION — END-TO-END RESEARCH WORKFLOW (2026-11-29; GFX-TIM-STRATEGY-LAB-FOUNDATION; ADR-0132; repository + fixtures PR)
 The keystone build of the Strategy Lab / continuous-research programme. Persisted hypothesis → editable, versioned
 test spec → durable queued run → deterministic verdict, extending `backtests` (migration `0011_strategy_lab`),
