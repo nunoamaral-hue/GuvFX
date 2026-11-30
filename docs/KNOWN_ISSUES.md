@@ -17,6 +17,10 @@ List active problems with reproduction steps and workarounds.
   (`tim_calendar_pin_store`); the operator must supply the registered #50 EURUSD session calendar at run time.
 - **`tim_is6_50_acquisition` is unmerged (#708).** This path deliberately does NOT import it; shared window/binding
   constants are duplicated and should be unified if/when #708 lands.
+- **Sealed files are now owner-only `0600` (dirs/root `0700`) from the first write** (follow-up to #719). This is
+  defence-in-depth BELOW the logical access policy. **Cross-OS-identity denial under real service users
+  (capture/evaluator/researcher/release_builder) is UNVERIFIED locally** (no distinct OS users / not root) — it is
+  confirmed at #50-host provisioning, where the sealed root is owned by the capture service identity with ACLs.
 
 ## 🟢 Research Library — sharp edges (GFX-TIM-RESEARCH-LIBRARY / ADR-0133, 2026-11-29)
 

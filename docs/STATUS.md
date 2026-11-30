@@ -1,5 +1,14 @@
 # GuvFX — Project Status
 
+> **2026-11-30 — Sealed store owner-only hardening (GFX-TIM-IS6-50-SEAL follow-up; off main `f3f0c0c7` on
+> `fix/tim-is6-50-sealed-store-0600`; code + synthetic verification; DARK; STOP before merge).** Follow-up to the
+> merged #719: `FilesystemSealedStore` now writes sealed payload + receipt + quarantine files **owner-only `0600`
+> from the first write** (`os.open` O_EXCL + `fchmod`, umask-independent) and hardens sealed dirs + root to
+> `0700`, for BOTH publish and quarantine paths; atomic publication, write-once and metadata-only verify are
+> preserved. Tests extended (40 sealed fixtures incl. explicit 0600/0700 + ownership assertions). Synthetic
+> verification on the configured destination (`GUVFX_DATA_ROOT`) VERIFIED (self-test cleaned up); cross-OS-identity
+> denial under real service users + the production #50-host destination remain **UNVERIFIED** (host provisioning).
+
 > **2026-11-30 — TIM IS6FX #50 one-time SEALED opening-portion capture (GFX-TIM-IS6-50-SEAL; repository +
 > synthetic fixtures only; DARK; off main `20edcc2b` on `feat/tim-is6-50-sealed-capture`; STOP before merge).**
 > Precautionary read-only capture of the OPENING bars of the sealed EURUSD forward window
