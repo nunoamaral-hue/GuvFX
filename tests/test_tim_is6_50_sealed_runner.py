@@ -13,7 +13,7 @@ import os
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
@@ -123,11 +123,16 @@ class TestRunnerDestinationAndSource(unittest.TestCase):
         with self.assertRaises(CFG.DataRootError):
             R._build_store(os.path.join(REPO_ROOT, "inside_repo"))
 
-    def test_live_bridge_source_not_implemented(self):
-        with self.assertRaises(NotImplementedError):
-            R.main(["--source", "live-bridge", "--cutoff-utc", CUTOFF, "--as-of-utc", ASOF,
-                    "--sealed-root", "/tmp/unused", "--confirm-binding", R.APPROVED_BINDING,
-                    "--code-commit", "x", "--timeout-s", "5"])
+    def test_live_bridge_disabled_by_default(self):
+        # live mode is now WIRED but disabled by default: without --activate-live-read it fails closed (rc=1),
+        # makes no network call, and raises no traceback. (Full live-wiring coverage is in the dedicated suite.)
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc = R.main(["--source", "live-bridge", "--cutoff-utc", CUTOFF, "--as-of-utc", ASOF,
+                         "--sealed-root", "/tmp/unused", "--confirm-binding", R.APPROVED_BINDING,
+                         "--code-commit", "x", "--timeout-s", "5"])
+        self.assertEqual(rc, 1)
+        self.assertIn("DISABLED by default", err.getvalue())
 
     def test_main_synthetic_end_to_end_filesystem(self):
         with tempfile.TemporaryDirectory() as d:

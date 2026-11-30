@@ -16,15 +16,19 @@ It requires, and fails closed without, all of:
 
 Output is METADATA ONLY (coverage verdict, counts, hashes, bounds, reason codes) -- never a bar row or price.
 
-SOURCES. For this packet only the ``synthetic`` source is wired (deterministic fabricated bars; no network, no
-MT5, no broker, no live identity or rates read). The ``live-bridge`` source is Sponsor-gated and intentionally
-NOT implemented here, so this module cannot perform a live read. Tests inject their own fixture transport into
-``run_oneshot`` directly.
+SOURCES. ``synthetic`` (default) uses deterministic fabricated bars -- no network, MT5, broker, or live read.
+``live-bridge`` is wired to the merged ``tim_is6_50_live_bridge_transport`` but is **DISABLED by default**: it
+requires EXPLICIT operator activation (``--activate-live-read``), a provisioned ``--bridge-url``, and the agent
+token in the ``GUVFX_AGENT_TOKEN`` environment variable (never a CLI argument). EVERY live precondition is checked
+by ``_live_preflight`` BEFORE any transport is constructed, so a failed preflight makes ZERO network calls. The
+token is never printed nor placed in output/receipts. Tests exercise both sources against injected fixtures with
+external network disabled; this module performs no live read in its tests.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from . import config as CFG
@@ -140,10 +144,67 @@ def _build_store(sealed_root: str) -> S.FilesystemSealedStore:
     return S.FilesystemSealedStore(str(path))
 
 
+# -- live-bridge wiring (DISABLED by default; explicit operator activation required) --------------------------
+AGENT_TOKEN_ENV = "GUVFX_AGENT_TOKEN"
+
+
+class LivePreflightError(RunnerError):
+    """A live-mode precondition failed. Raised BEFORE any transport is built or any network call is made."""
+
+
+def _live_preflight(args):
+    """Validate EVERY live-read precondition OFFLINE, before any transport is constructed or any network call is
+    made -- so a failed preflight performs ZERO network calls. Raises ``LivePreflightError`` on the first failure.
+    Only checks that the agent token is PRESENT in the environment; it never reads, returns, or prints the token
+    value. Returns the loaded, approved calendar pin store (also validated offline)."""
+    if not getattr(args, "activate_live_read", False):
+        raise LivePreflightError("live mode is DISABLED by default; pass --activate-live-read to explicitly enable it")
+    if not args.bridge_url or not str(args.bridge_url).startswith(("http://", "https://")):
+        raise LivePreflightError("--bridge-url (http/https) is required for --source live-bridge")
+    if os.environ.get(AGENT_TOKEN_ENV, "").strip() == "":
+        raise LivePreflightError(
+            f"the agent token must be supplied via the {AGENT_TOKEN_ENV} environment variable, never a CLI argument")
+    if args.confirm_binding != APPROVED_BINDING:
+        raise LivePreflightError("confirmed binding does not equal the pinned #50 account/server/symbol binding")
+    if not args.calendar_pin or not args.calendar_id:
+        raise LivePreflightError("--calendar-pin and --calendar-id (an approved pin) are required for live mode")
+    if not (isinstance(args.page_rows, int) and C.DEFAULT_OVERLAP_ROWS < args.page_rows <= C.DEFAULT_PAGE_ROWS):
+        raise LivePreflightError(
+            f"--page-rows must be {C.DEFAULT_OVERLAP_ROWS + 1}..{C.DEFAULT_PAGE_ROWS} (bounded; must exceed overlap)")
+    if not (isinstance(args.max_pages, int) and 1 <= args.max_pages <= C.DEFAULT_MAX_PAGES):
+        raise LivePreflightError(f"--max-pages must be 1..{C.DEFAULT_MAX_PAGES} (bounded requests)")
+    if isinstance(args.timeout_s, bool) or not isinstance(args.timeout_s, (int, float)) or args.timeout_s <= 0:
+        raise LivePreflightError("--timeout-s must be a positive number")
+    C.validate_cutoff(C.OPENING_START_UTC, args.cutoff_utc, args.as_of_utc)   # cutoff/window, offline (no network)
+    CFG._validate_root_path(args.sealed_root)                                 # absolute + repo-external, no creation
+    try:                                                                      # load + approve the pin OFFLINE
+        pin_store = PIN.load(args.calendar_pin)
+    except (OSError, ValueError, PIN.CalendarPinError, CAL.CalendarError) as exc:
+        raise LivePreflightError(f"the approved calendar pin could not be loaded ({type(exc).__name__})") from exc
+    if pin_store.approved(args.calendar_id) is None:
+        raise LivePreflightError("--calendar-id is not an approved pin in --calendar-pin")
+    return pin_store
+
+
+def _require_agent_token() -> str:
+    """Return the agent token from the environment (never a CLI argument). Caller must not print or log it."""
+    tok = os.environ.get(AGENT_TOKEN_ENV, "")
+    if not tok.strip():
+        raise LivePreflightError(f"the agent token must be supplied via the {AGENT_TOKEN_ENV} environment variable")
+    return tok
+
+
+def _build_live_transport(bridge_url: str, agent_token: str, timeout_s: float, page_rows: int):
+    """Construct the merged LiveBridgeTransport. No network occurs here (only on account_snapshot/rates)."""
+    from . import tim_is6_50_live_bridge_transport as LB
+    return LB.LiveBridgeTransport(base_url=bridge_url, agent_token=agent_token, timeout_s=timeout_s,
+                                  max_count=page_rows)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="One-shot TIM IS6FX #50 sealed opening capture (manual; metadata-only).")
     ap.add_argument("--source", choices=["synthetic", "live-bridge"], default="synthetic",
-                    help="synthetic (this packet) or live-bridge (Sponsor-gated; not implemented here).")
+                    help="synthetic (default) or live-bridge (DISABLED by default; requires --activate-live-read).")
     ap.add_argument("--cutoff-utc", required=True, help="Explicit minute-aligned EXCLUSIVE cutoff (completed bars only).")
     ap.add_argument("--as-of-utc", required=True, help="Explicit completed-bar anchor; cutoff must be <= floor(as_of).")
     ap.add_argument("--sealed-root", required=True, help="Absolute, repo-external sealed destination root.")
@@ -158,12 +219,33 @@ def main(argv=None) -> int:
                     help="Approved synthetic calendar for --source synthetic.")
     ap.add_argument("--calendar-pin", help="Path to an approved calendar pin store (required for --source live-bridge).")
     ap.add_argument("--calendar-id", help="Approved calendar id (required for --source live-bridge).")
+    ap.add_argument("--activate-live-read", action="store_true",
+                    help="EXPLICIT operator activation for --source live-bridge (live mode is disabled without it).")
+    ap.add_argument("--bridge-url", help=f"Live bridge base URL (http/https). The agent token comes from "
+                                         f"${AGENT_TOKEN_ENV}, never a CLI argument.")
     args = ap.parse_args(argv)
 
     if args.source == "live-bridge":
-        raise NotImplementedError(
-            "the live-bridge transport is Sponsor-gated and intentionally not provided in this packet; "
-            "no live identity or rates read is performed here")
+        # Live mode is DISABLED by default and gated by --activate-live-read. _live_preflight validates EVERY
+        # precondition BEFORE any transport is built, so a failed preflight makes ZERO network calls. The agent
+        # token comes from the environment and is never printed or placed in output.
+        from . import tim_is6_50_live_bridge_transport as LB
+        try:
+            pin_store = _live_preflight(args)          # validates everything OFFLINE + returns the approved pin
+            agent_token = _require_agent_token()
+            transport = _build_live_transport(args.bridge_url, agent_token, args.timeout_s, args.page_rows)
+            store = _build_store(args.sealed_root)
+            receipt = run_oneshot(
+                transport=transport, store=store, calendar_pin_store=pin_store, calendar_id=args.calendar_id,
+                cutoff_utc=args.cutoff_utc, as_of_utc=args.as_of_utc, code_commit=args.code_commit,
+                confirm_binding=args.confirm_binding, timeout_s=args.timeout_s, page_rows=args.page_rows,
+                max_pages=args.max_pages)
+        except (RunnerError, C.CaptureError, S.SealedStoreError, CFG.DataRootError, LB.LiveBridgeError) as exc:
+            print(json.dumps({"ok": False, "error_type": type(exc).__name__, "error": str(exc)}), file=sys.stderr)
+            return 1
+        print(json.dumps({"ok": True, "source": "live-bridge", "binding": APPROVED_BINDING, "receipt": receipt},
+                         indent=2, sort_keys=True))
+        return 0
 
     # synthetic source: build + run INSIDE the try so a malformed --cutoff-utc or --sealed-root produces the
     # clean machine-readable error path (rc=1) rather than an uncaught traceback. max_failed_pages stays 0.
