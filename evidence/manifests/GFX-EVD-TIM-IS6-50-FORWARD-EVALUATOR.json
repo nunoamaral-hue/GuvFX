@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "handoff_id": "GFX-EVD-TIM-IS6-50-FORWARD-EVALUATOR",
+  "packet_id": "GFX-TIM-IS6-50-FWD-MEANREV (deterministic forward-test EVALUATOR; repo-only, reviewed, fixture-tested; the prospective run is a later separately-gated step)",
+  "created_at_utc": "2026-11-28T00:00:00Z",
+  "branch": "feat/tim-is6-50-forward-evaluator",
+  "base_commit": "a09f3311a705779f2cb7268a390bcc4efa41b1d0",
+  "head_commit": null,
+  "commands": [
+    "python3 -m unittest discover -s tests -p 'test_tim_forward_evaluator.py' -v",
+    "python3.14 -W error::DeprecationWarning -m unittest discover -s tests -p 'test_tim_forward_evaluator.py'",
+    "python3 tools/tim_forward_evaluator_repro.py <corrected 99d9912f> <stale 2644eb08>  (duckdb research venv; external data, not in Git)"
+  ],
+  "expected_results": [
+    "Deterministic, byte-identical replay of the verdict + metrics on identical inputs",
+    "Leakage rejection: embargo violation, shuffle/time-order, no look-ahead, fit independent of the test surface, frozen-config tuning rejected",
+    "Insufficient-sample abort below 15000 usable samples / 10 trading days >=600 bars",
+    "A PASS (PROMOTE_TO_FURTHER_RESEARCH) and a REJECT (H0_RETAINED) outcome on controlled synthetic fixtures",
+    "Training slice pinned to 99d9912f; the superseded 2644eb08 rejected",
+    "R2-style reproduction on the corrected 99d9912f slice reproduces the recorded ~+0.33pp mean-reversion figure"
+  ],
+  "actual_results": [
+    "PASS -- 20 tests, 1 skipped (real-parquet reproduction; bulk data absent in CI). Ran under CPython 3.11 and 3.14 (with -W error::DeprecationWarning): OK.",
+    "PASS -- shuffle -> LeakageError; one-bar-after-fit test surface -> LeakageError (embargo); truncation yields a byte-prefix of samples (no look-ahead); two different test surfaces yield identical fit-window params (fit independent of test); deviating config (edge_margin/K/ridge/cost/embargo) -> FrozenConfigError.",
+    "PASS -- 5-day / ~5000-sample surface -> InsufficientSampleError (abort).",
+    "PASS -- synthetic fade fixture: rule_meanreversion acc 0.8571 vs best baseline persistence 0.7141, edge +14.30pp, cost-aware PnL +2.27 -> PROMOTE_TO_FURTHER_RESEARCH. Synthetic momentum fixture: meanreversion acc 0.1992, edge -40.15pp -> H0_RETAINED.",
+    "PASS -- assert_authoritative_training_digest raises SupersededDatasetError on 2644eb08, UnknownDatasetError on an unknown digest, accepts 99d9912f; enforce_authoritative_training=True rejects 2644eb08 as the training slice.",
+    "PASS/REPRODUCED -- corrected 99d9912f (35997 bars, 17 scored test days, 22280 pooled samples): rule_meanreversion accuracy 0.503142 vs best baseline (majority 0.499776) -> edge +0.3366pp (< 1.0pp margin) AND cost-aware PnL -1.76636 (<0) -> H0_RETAINED. This reproduces the recorded R2 '+0.33pp noise' figure."
+  ],
+  "status": "PASS",
+  "limitations": [
+    "REPRODUCTION PROVENANCE: the recorded R2 '+0.33pp' was computed on the SUPERSEDED pre-correction slice 2644eb08 (dataset_parquet_sha256 in study_r2_frozen_config.json). The original R2 harness was never committed to this repo; evaluate_r2_style is a faithful re-implementation of the frozen protocol (train_days=5 walk-forward, test_days=1, embargo_bars=5, final_holdout_days=3 held out non-decisional), not a byte-for-byte replay.",
+    "CORRECTION INVARIANCE (verified, flagged for review): the corrected 99d9912f and stale 2644eb08 slices yield a BYTE-IDENTICAL candidate verdict and decision block (edge +0.3366pp, H0). Reason: the normalization correction only relabels 7200 timestamps by -1h; the timestamp-ordered close sequence is identical, and the only shifted day-counts fall on a <600-bar boundary day (excluded) and a day that stays >=600-eligible either way. The ONLY correction-induced metric difference is in the model_linear comparator (3 of 22280 predictions; accuracy 0.498339 corrected vs 0.498474 stale; ~0.013pp), from a per-step ridge refit over the relabelled boundary day. It does NOT affect the mean-reversion candidate or the verdict.",
+    "SCOPE: this builds the deterministic EVALUATOR only. It does NOT run the prospective forward evaluation (window 2026-11-30..2026-12-18 UTC), which is a later, separately Sponsor-gated step. The prospective window appears in NO dev or test data (hard leakage barrier); all fixtures use neutral 2025 synthetic dates.",
+    "NO EXECUTION PATH: the evaluator emits a verdict + metrics only. It never places, sizes, or approves any order, and contains no trading/paper/shadow/broker code. 'Promotion' means MORE research only; never paper/live (human-gated governance path required).",
+    "The real-corrected-slice reproduction test is skipped in CI (the parquet is bulk data and lives outside the repository); it runs locally via TIM_IS6_CORRECTED_PARQUET + the research venv's duckdb."
+  ],
+  "artefact_locations": [
+    "research/market_data/tim_forward_evaluator.py (deterministic evaluator; standard-library core)",
+    "tests/test_tim_forward_evaluator.py (stdlib fixture tests; prospective window excluded)",
+    "tools/tim_forward_evaluator_repro.py (R2-style reproduction CLI; configurable paths; duckdb lazy)",
+    ".github/workflows/ci.yml (market-data-foundation: added forward-evaluator test step)",
+    "Authorities (external, outside Git): forward_test_prereg.json sha256 c18b3f49..., forward_test_prereg_addendum_01.json sha256 23aedf0e..., study_r2_frozen_config.json sha256 3009b9a5..."
+  ],
+  "checksums": {
+    "research/market_data/tim_forward_evaluator.py": "sha256:17f2eea6362f94d6f2567c4cc50520366276c1e4cc10cfe99640883ce0df4854",
+    "tests/test_tim_forward_evaluator.py": "sha256:62dc67eecac2ac6d8b1804da2f609451d4d39ecd8f3e03d344f37fe365128d60",
+    "tools/tim_forward_evaluator_repro.py": "sha256:3807a954e8d974a9efc7106f1ec4ad50866faaa802bde771fe460986249e416b"
+  },
+  "reviewer": null
+}

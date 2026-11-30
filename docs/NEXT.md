@@ -26,6 +26,20 @@ drive required CI to terminal at the full head, then Sponsor `GO — merge PR`; 
 (deliverable 2) and the continuous discovery loop (deliverable 3) then build on this subsystem's spec + registry
 interfaces.
 
+## ★ TIM IS6FX #50 FORWARD-TEST EVALUATOR (2026-11-28; GFX-TIM-IS6-50-FWD-MEANREV; repository + CI PR)
+Deterministic, standard-library evaluator (`research/market_data/tim_forward_evaluator.py`) implementing the
+FROZEN preregistered methods exactly (fit-once majority + model_linear on the last 5 trading days of the frozen
+prior slice; parameter-free rule_meanreversion/rule_momentum/persistence; embargo 5; 8e-05/bar cost; promote
+to FURTHER RESEARCH iff OOS edge ≥ best_baseline+1.0pp AND cost-aware PnL>0 else H0). **No execution path.**
+Training slice pinned to the corrected `99d9912f`; stale `2644eb08` rejected. 20 stdlib fixture tests green on
+CPython 3.11 + 3.14 (replay, leakage/embargo/shuffle/look-ahead, insufficient-sample abort, PASS+REJECT,
+pinning); prospective window (2026-11-30..12-18) excluded from all data. Corrected-slice R2-style reproduction:
+mean-reversion **+0.3366pp / PnL −1.766 → H0** (reproduces the recorded +0.33pp noise). Off main `a09f3311` on
+`feat/tim-is6-50-forward-evaluator`; 4 files + CI step + evidence manifest; migration-free; DARK. **One bounded
+next action:** drive required CI to terminal at the full PR head, then route to PM/Sponsor for review. STOP
+before merge. The PROSPECTIVE forward evaluation (acquire fresh #50 data after the window closes, admit it, run
+ONCE) is a later, separately Sponsor-gated step — NOT part of this packet.
+
 ## ★ TIM FIRST GOVERNED RELEASE — OPERATIONAL CLI WORKFLOW (2026-11-26; GFX-TIM-GO2D-RELEASE-CLI-WORKFLOW; ADR-0127; repository + CI PR)
 GO #2d continuation (deadline mode). Four fail-closed, value-blind CLI entry points (`tools/tim_release_cli.py`:
 build / assemble / publish / validate) turn the merged in-process GO #2d proof into the real producer↔consumer
