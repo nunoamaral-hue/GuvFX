@@ -18,6 +18,7 @@ the registered forward window:
 """
 import os
 import re
+import stat
 import sys
 import tempfile
 import unittest
@@ -405,6 +406,59 @@ class TestSealedStore(unittest.TestCase):
             # prior accepted payload still verifiable
             v = store.verify(artifact_key="k", expected_sha256=S.sha256_hex(b"abc\n"))
             self.assertTrue(v["verified"])
+
+
+class TestFilesystemOwnerOnlyPermissions(unittest.TestCase):
+    """Sealed files are owner-only (0600) from the FIRST write and sealed dirs are 0700, for BOTH the publish and
+    quarantine paths — while atomic publication, write-once and metadata-only verify are preserved."""
+
+    def _mode(self, path):
+        return stat.S_IMODE(os.stat(path).st_mode)
+
+    @unittest.skipUnless(hasattr(os, "fchmod"), "POSIX file modes required")
+    def test_publish_files_0600_dirs_0700_owned_by_process(self):
+        import research.market_data.tim_is6_50_sealed_store as st
+        with tempfile.TemporaryDirectory() as d:
+            root = os.path.join(d, "sealed")
+            store = S.FilesystemSealedStore(root)
+            store.put(writer_identity=S.CAPTURE_WRITER_IDENTITY, artifact_key="k", payload=b"abc\n",
+                      receipt_meta={"coverage_verdict": "COMPLETE", "row_count": 1})
+            art_dir = os.path.join(store._root, "k")
+            payload = os.path.join(art_dir, st._PAYLOAD_NAME)
+            receipt = os.path.join(art_dir, st._RECEIPT_NAME)
+            self.assertEqual(self._mode(store._root), 0o700, "sealed root must be 0700")
+            self.assertEqual(self._mode(art_dir), 0o700, "artifact dir must be 0700")
+            self.assertEqual(self._mode(payload), 0o600, "payload must be 0600 from first write")
+            self.assertEqual(self._mode(receipt), 0o600, "receipt must be 0600 from first write")
+            # no group/other bits anywhere
+            for p in (store._root, art_dir, payload, receipt):
+                self.assertEqual(self._mode(p) & 0o077, 0, f"{p} grants group/other access")
+            # owned by the writing (capture) process identity
+            self.assertEqual(os.stat(payload).st_uid, os.getuid())
+            self.assertEqual(os.stat(art_dir).st_uid, os.getuid())
+            # atomic/write-once + metadata-only verify preserved
+            self.assertEqual(store.put(writer_identity=S.CAPTURE_WRITER_IDENTITY, artifact_key="k",
+                                       payload=b"abc\n", receipt_meta={"coverage_verdict": "COMPLETE"})["status"],
+                             "ALREADY_PRESENT")
+            with self.assertRaises(S.SealedWriteConflict):
+                store.put(writer_identity=S.CAPTURE_WRITER_IDENTITY, artifact_key="k", payload=b"zzz\n",
+                          receipt_meta={"coverage_verdict": "COMPLETE"})
+            v = store.verify(artifact_key="k", expected_sha256=S.sha256_hex(b"abc\n"))
+            self.assertTrue(v["verified"])
+            self.assertFalse(any(x in v for x in ("open", "high", "low", "close", "bars", "rows")))
+
+    @unittest.skipUnless(hasattr(os, "fchmod"), "POSIX file modes required")
+    def test_quarantine_files_0600_dirs_0700(self):
+        import research.market_data.tim_is6_50_sealed_store as st
+        with tempfile.TemporaryDirectory() as d:
+            store = S.FilesystemSealedStore(os.path.join(d, "sealed"))
+            store.quarantine(writer_identity=S.CAPTURE_WRITER_IDENTITY, artifact_key="k",
+                             reason_meta={"coverage_verdict": "QUARANTINED", "reason_code": "unexplained_gap"})
+            qdir = os.path.join(store._root, ".quarantine", "k")
+            qfile = os.path.join(qdir, st._QUARANTINE_NAME)
+            self.assertEqual(self._mode(qdir), 0o700, "quarantine dir must be 0700")
+            self.assertEqual(self._mode(qfile), 0o600, "quarantine file must be 0600 from first write")
+            self.assertEqual(self._mode(qfile) & 0o077, 0)
 
 
 class TestIsolation(unittest.TestCase):

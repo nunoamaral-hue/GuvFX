@@ -50,6 +50,34 @@ _PAYLOAD_NAME = "eurusd_m1.sealed.ndjson"
 _RECEIPT_NAME = "receipt.json"
 _QUARANTINE_NAME = "quarantine.json"
 
+# Owner-only at the filesystem layer, from the first write: sealed directories are 0700 (no group/other
+# traversal) and sealed files are 0600 (owner read/write only). This is defence-in-depth BELOW the logical
+# access policy; a production deployment still restricts the sealed root with OS ACLs for the service identities.
+_DIR_MODE = 0o700
+_FILE_MODE = 0o600
+
+
+def _harden_dir(path: Path) -> None:
+    """Make a sealed directory owner-only (0700). Best-effort: a platform without POSIX modes is a no-op."""
+    try:
+        os.chmod(path, _DIR_MODE)
+    except OSError:
+        pass
+
+
+def _write_once_owner_only(path: Path, data: bytes) -> None:
+    """Create ``path`` EXCLUSIVELY (write-once at the FS layer) with owner-only 0600 from the first write,
+    independent of the process umask. Fails if the path already exists."""
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, _FILE_MODE)
+    try:
+        try:
+            os.fchmod(fd, _FILE_MODE)  # force 0600 regardless of umask (no-op where unsupported)
+        except OSError:
+            pass
+        os.write(fd, data)
+    finally:
+        os.close(fd)
+
 
 class SealedStoreError(RuntimeError):
     """Base class for a fail-closed sealed-store refusal."""
@@ -210,6 +238,7 @@ class FilesystemSealedStore(SealedStore):
     def __init__(self, root: str | os.PathLike) -> None:
         self._root = Path(root).resolve()
         self._root.mkdir(parents=True, exist_ok=True)
+        _harden_dir(self._root)  # owner-only sealed root (0700)
 
     def _dir(self, artifact_key: str) -> Path:
         return self._root / artifact_key
@@ -223,13 +252,13 @@ class FilesystemSealedStore(SealedStore):
             raise SealedWriteConflict("a differing sealed payload already exists for this key (write-once)")
         staging_parent = self._root / ".staging"
         staging_parent.mkdir(parents=True, exist_ok=True)
-        staging = Path(tempfile.mkdtemp(dir=staging_parent, prefix="seal-"))
+        _harden_dir(staging_parent)
+        staging = Path(tempfile.mkdtemp(dir=staging_parent, prefix="seal-"))  # mkdtemp is already 0700
+        _harden_dir(staging)
         try:
-            with open(staging / _PAYLOAD_NAME, "xb") as fh:
-                fh.write(payload)
-            with open(staging / _RECEIPT_NAME, "xb") as fh:
-                fh.write(receipt_bytes)
-            os.replace(staging, final_dir)  # atomic; raises if final_dir already exists (late-race write-once)
+            _write_once_owner_only(staging / _PAYLOAD_NAME, payload)       # 0600 from the first write
+            _write_once_owner_only(staging / _RECEIPT_NAME, receipt_bytes)  # 0600 from the first write
+            os.replace(staging, final_dir)  # atomic; the promoted dir keeps 0700; raises if final_dir exists
         except OSError:
             if final_dir.exists():
                 existing = final_dir / _PAYLOAD_NAME
@@ -249,11 +278,13 @@ class FilesystemSealedStore(SealedStore):
         if not qdir.exists():
             staging_parent = self._root / ".staging"
             staging_parent.mkdir(parents=True, exist_ok=True)
+            _harden_dir(staging_parent)
             staging = Path(tempfile.mkdtemp(dir=staging_parent, prefix="seal-q-"))
+            _harden_dir(staging)
             try:
-                with open(staging / _QUARANTINE_NAME, "xb") as fh:
-                    fh.write(reason_bytes)
+                _write_once_owner_only(staging / _QUARANTINE_NAME, reason_bytes)  # 0600 from the first write
                 qdir.parent.mkdir(parents=True, exist_ok=True)
+                _harden_dir(qdir.parent)
                 os.replace(staging, qdir)
             except OSError:
                 pass  # a prior identical quarantine won the race; evidence is already retained
