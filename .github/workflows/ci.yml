@@ -258,6 +258,14 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_tim_timezone_v2.py' -v
 
+      - name: GUVFX-TIM XAUUSD (metal) instrument enablement (ADR-0141; approved-instrument registry, Live #50 identity binding, mismatched-calendar/unapproved-instrument rejection, gold session-break coverage, hidden-bar detection, signing handoff, EURUSD default preserved; disposable key, synthetic data)
+        run: |
+          python -m unittest discover -s tests -p 'test_tim_xauusd_enablement.py' -v
+
+      - name: GUVFX-TIM first XAUUSD.std M1 pilot-batch acquisition boundary (ADR-0141; exact-window gate, fake-transport account/symbol mismatch, 240 unique minutes, missing minutes, out-of-window rows, coverage staging while calendar pending, signing gate on approved pin + validation; fake transport, synthetic data)
+        run: |
+          python -m unittest discover -s tests -p 'test_tim_is6_50_xauusd_pilot.py' -v
+
       - name: GUVFX-TIM frozen-ledger metric parity (ADR-0136; hand-calculated equity/net-return/max-drawdown, path-independent replay from a checkpoint, pinned digest; pure Python, synthetic data)
         run: |
           python -m unittest discover -s tests -p 'test_market_data_metric_parity.py' -v
