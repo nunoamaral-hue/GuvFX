@@ -52,9 +52,10 @@ Authoritative training slice (addendum 01, Sponsor-confirmed 2026-11-28):
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
-from typing import Iterable, Mapping, Sequence
+from typing import Callable, Iterable, Mapping, Sequence
 
 # --------------------------------------------------------------------------- #
 # Frozen authorities (pinned; see module docstring)                            #
@@ -146,6 +147,14 @@ class UnknownDatasetError(EvaluatorError):
 
 class DegenerateFitError(EvaluatorError):
     """The ridge normal-equations system was singular (fail closed, never silent)."""
+
+
+class MissingDatasetDigestError(EvaluatorError):
+    """No training-slice digest was supplied / could be computed (fail closed)."""
+
+
+class EvidenceManifestError(EvaluatorError):
+    """An evidence manifest does not identify the reviewed/tested commit."""
 
 
 # --------------------------------------------------------------------------- #
@@ -242,8 +251,17 @@ def validate_config(config: Mapping | None) -> dict:
 
 
 def assert_authoritative_training_digest(digest: str) -> None:
-    """Pin the training slice to 99d9912f; reject the superseded 2644eb08."""
-    d = (digest or "").lower()
+    """Pin the training slice to 99d9912f; reject missing, superseded, or unknown.
+
+    Fail closed: an absent/blank digest is rejected first, so a governed run can
+    never evaluate an un-pinned slice.
+    """
+    d = (digest or "").strip().lower()
+    if not d:
+        raise MissingDatasetDigestError(
+            "training-slice digest is missing/blank; the governed path must "
+            "compute it from the approved parquet before evaluation"
+        )
     if d == SUPERSEDED_TRAINING_PARQUET_SHA256:
         raise SupersededDatasetError(
             "training slice 2644eb08 is SUPERSEDED (pre-correction); "
@@ -798,3 +816,83 @@ def load_bars_from_parquet(path: str) -> list:
     for ts, close in rows:
         bars.append(Bar(ts=int(calendar.timegm(ts.timetuple())), close=float(close)))
     return bars
+
+
+# --------------------------------------------------------------------------- #
+# Governed forward path (computes + enforces the digest) + evidence guard      #
+# --------------------------------------------------------------------------- #
+
+def compute_training_slice_digest(path: str) -> str:
+    """Stream the SHA-256 content digest of the training-slice parquet.
+
+    The governed path computes the digest ITSELF from the bytes it will evaluate
+    — it never trusts a caller-supplied digest — so the authoritative 99d9912f
+    pin is enforced on the actual slice. Bulk data lives outside the repo; the
+    path is configuration.
+    """
+    if not path:
+        raise MissingDatasetDigestError(
+            "governed path requires a training-slice parquet path"
+        )
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def evaluate_forward_governed(
+    training_parquet_path: str,
+    test_bars: Sequence[Bar],
+    *,
+    test_digest: str,
+    config: Mapping | None = None,
+    bars_loader: Callable[[str], list] = load_bars_from_parquet,
+) -> dict:
+    """Governed forward evaluation: COMPUTE the training digest from the parquet
+    and ENFORCE the authoritative 99d9912f pin before running the frozen test.
+
+    Enforcement is NOT optional on this path (unlike ``evaluate_forward``'s
+    opt-in ``enforce_authoritative_training`` flag): a missing, superseded, or
+    unknown slice fails closed here, so an operational run cannot silently
+    evaluate the wrong or stale slice. The frozen protocol, thresholds, costs
+    and forward window are unchanged — this only removes the opt-in on the pin.
+    """
+    training_digest = compute_training_slice_digest(training_parquet_path)
+    assert_authoritative_training_digest(training_digest)  # fail closed
+    training_bars = bars_loader(training_parquet_path)
+    result = evaluate_forward(
+        training_bars,
+        test_bars,
+        training_digest=training_digest,
+        test_digest=test_digest,
+        config=config,
+        enforce_authoritative_training=True,
+    )
+    result["governed"] = {
+        "path": "evaluate_forward_governed",
+        "training_digest_computed": training_digest,
+        "authoritative_enforced": True,
+    }
+    return result
+
+
+def validate_evidence_manifest(manifest: Mapping) -> dict:
+    """Fail closed unless the evidence manifest identifies the tested commit.
+
+    Governance (handoff rule): evidence must bind to a specific reviewed
+    revision; a null/blank ``head_commit`` is rejected, as is a non-hex id.
+    """
+    if not isinstance(manifest, Mapping):
+        raise EvidenceManifestError("evidence manifest must be a mapping")
+    head = str(manifest.get("head_commit") or "").strip().lower()
+    if not head:
+        raise EvidenceManifestError(
+            "evidence manifest must identify the tested commit "
+            "(head_commit is null/blank)"
+        )
+    if len(head) < 7 or any(c not in "0123456789abcdef" for c in head):
+        raise EvidenceManifestError(
+            "evidence manifest head_commit must be a hex commit id (>= 7 chars)"
+        )
+    return dict(manifest)

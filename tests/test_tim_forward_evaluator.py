@@ -278,5 +278,82 @@ class TestCorrectedSliceReproduction(unittest.TestCase):
         self.assertGreater(len(bars), 15000)
 
 
+class TestGovernedDigestEnforcement(unittest.TestCase):
+    """The governed forward path COMPUTES the training digest and ENFORCES the
+    authoritative 99d9912f pin (not opt-in). Synthetic byte fixtures only — no
+    historical slice is read here (that reproduction is separate + UNVERIFIED)."""
+
+    def _tmpfile(self, data: bytes) -> str:
+        import tempfile
+        fd, p = tempfile.mkstemp(suffix=".parquet")
+        os.close(fd)
+        with open(p, "wb") as fh:
+            fh.write(data)
+        self.addCleanup(lambda: os.path.exists(p) and os.remove(p))
+        return p
+
+    def test_missing_path_rejected(self):
+        with self.assertRaises(E.MissingDatasetDigestError):
+            E.evaluate_forward_governed("", _TEST_PASS, test_digest="s")
+
+    def test_missing_or_blank_digest_rejected(self):
+        for bad in (None, "", "   "):
+            with self.assertRaises(E.MissingDatasetDigestError):
+                E.assert_authoritative_training_digest(bad)
+
+    def test_incorrect_digest_rejected(self):
+        p = self._tmpfile(b"NOT the approved 99d9912f slice\n")
+        with self.assertRaises(E.UnknownDatasetError):
+            E.evaluate_forward_governed(
+                p, _TEST_PASS, test_digest="s", bars_loader=lambda _p: _TRAIN)
+
+    def test_computed_digest_matches_streaming_sha256(self):
+        import hashlib
+        data = b"deterministic-bytes-for-digest\n"
+        p = self._tmpfile(data)
+        self.assertEqual(
+            E.compute_training_slice_digest(p), hashlib.sha256(data).hexdigest())
+
+    def test_governed_accepts_matching_digest_and_enforces(self):
+        import unittest.mock as mock
+        p = self._tmpfile(b"synthetic-approved-slice-stand-in\n")
+        digest = E.compute_training_slice_digest(p)
+        with mock.patch.object(E, "AUTHORITATIVE_TRAINING_PARQUET_SHA256", digest):
+            res = E.evaluate_forward_governed(
+                p, _TEST_PASS, test_digest="s", bars_loader=lambda _p: _TRAIN)
+        self.assertTrue(res["governed"]["authoritative_enforced"])
+        self.assertEqual(res["governed"]["training_digest_computed"], digest)
+        self.assertEqual(res["datasets"]["training_slice"]["sha256"], digest)
+        self.assertTrue(res["datasets"]["training_slice"]["authoritative_enforced"])
+
+
+class TestEvidenceManifest(unittest.TestCase):
+    """The evidence manifest must identify the tested commit (fail closed)."""
+
+    def test_null_or_blank_head_commit_rejected(self):
+        for bad in ({"head_commit": None}, {"head_commit": ""}, {}):
+            with self.assertRaises(E.EvidenceManifestError):
+                E.validate_evidence_manifest(bad)
+
+    def test_non_hex_head_commit_rejected(self):
+        with self.assertRaises(E.EvidenceManifestError):
+            E.validate_evidence_manifest({"head_commit": "not-a-real-sha"})
+
+    def test_valid_head_commit_accepted(self):
+        m = E.validate_evidence_manifest(
+            {"head_commit": "e129a30375d421d3948bf7e8d5b6e004522207dc"})
+        self.assertTrue(m["head_commit"].startswith("e129a30"))
+
+    def test_committed_manifest_identifies_tested_commit(self):
+        import json as _json
+        p = os.path.join(
+            REPO_ROOT, "evidence", "manifests",
+            "GFX-EVD-TIM-IS6-50-FORWARD-EVALUATOR.json")
+        with open(p) as fh:
+            manifest = _json.load(fh)
+        validated = E.validate_evidence_manifest(manifest)
+        self.assertTrue(validated["head_commit"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
