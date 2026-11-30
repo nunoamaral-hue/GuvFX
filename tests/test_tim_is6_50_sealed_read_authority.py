@@ -205,6 +205,16 @@ class TestLinuxPrincipalResolution(unittest.TestCase):
         with self.assertRaises(S.SealedAccessDenied):
             auth.read_rows(artifact_key="k")
 
+    def test_unresolved_clock_is_denied(self):
+        st = seeded()
+
+        def bad_clock():
+            raise RuntimeError("trusted clock source unavailable")
+        auth = RA.SealedReadAuthority(st, RA.IdentityRoleRegistry({"x": "evaluator"}),
+                                      principal_provider=lambda: "x", clock_provider=bad_clock)
+        with self.assertRaises(S.SealedAccessDenied):
+            auth.read_rows(artifact_key="k")
+
 
 if __name__ == "__main__":
     unittest.main()
