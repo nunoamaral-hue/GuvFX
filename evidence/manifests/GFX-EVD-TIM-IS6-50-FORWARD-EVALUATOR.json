@@ -5,7 +5,7 @@
   "created_at_utc": "2026-11-28T00:00:00Z",
   "branch": "claude/tim-707-digest-enforce",
   "base_commit": "a09f3311a705779f2cb7268a390bcc4efa41b1d0",
-  "head_commit": "d6251ffebfc3e34874ee1b21520dd00b95845cb6",
+  "head_commit": "e3031b5d60b9f40d9c5c8a81ae4ec894c5a00d40",
   "commands": [
     "python3 -m unittest discover -s tests -p 'test_tim_forward_evaluator.py' -v",
     "python3.14 -W error::DeprecationWarning -m unittest discover -s tests -p 'test_tim_forward_evaluator.py'",
@@ -32,7 +32,8 @@
     "PASS -- assert_authoritative_training_digest raises SupersededDatasetError on 2644eb08, UnknownDatasetError on an unknown digest, accepts 99d9912f; enforce_authoritative_training=True rejects 2644eb08 as the training slice.",
     "PASS/REPRODUCED -- corrected 99d9912f (35997 bars, 17 scored test days, 22280 pooled samples): rule_meanreversion accuracy 0.503142 vs best baseline (majority 0.499776) -> edge +0.3366pp (< 1.0pp margin) AND cost-aware PnL -1.76636 (<0) -> H0_RETAINED. This reproduces the recorded R2 '+0.33pp noise' figure.",
     "PASS -- 29 tests, 1 skipped (real-parquet reproduction; bulk data absent). Governed enforcement: missing path/blank digest -> MissingDatasetDigestError; incorrect digest -> UnknownDatasetError; matching digest -> enforced + recorded. Evidence-manifest guard rejects null/blank/non-hex head_commit. No regression on the 19 pre-existing checks.",
-    "PASS -- 36 tests, 1 skipped (real-parquet reproduction; bulk data absent). Digest semantics (file-bytes == manifest canonical_parquet digest; re-encoded bytes rejected), governed-only operational route (enforces; no bypass; records code_revision), and the manifest-bound tie all green. No regression on the prior 28 checks."
+    "PASS -- 36 tests, 1 skipped (real-parquet reproduction; bulk data absent). Digest semantics (file-bytes == manifest canonical_parquet digest; re-encoded bytes rejected), governed-only operational route (enforces; no bypass; records code_revision), and the manifest-bound tie all green. No regression on the prior 28 checks.",
+    "PASS -- 38 tests, 1 skipped. Added TOCTOU regression: single-read bytes verified==loaded; mid-load on-disk swap ignored; old path-reread line removed. No regression."
   ],
   "status": "PASS",
   "limitations": [
