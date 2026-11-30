@@ -95,8 +95,9 @@ class _LiveWiringBase(unittest.TestCase):
         socket.socket = _no_socket
         socket.getaddrinfo = _no_socket
         socket.create_connection = _no_socket
-        self._orig_env = os.environ.get(R.AGENT_TOKEN_ENV)
+        self._orig_env = {k: os.environ.get(k) for k in (R.AGENT_TOKEN_ENV, R.BRIDGE_ALLOWED_HOST_ENV)}
         os.environ[R.AGENT_TOKEN_ENV] = TOKEN
+        os.environ[R.BRIDGE_ALLOWED_HOST_ENV] = "bridge.internal"   # pins the default happy-path --bridge-url host
         self._tmp = tempfile.TemporaryDirectory()
         self.d = self._tmp.name
         self.pin, self.cid = _approved_pin_file(self.d)
@@ -115,10 +116,11 @@ class _LiveWiringBase(unittest.TestCase):
             setattr(socket, n, v)
         R._build_live_transport = self._orig_factory
         self._tmp.cleanup()
-        if self._orig_env is None:
-            os.environ.pop(R.AGENT_TOKEN_ENV, None)
-        else:
-            os.environ[R.AGENT_TOKEN_ENV] = self._orig_env
+        for k, v in self._orig_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
     def _argv(self, activate=True, cutoff=CUTOFF, asof=ASOF, binding=None, sealed_root=None,
               url="https://bridge.internal", page_rows=None, max_pages=None, timeout="5",
@@ -235,6 +237,32 @@ class TestDisabledByDefaultAndZeroNetworkPreflight(_LiveWiringBase):
         self.assertEqual(rc, 1)
         self.assertZeroNetwork()
 
+    def test_unapproved_bridge_host_zero_network(self):
+        # the token is pinned to the approved destination: a non-allowlisted host is refused before any send.
+        rc, _out, _err = self._run(self._argv(url="https://evil.example:443"))
+        self.assertEqual(rc, 1)
+        self.assertZeroNetwork()
+
+    def test_missing_allowed_host_pin_zero_network(self):
+        os.environ.pop(R.BRIDGE_ALLOWED_HOST_ENV, None)   # destination not pinned -> refuse before any token send
+        rc, _out, err = self._run(self._argv())
+        self.assertEqual(rc, 1)
+        self.assertIn(R.BRIDGE_ALLOWED_HOST_ENV, err)     # names the env var, not a value
+        self.assertZeroNetwork()
+
+    def test_userinfo_smuggled_host_rejected_zero_network(self):
+        # https://<approved>@evil connects to host 'evil.example' -> not pinned -> rejected before any token send.
+        rc, _out, _err = self._run(self._argv(url="https://bridge.internal@evil.example"))
+        self.assertEqual(rc, 1)
+        self.assertZeroNetwork()
+
+    def test_malformed_bridge_url_fails_closed_zero_network(self):
+        rc, _out, err = self._run(self._argv(url="https://[::1"))   # unmatched IPv6 bracket -> no host, fail closed
+        self.assertEqual(rc, 1)
+        self.assertEqual(json.loads(err)["error_type"], "LivePreflightError")   # clean rc=1, not a traceback
+        self.assertNotIn(TOKEN, err)
+        self.assertZeroNetwork()
+
 
 class TestCredentialHandling(_LiveWiringBase):
     def test_token_is_not_a_cli_argument(self):
@@ -264,6 +292,16 @@ class TestLiveHappyPathMetadataOnly(_LiveWiringBase):
         self.assertEqual(payload["receipt"]["row_count"], 120)
         for bad in FORBIDDEN:
             self.assertNotIn(bad, out)
+
+    def test_approved_host_spelling_variants_accepted(self):
+        # the pin is normalized: case / explicit default port / trailing dot of the approved host all run.
+        for url in ("https://Bridge.Internal", "https://bridge.internal:443", "https://bridge.internal."):
+            self.fake = FakeBridge(minutes=range(START_MIN - 5, CUTOFF_MIN))
+            self.factory_calls = []
+            rc, out, _err = self._run(self._argv(url=url))
+            self.assertEqual(rc, 0, url)
+            self.assertEqual(len(self.factory_calls), 1, url)
+            self.assertEqual(json.loads(out)["receipt"]["coverage_verdict"], "COMPLETE", url)
 
     def test_identity_mismatch_rejected_live(self):
         self.fake = FakeBridge(minutes=range(START_MIN - 5, CUTOFF_MIN),

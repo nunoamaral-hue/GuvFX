@@ -16,8 +16,10 @@
 
 ## B. Activation — the one bounded live capture (Sponsor decision; run as `capture`)
 
-1. Supply the agent token via the environment **only** — never a CLI argument, never logged:
-   `export GUVFX_AGENT_TOKEN=…`  (from the secret store).
+1. Pin the approved destination and supply the token via the environment **only** — never CLI args, never logged:
+   `export GUVFX_BRIDGE_ALLOWED_HOST=<approved-#50-bridge-host>` (comma-separated **host names**; case, an explicit
+   vs default port, and a trailing dot are normalized) and `export GUVFX_AGENT_TOKEN=…` (from the secret store).
+   The host of `--bridge-url` must resolve to a pinned host, or the run fails closed **before the token is sent**.
 2. Reconcile **fresh** exclusive, minute-aligned UTC bounds at run time (completed bars only): `cutoff = floor_minute(now)`; `as_of >= cutoff`.
 3. Run, with explicit activation:
    ```

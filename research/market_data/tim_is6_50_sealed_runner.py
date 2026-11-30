@@ -18,11 +18,13 @@ Output is METADATA ONLY (coverage verdict, counts, hashes, bounds, reason codes)
 
 SOURCES. ``synthetic`` (default) uses deterministic fabricated bars -- no network, MT5, broker, or live read.
 ``live-bridge`` is wired to the merged ``tim_is6_50_live_bridge_transport`` but is **DISABLED by default**: it
-requires EXPLICIT operator activation (``--activate-live-read``), a provisioned ``--bridge-url``, and the agent
-token in the ``GUVFX_AGENT_TOKEN`` environment variable (never a CLI argument). EVERY live precondition is checked
-by ``_live_preflight`` BEFORE any transport is constructed, so a failed preflight makes ZERO network calls. The
-token is never printed nor placed in output/receipts. Tests exercise both sources against injected fixtures with
-external network disabled; this module performs no live read in its tests.
+requires EXPLICIT operator activation (``--activate-live-read``), a ``--bridge-url`` whose host is PINNED by the
+``GUVFX_BRIDGE_ALLOWED_HOST`` environment variable (so the credential can never be sent to a non-approved
+destination), and the agent token in the ``GUVFX_AGENT_TOKEN`` environment variable (never a CLI argument). EVERY
+live precondition is checked by ``_live_preflight`` BEFORE any transport is constructed -- the destination is
+pinned before the token is even read -- so a failed preflight makes ZERO network calls. The token is never printed
+nor placed in output/receipts. Tests exercise both sources against injected fixtures with external network
+disabled; this module performs no live read in its tests.
 """
 from __future__ import annotations
 
@@ -30,6 +32,7 @@ import argparse
 import json
 import os
 import sys
+from urllib.parse import urlsplit
 
 from . import config as CFG
 from . import tim_calendar_pin_store as PIN
@@ -146,21 +149,51 @@ def _build_store(sealed_root: str) -> S.FilesystemSealedStore:
 
 # -- live-bridge wiring (DISABLED by default; explicit operator activation required) --------------------------
 AGENT_TOKEN_ENV = "GUVFX_AGENT_TOKEN"
+# Approved bridge destination(s), PINNED via the environment (comma-separated host[:port]). The agent token is
+# never read or sent until the --bridge-url host matches one of these, so a mistyped or foreign URL can never
+# receive the credential. The approved host is operator/Sponsor-provisioned (not committed), like the token.
+BRIDGE_ALLOWED_HOST_ENV = "GUVFX_BRIDGE_ALLOWED_HOST"
 
 
 class LivePreflightError(RunnerError):
     """A live-mode precondition failed. Raised BEFORE any transport is built or any network call is made."""
 
 
+def _canon_host(value: str) -> str:
+    """Canonical lowercased hostname of a URL or a bare ``host[:port]`` -- userinfo and port dropped, one trailing
+    dot stripped, case-folded; ``''`` when it cannot be parsed. Pins the destination to the host the client would
+    actually CONNECT to (so a userinfo-smuggled foreign host like ``https://approved@evil`` resolves to ``evil``
+    and is rejected), while tolerating case/port/trailing-dot spelling differences between the allowlist and the
+    URL. A malformed authority yields ``''`` (fail closed), never an exception."""
+    text = value.strip()
+    if not text:
+        return ""
+    try:
+        parts = urlsplit(text if "://" in text else "//" + text)
+        return (parts.hostname or "").lower().rstrip(".")
+    except ValueError:
+        return ""
+
+
 def _live_preflight(args):
     """Validate EVERY live-read precondition OFFLINE, before any transport is constructed or any network call is
     made -- so a failed preflight performs ZERO network calls. Raises ``LivePreflightError`` on the first failure.
-    Only checks that the agent token is PRESENT in the environment; it never reads, returns, or prints the token
-    value. Returns the loaded, approved calendar pin store (also validated offline)."""
+    Only inspects whether the agent token is PRESENT and non-blank in the environment; it never returns, logs, or
+    prints the token value. Returns the loaded, approved calendar pin store (also validated offline)."""
     if not getattr(args, "activate_live_read", False):
         raise LivePreflightError("live mode is DISABLED by default; pass --activate-live-read to explicitly enable it")
     if not args.bridge_url or not str(args.bridge_url).startswith(("http://", "https://")):
         raise LivePreflightError("--bridge-url (http/https) is required for --source live-bridge")
+    # PIN the destination BEFORE the token is even read: the --bridge-url host (the host the client would connect
+    # to) must be an approved, pinned host. Case/port/trailing-dot are normalized on both sides.
+    allowed_hosts = {_canon_host(h) for h in os.environ.get(BRIDGE_ALLOWED_HOST_ENV, "").split(",")}
+    allowed_hosts.discard("")
+    if not allowed_hosts:
+        raise LivePreflightError(
+            f"the approved bridge host(s) must be pinned via the {BRIDGE_ALLOWED_HOST_ENV} environment variable "
+            "before any token can be sent")
+    if _canon_host(args.bridge_url) not in allowed_hosts:
+        raise LivePreflightError("--bridge-url host is not an approved, pinned bridge destination")
     if os.environ.get(AGENT_TOKEN_ENV, "").strip() == "":
         raise LivePreflightError(
             f"the agent token must be supplied via the {AGENT_TOKEN_ENV} environment variable, never a CLI argument")
