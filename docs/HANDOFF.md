@@ -1,5 +1,35 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-11-30 — TIM IS6FX #50 one-time SEALED opening-portion capture (GFX-TIM-IS6-50-SEAL; repository + synthetic fixtures; DARK; PR; NOT merged)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-IS6-50-SEAL
+Packet ID: GFX-TIM-IS6-50-SEAL ("Build and fixture-test one sealed #50 capture"; Sponsor-gated TIM workstream)
+Status: PARTIAL (review PR ready; auto-merge OFF; STOP before merge, deployment, live identity/rates calls and
+  real storage writes). All 38 synthetic fixtures green locally; CI to be driven to terminal at the full head and
+  recorded on the PR + the TIM Notion master record.
+
+Base commit: 20edcc2b (current GuvFX main). Branch: feat/tim-is6-50-sealed-capture. Resulting commit(s): one.
+
+Verified (observed): 38 stdlib-only fixtures PASS — tests/test_tim_is6_50_sealed_capture.py (34) +
+  tests/test_mt5_bridge_rates_identity_echo.py (4). Identity bracket (before/per-page/after) + wrong
+  account/server/symbol/trade-mode-drift fail closed; shifting pages absorbed; dedupe/conflict; cutoff boundaries;
+  calendar closures vs unexplained gaps; page-cap + timeout/transport failures; sealed-store write-once +
+  role/time read gate + verify-without-rows + metadata-only receipts.
+Assumed (NOT measured): host M1 retention; the real sealed-root OS ACLs; the real transport's position->time
+  mapping and end-of-history signalling (the adapter's contract is documented, exercised only by the fixture).
+Deviations: one Amber change to a production file — an OPT-IN, read-only identity echo on /mt5/snapshots/rates
+  (bind_identity=1; default response byte-identical). Authorized by the packet ("smallest necessary read-only
+  safeguard in the branch"); NOT rolled out.
+Exact tests: backend/.venv/bin/python -m unittest tests.test_tim_is6_50_sealed_capture
+  tests.test_mt5_bridge_rates_identity_echo  (38 OK). CI: governance job (two new stdlib-only steps).
+Commit/branch state: committed on feat/tim-is6-50-sealed-capture off 20edcc2b; pushed for the PR; not merged.
+One bounded next action: Sponsor review of the PR + the separate live-capture approval
+  (docs/TIM_IS6_50_SEALED_CAPTURE.md §4); do not start capture, deploy, or the identity echo rollout without it.
+```
+
 ## 2026-11-26 — TIM first governed release: operational CLI workflow (GFX-TIM-GO2D-RELEASE-CLI-WORKFLOW; ADR-0127; repository + CI; migration-free; DARK; PR; NOT merged)
 
 ```

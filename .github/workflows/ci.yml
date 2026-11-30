@@ -168,6 +168,12 @@ jobs:
       - name: TIM signing cross-repo lock tests (standard library only)
         run: python3 -m unittest discover -s tests -p 'test_tim_signing_cross_repo_lock.py' -v
 
+      - name: TIM IS6FX #50 sealed one-time capture tests (standard library only)
+        run: python3 -m unittest discover -s tests -p 'test_tim_is6_50_sealed_capture.py' -v
+
+      - name: TIM IS6FX #50 rates identity-echo safeguard tests (standard library only)
+        run: python3 -m unittest discover -s tests -p 'test_mt5_bridge_rates_identity_echo.py' -v
+
   research-foundation:
     runs-on: ubuntu-latest
     steps:
