@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "calendar_id": "is6_eurusd_std_v1",
+  "source_id": "mt5_is6_live_50",
+  "iana_timezone": "Europe/Athens",
+  "timeframe_seconds": 60,
+  "utc_offset_rules": [
+    {"effective_from_utc": "2025-10-26T01:00:00Z", "offset_seconds": 7200, "label": "EET winter +2"},
+    {"effective_from_utc": "2026-03-29T01:00:00Z", "offset_seconds": 10800, "label": "EEST summer +3"},
+    {"effective_from_utc": "2026-10-25T01:00:00Z", "offset_seconds": 7200, "label": "EET winter +2"}
+  ],
+  "weekly_sessions_local": {
+    "1": [["00:00", "24:00"]],
+    "2": [["00:00", "24:00"]],
+    "3": [["00:00", "24:00"]],
+    "4": [["00:00", "24:00"]],
+    "5": [["00:00", "24:00"]]
+  },
+  "holidays": [],
+  "exceptional_sessions_local": {}
+}

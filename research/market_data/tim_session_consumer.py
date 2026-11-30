@@ -160,6 +160,19 @@ def consumer_validate_v0_4(release_dir, store, calendar_store=None) -> dict:
         if not os.path.isfile(fp) or sha256_hex(_read(fp)) != entry["digest"]["value"]:
             return reject("file_hash_mismatch")
 
+    # Resolve the canonical Parquet + raw NDJSON by their manifest-declared roles (not a fixed symbol name), so
+    # the consumer accepts any approved instrument (e.g. eurusd_m1.* or xauusd_m1.*). The basename is taken from
+    # the signed manifest; its bytes were already hash-verified in the files[] loop above.
+    def _file_by_role(role):
+        for f in manifest["files"]:
+            if isinstance(f, dict) and f.get("logical_role") == role and isinstance(f.get("relative_path"), str):
+                return os.path.basename(f["relative_path"])
+        return None
+    canonical_name = _file_by_role("canonical_parquet")
+    raw_name = _file_by_role("raw_ndjson")
+    if not canonical_name or not raw_name:
+        return reject("canonical_file_role_missing")
+
     # The timezone role is the v0.4 successor (ADR-0131), validated separately below against the APPROVED
     # calendar; the other three v0.3 identity records are validated and bound to this source here.
     try:
@@ -178,7 +191,7 @@ def consumer_validate_v0_4(release_dir, store, calendar_store=None) -> dict:
         coverage = V.strict_json_loads_v0_3(_read(os.path.join(release_dir, "quality_coverage.json")))
         gap_set = V.strict_json_loads_v0_3(_read(os.path.join(release_dir, "gap.json")))
         quality = V.strict_json_loads_v0_3(_read(os.path.join(release_dir, "quality.json")))
-        ndjson = _read(os.path.join(release_dir, "eurusd_m1.raw.ndjson"))
+        ndjson = _read(os.path.join(release_dir, raw_name))
     except Exception:
         return reject("session_artifacts_unreadable")
 
@@ -225,7 +238,7 @@ def consumer_validate_v0_4(release_dir, store, calendar_store=None) -> dict:
         ndjson_minutes = _observed_minutes_from_ndjson(ndjson)
     except Exception:
         return reject("ndjson_unreadable")
-    parquet_minutes = _parquet_minutes(os.path.join(release_dir, "eurusd_m1.parquet"))
+    parquet_minutes = _parquet_minutes(os.path.join(release_dir, canonical_name))
     if parquet_minutes is None:
         return reject("parquet_verification_unavailable")
     if parquet_minutes != ndjson_minutes:
@@ -277,7 +290,7 @@ def consumer_validate_v0_4(release_dir, store, calendar_store=None) -> dict:
     # (5) Session quality_report successor: recompute in-session / OUT-OF-SESSION bar counts + defects from the
     # actual Parquet + the approved calendar, and cross-check the report. Out-of-session quotes are counted
     # separately (they neither inflate in-session coverage nor vanish), and a removed in-session bar surfaces.
-    stats = _parquet_bar_stats(os.path.join(release_dir, "eurusd_m1.parquet"))
+    stats = _parquet_bar_stats(os.path.join(release_dir, canonical_name))
     if stats is None:
         return reject("parquet_verification_unavailable")
     mins = stats["minutes_list"]
