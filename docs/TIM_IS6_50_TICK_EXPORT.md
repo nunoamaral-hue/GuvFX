@@ -20,9 +20,11 @@ for internal research only.
   (`SealedWindowError`). (The window is EURUSD-specific; it does not gate other symbols.)
 - **Identity bracket** — the #50 `(login, server, trade_mode)` is verified BEFORE and AFTER and on the response echo
   (reusing the bar path's checks); the raw login is compared constant-time and **discarded** (never in output/logs).
-- **Same-timestamp preservation** — distinct ticks in the same second keep distinct millisecond `event_time_utc`, so
-  they are preserved; byte-identical ticks (same ms + price) are deduped; a true conflict (same ms, different price)
-  is refused.
+- **Same-timestamp preservation** — distinct ticks in the same second keep distinct millisecond `event_time_utc`;
+  distinct ticks that share a **millisecond** keep distinct `intra_ms_seq` (an additive within-ms ordinal), so the
+  contract keys quotes by `(event_time_utc, intra_ms_seq)` and preserves them (MT5's own `copy_ticks_range` example
+  returns same-`time_msc` ticks). Byte-identical ticks (same ms + price) are deduped; nothing is silently dropped or
+  refused for sharing a millisecond.
 - **No execution** — `fill_source` is `modeled_from_quotes` only; nothing here places/sizes/approves an order.
 
 ## Output

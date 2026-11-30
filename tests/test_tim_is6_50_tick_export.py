@@ -169,9 +169,27 @@ class TestSameTimestampHandling(unittest.TestCase):
         self.assertEqual(out["provenance"]["accepted_quotes"], 1)
         self.assertEqual(out["provenance"]["duplicate_quotes"], 1)
 
-    def test_conflicting_tick_same_ms_refused(self):
-        with self.assertRaises(TX.QuoteIntegrityError):
-            run([tick(100, 1.10000, 1.10002), tick(100, 1.10009, 1.10011)])   # same ms, different price
+    def test_same_ms_distinct_price_preserved_via_ordinal(self):
+        # same ms, DIFFERENT price -> both PRESERVED (not refused); the 2nd carries intra_ms_seq=1; validates.
+        out = run([tick(100, 1.10000, 1.10002), tick(100, 1.10009, 1.10011)])
+        self.assertEqual(out["status"], "OK")
+        self.assertEqual(out["provenance"]["accepted_quotes"], 2)
+        self.assertTrue(out["provenance"]["intra_ms_ordinal_used"])
+        qs = out["quote_series"]["quotes"]
+        self.assertEqual(qs[0].get("intra_ms_seq", 0), 0)
+        self.assertEqual(qs[1]["intra_ms_seq"], 1)
+        self.assertEqual(qs[0]["event_time_utc"], qs[1]["event_time_utc"])   # same millisecond preserved
+        QC.validate_quote_series(out["quote_series"])                        # emitted series IS contract-valid
+
+    def test_three_same_ms_distinct_then_repeat_dedup(self):
+        # A(p1,seq0), B(p2,seq1), C(p1) — C is distinct from the immediate prev (B) so it is preserved seq2;
+        # a byte-identical immediate repeat is still deduped.
+        out = run([tick(100, 1.10000, 1.10002), tick(100, 1.10004, 1.10006),
+                   tick(100, 1.10000, 1.10002), tick(100, 1.10000, 1.10002)])   # 4th == 3rd -> dedup
+        self.assertEqual(out["provenance"]["accepted_quotes"], 3)
+        self.assertEqual(out["provenance"]["duplicate_quotes"], 1)
+        self.assertEqual([q.get("intra_ms_seq", 0) for q in out["quote_series"]["quotes"]], [0, 1, 2])
+        QC.validate_quote_series(out["quote_series"])
 
 
 class TestSealedWindow(unittest.TestCase):
