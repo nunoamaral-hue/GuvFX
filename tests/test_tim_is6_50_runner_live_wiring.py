@@ -95,9 +95,9 @@ class _LiveWiringBase(unittest.TestCase):
         socket.socket = _no_socket
         socket.getaddrinfo = _no_socket
         socket.create_connection = _no_socket
-        self._orig_env = {k: os.environ.get(k) for k in (R.AGENT_TOKEN_ENV, R.BRIDGE_ALLOWED_HOST_ENV)}
+        self._orig_env = {k: os.environ.get(k) for k in (R.AGENT_TOKEN_ENV, R.BRIDGE_ALLOWED_ENDPOINT_ENV)}
         os.environ[R.AGENT_TOKEN_ENV] = TOKEN
-        os.environ[R.BRIDGE_ALLOWED_HOST_ENV] = "bridge.internal"   # pins the default happy-path --bridge-url host
+        os.environ[R.BRIDGE_ALLOWED_ENDPOINT_ENV] = "https://bridge.internal"   # pins the happy-path endpoint
         self._tmp = tempfile.TemporaryDirectory()
         self.d = self._tmp.name
         self.pin, self.cid = _approved_pin_file(self.d)
@@ -238,22 +238,53 @@ class TestDisabledByDefaultAndZeroNetworkPreflight(_LiveWiringBase):
         self.assertZeroNetwork()
 
     def test_unapproved_bridge_host_zero_network(self):
-        # the token is pinned to the approved destination: a non-allowlisted host is refused before any send.
+        # a non-allowlisted host is refused before any send.
         rc, _out, _err = self._run(self._argv(url="https://evil.example:443"))
         self.assertEqual(rc, 1)
         self.assertZeroNetwork()
 
-    def test_missing_allowed_host_pin_zero_network(self):
-        os.environ.pop(R.BRIDGE_ALLOWED_HOST_ENV, None)   # destination not pinned -> refuse before any token send
+    def test_missing_allowed_endpoint_pin_zero_network(self):
+        os.environ.pop(R.BRIDGE_ALLOWED_ENDPOINT_ENV, None)   # not pinned -> refuse before any token send
         rc, _out, err = self._run(self._argv())
         self.assertEqual(rc, 1)
-        self.assertIn(R.BRIDGE_ALLOWED_HOST_ENV, err)     # names the env var, not a value
+        self.assertIn(R.BRIDGE_ALLOWED_ENDPOINT_ENV, err)     # names the env var, not a value
         self.assertZeroNetwork()
 
-    def test_userinfo_smuggled_host_rejected_zero_network(self):
-        # https://<approved>@evil connects to host 'evil.example' -> not pinned -> rejected before any token send.
-        rc, _out, _err = self._run(self._argv(url="https://bridge.internal@evil.example"))
+    def test_scheme_or_port_change_on_approved_host_zero_network(self):
+        # SAME approved host, but a different scheme (http -> cleartext) or port -> a DIFFERENT service: refused,
+        # no token sent. This is the endpoint-mismatch -> zero-network guarantee.
+        for url in ("http://bridge.internal",          # scheme downgrade -> https (authenticated transport) required
+                    "https://bridge.internal:8443",    # different port -> different service on the approved host
+                    "https://bridge.internal:80"):      # different port
+            rc, _out, _err = self._run(self._argv(url=url))
+            self.assertEqual(rc, 1, url)
+            self.assertZeroNetwork()
+
+    def test_port_pinned_endpoint_is_matched_exactly(self):
+        os.environ[R.BRIDGE_ALLOWED_ENDPOINT_ENV] = "https://bridge.internal:8443"
+        rc, _out, _err = self._run(self._argv(url="https://bridge.internal"))   # default :443 != pinned :8443
         self.assertEqual(rc, 1)
+        self.assertZeroNetwork()
+        self.fake = FakeBridge(minutes=range(START_MIN - 5, CUTOFF_MIN))        # the exact pinned endpoint runs
+        self.factory_calls = []
+        rc2, out2, _e2 = self._run(self._argv(url="https://bridge.internal:8443"))
+        self.assertEqual(rc2, 0)
+        self.assertEqual(len(self.factory_calls), 1)
+        self.assertEqual(json.loads(out2)["receipt"]["coverage_verdict"], "COMPLETE")
+
+    def test_userinfo_in_bridge_url_rejected_zero_network(self):
+        # ANY userinfo is refused (the gate host must equal the host the transport would connect to), both ways.
+        for url in ("https://bridge.internal@evil.example", "https://evil.example@bridge.internal",
+                    "https://user:pass@bridge.internal"):
+            rc, _out, _err = self._run(self._argv(url=url))
+            self.assertEqual(rc, 1, url)
+            self.assertZeroNetwork()
+
+    def test_non_https_allowlist_entry_rejected_zero_network(self):
+        os.environ[R.BRIDGE_ALLOWED_ENDPOINT_ENV] = "http://bridge.internal"   # an http entry can never authorize
+        rc, _out, err = self._run(self._argv())
+        self.assertEqual(rc, 1)
+        self.assertIn(R.BRIDGE_ALLOWED_ENDPOINT_ENV, err)
         self.assertZeroNetwork()
 
     def test_malformed_bridge_url_fails_closed_zero_network(self):
@@ -294,14 +325,29 @@ class TestLiveHappyPathMetadataOnly(_LiveWiringBase):
             self.assertNotIn(bad, out)
 
     def test_approved_host_spelling_variants_accepted(self):
-        # the pin is normalized: case / explicit default port / trailing dot of the approved host all run.
-        for url in ("https://Bridge.Internal", "https://bridge.internal:443", "https://bridge.internal."):
+        # the pin is normalized: case (host AND scheme) / explicit default port / trailing dot all run.
+        for url in ("https://Bridge.Internal", "https://bridge.internal:443", "https://bridge.internal.",
+                    "HTTPS://bridge.internal"):
             self.fake = FakeBridge(minutes=range(START_MIN - 5, CUTOFF_MIN))
             self.factory_calls = []
             rc, out, _err = self._run(self._argv(url=url))
             self.assertEqual(rc, 0, url)
             self.assertEqual(len(self.factory_calls), 1, url)
             self.assertEqual(json.loads(out)["receipt"]["coverage_verdict"], "COMPLETE", url)
+
+    def test_ipv6_endpoint_pinned_exactly(self):
+        os.environ[R.BRIDGE_ALLOWED_ENDPOINT_ENV] = "https://[::1]:8443"
+        for url in ("https://[::1]", "https://[::1]:9999"):   # default / other port -> rejected, zero network
+            self.fake = FakeBridge(minutes=range(START_MIN - 5, CUTOFF_MIN))
+            self.factory_calls = []
+            rc, _out, _err = self._run(self._argv(url=url))
+            self.assertEqual(rc, 1, url)
+            self.assertZeroNetwork()
+        self.fake = FakeBridge(minutes=range(START_MIN - 5, CUTOFF_MIN))   # exact IPv6 endpoint runs
+        self.factory_calls = []
+        rc2, out2, _e2 = self._run(self._argv(url="https://[::1]:8443"))
+        self.assertEqual(rc2, 0)
+        self.assertEqual(json.loads(out2)["receipt"]["coverage_verdict"], "COMPLETE")
 
     def test_identity_mismatch_rejected_live(self):
         self.fake = FakeBridge(minutes=range(START_MIN - 5, CUTOFF_MIN),
