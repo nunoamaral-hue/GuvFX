@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$id": "https://guvfx.local/schema/historical_bid_ask_quote_v1.schema.json",
+  "title": "GuvFX Historical Bid/Ask Quote Series v1",
+  "description": "Additive, versioned historical bid/ask quote representation (GFX-TIM-BIDASK-QUOTE). A SIBLING to the signed bid_ohlc contracts: it adds the 'bid_ask_quote' representation without modifying any existing bid_ohlc contract, so existing signed bid_ohlc releases validate unchanged. Paired bid/ask prices at UTC quote timestamps with source and symbol identity, ordering and duplicate handling, executable-side pricing, and quality/coverage checks for missing sides, crossed quotes, stale quotes and unexplained gaps. Modeled (quote-derived) fills are kept distinct from broker-observed fills. Synthetic/design contract: no feed is acquired, admitted or read.",
+  "version": "1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "instant_utc": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$" },
+    "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$", "maxLength": 64 },
+    "canonical_symbol": { "type": "string", "pattern": "^[A-Z0-9][A-Z0-9._-]{2,31}$" },
+    "price": { "type": "number", "exclusiveMinimum": 0 },
+    "quote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_time_utc", "bid", "ask"],
+      "properties": {
+        "event_time_utc": { "$ref": "#/definitions/instant_utc", "description": "UTC quote timestamp (sub-second allowed)." },
+        "bid": { "$ref": "#/definitions/price", "description": "Bid side (executable sell price)." },
+        "ask": { "$ref": "#/definitions/price", "description": "Ask side (executable buy price); ask >= bid (crossed quotes rejected)." }
+      }
+    }
+  },
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "representation": { "const": "bid_ask_quote", "description": "This series' representation; bid_ohlc remains a separate, preserved representation." },
+    "source_id": { "$ref": "#/definitions/slug" },
+    "canonical_symbol": { "$ref": "#/definitions/canonical_symbol" },
+    "broker_native_symbol": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "timeframe": { "type": "string", "enum": ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"] },
+    "price_basis": { "const": "bid_ask" },
+    "fill_source": { "type": "string", "enum": ["modeled_from_quotes", "observed_broker_record"], "description": "Provenance of any fill derived from this series; modeled (quote-derived) fills are kept distinct from broker-observed fills." },
+    "expected_step_seconds": { "type": "integer", "minimum": 1, "description": "Expected spacing between quotes; a larger spacing within max_stale_seconds is an unexplained gap." },
+    "max_stale_seconds": { "type": "integer", "minimum": 1, "description": "A spacing beyond this is a stale span." },
+    "quotes": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/quote" }, "description": "Quotes in non-decreasing UTC order; identical duplicates are deduped, conflicting duplicates (same timestamp, different prices) are rejected." }
+  },
+  "required": ["schema_version", "representation", "source_id", "canonical_symbol", "broker_native_symbol", "timeframe", "price_basis", "fill_source", "expected_step_seconds", "max_stale_seconds", "quotes"]
+}

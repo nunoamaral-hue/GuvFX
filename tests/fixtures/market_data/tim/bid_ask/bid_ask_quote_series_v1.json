@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "representation": "bid_ask_quote",
+  "source_id": "synthetic_eurusd_bidask",
+  "canonical_symbol": "EURUSD",
+  "broker_native_symbol": "EURUSD.std",
+  "timeframe": "M1",
+  "price_basis": "bid_ask",
+  "fill_source": "modeled_from_quotes",
+  "expected_step_seconds": 60,
+  "max_stale_seconds": 300,
+  "quotes": [
+    { "event_time_utc": "2026-10-26T08:00:00Z", "bid": 1.10000, "ask": 1.10012 },
+    { "event_time_utc": "2026-10-26T08:01:00Z", "bid": 1.10010, "ask": 1.10021 },
+    { "event_time_utc": "2026-10-26T08:02:00Z", "bid": 1.10005, "ask": 1.10018 },
+    { "event_time_utc": "2026-10-26T08:03:00Z", "bid": 1.10008, "ask": 1.10019 }
+  ]
+}

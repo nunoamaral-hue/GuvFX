@@ -234,6 +234,10 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_tim_contract_v0_3.py' -v
 
+      - name: GUVFX-TIM additive bid/ask quote contract v1 (GFX-TIM-BIDASK-QUOTE; synthetic; bid_ohlc preserved, incomplete bid/ask rejected)
+        run: |
+          python -W error -m unittest discover -s tests -p 'test_tim_bid_ask_quote_contract.py' -v
+
       - name: GUVFX-TIM GO #2d operational-release proof (disposable key, real verifier; synthetic data)
         run: |
           python -m unittest discover -s tests -p 'test_tim_release_operational_proof.py' -v
