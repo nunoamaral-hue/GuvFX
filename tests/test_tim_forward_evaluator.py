@@ -355,5 +355,113 @@ class TestEvidenceManifest(unittest.TestCase):
         self.assertTrue(validated["head_commit"])
 
 
+class TestDigestSemantics(unittest.TestCase):
+    """99d9912f is the canonical-parquet FILE-BYTES sha256 == the manifest's
+    files[canonical_parquet].digest.value. Byte-exact, not encoding-independent."""
+
+    def _tmp(self, data: bytes) -> str:
+        import tempfile
+        fd, p = tempfile.mkstemp(suffix=".parquet")
+        os.close(fd)
+        with open(p, "wb") as fh:
+            fh.write(data)
+        self.addCleanup(lambda: os.path.exists(p) and os.remove(p))
+        return p
+
+    def _manifest(self, digest: str, role: str = "canonical_parquet") -> dict:
+        return {"files": [{"logical_role": role,
+                           "digest": {"algorithm": "sha256", "value": digest}}]}
+
+    def test_digest_equals_manifest_canonical_parquet_field(self):
+        import hashlib
+        data = b"CANONICAL-PARQUET-BYTES-v1\n"
+        p = self._tmp(data)
+        d = E.compute_training_slice_digest(p)
+        self.assertEqual(d, hashlib.sha256(data).hexdigest())
+        self.assertEqual(
+            E.canonical_parquet_digest_from_manifest(self._manifest(d)), d)
+        self.assertEqual(
+            E.verify_training_slice_against_manifest(p, self._manifest(d)), d)
+
+    def test_reencoded_bytes_do_not_match_manifest(self):
+        # Same logical intent, different file bytes -> different digest -> rejected.
+        p_a = self._tmp(b"rows...encoding-A")
+        p_b = self._tmp(b"rows...encoding-B")
+        d_a = E.compute_training_slice_digest(p_a)
+        self.assertNotEqual(d_a, E.compute_training_slice_digest(p_b))
+        with self.assertRaises(E.ManifestDigestMismatchError):
+            E.verify_training_slice_against_manifest(p_b, self._manifest(d_a))
+
+    def test_manifest_requires_exactly_one_sha256_canonical_parquet(self):
+        with self.assertRaises(E.ManifestDigestMismatchError):
+            E.canonical_parquet_digest_from_manifest({"files": []})
+        with self.assertRaises(E.ManifestDigestMismatchError):
+            E.canonical_parquet_digest_from_manifest(self._manifest("a" * 64, role="raw_ndjson"))
+        with self.assertRaises(E.ManifestDigestMismatchError):
+            E.canonical_parquet_digest_from_manifest(self._manifest("nothex"))
+
+
+class TestGovernedOnlyOperationalRoute(unittest.TestCase):
+    """The operational runner invokes ONLY the governed route: it computes +
+    enforces the digest, can bind to the manifest, records the tested revision,
+    and exposes no flag to disable enforcement."""
+
+    def _tmp(self, data: bytes) -> str:
+        import tempfile
+        fd, p = tempfile.mkstemp(suffix=".parquet")
+        os.close(fd)
+        with open(p, "wb") as fh:
+            fh.write(data)
+        self.addCleanup(lambda: os.path.exists(p) and os.remove(p))
+        return p
+
+    def setUp(self):
+        import importlib.util
+        path = os.path.join(REPO_ROOT, "tools", "tim_forward_run.py")
+        spec = importlib.util.spec_from_file_location("tim_forward_run", path)
+        self.cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.cli)
+
+    def test_cli_has_no_enforcement_bypass(self):
+        import inspect
+        src = inspect.getsource(self.cli)
+        # The operational runner never references the opt-in flag -> cannot pass False.
+        self.assertNotIn("enforce_authoritative_training", src)
+        self.assertIn("evaluate_forward_governed", inspect.getsource(self.cli.run))
+
+    def test_operational_run_enforces_and_ties_revision(self):
+        import unittest.mock as mock
+        train = self._tmp(b"approved-slice-stand-in\n")
+        test = self._tmp(b"test-surface-stand-in\n")
+        digest = E.compute_training_slice_digest(train)
+        with mock.patch.object(E, "AUTHORITATIVE_TRAINING_PARQUET_SHA256", digest):
+            res = self.cli.run(
+                train, test, release_manifest=None, code_revision="deadbeef1234",
+                bars_loader=lambda p: _TRAIN if p == train else _TEST_PASS)
+        self.assertTrue(res["governed"]["authoritative_enforced"])
+        self.assertEqual(
+            res["governed"]["training_digest_semantics"], "canonical_parquet_file_sha256")
+        self.assertEqual(res["governed"]["code_revision"], "deadbeef1234")
+
+    def test_operational_run_manifest_bound_and_records_binding(self):
+        import unittest.mock as mock
+        train = self._tmp(b"approved-slice-manifest-bound\n")
+        test = self._tmp(b"test-surface\n")
+        digest = E.compute_training_slice_digest(train)
+        manifest = {"files": [{"logical_role": "canonical_parquet",
+                               "digest": {"algorithm": "sha256", "value": digest}}]}
+        with mock.patch.object(E, "AUTHORITATIVE_TRAINING_PARQUET_SHA256", digest):
+            res = self.cli.run(
+                train, test, release_manifest=manifest, code_revision="c0ffee00",
+                bars_loader=lambda p: _TRAIN if p == train else _TEST_PASS)
+        self.assertTrue(res["governed"]["manifest_bound"])
+
+    def test_operational_run_rejects_wrong_slice(self):
+        train = self._tmp(b"WRONG-not-the-approved-slice\n")
+        test = self._tmp(b"test-surface\n")
+        with self.assertRaises(E.UnknownDatasetError):
+            self.cli.run(train, test, bars_loader=lambda p: _TRAIN)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

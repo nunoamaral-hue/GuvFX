@@ -157,6 +157,10 @@ class EvidenceManifestError(EvaluatorError):
     """An evidence manifest does not identify the reviewed/tested commit."""
 
 
+class ManifestDigestMismatchError(EvaluatorError):
+    """The computed canonical-parquet file digest disagrees with the release manifest."""
+
+
 # --------------------------------------------------------------------------- #
 # Bar / Sample model                                                           #
 # --------------------------------------------------------------------------- #
@@ -823,12 +827,18 @@ def load_bars_from_parquet(path: str) -> list:
 # --------------------------------------------------------------------------- #
 
 def compute_training_slice_digest(path: str) -> str:
-    """Stream the SHA-256 content digest of the training-slice parquet.
+    """Stream the SHA-256 of the training-slice canonical-parquet FILE BYTES.
 
-    The governed path computes the digest ITSELF from the bytes it will evaluate
-    — it never trusts a caller-supplied digest — so the authoritative 99d9912f
-    pin is enforced on the actual slice. Bulk data lives outside the repo; the
-    path is configuration.
+    CONFIRMED semantics: the authoritative ``99d9912f`` is the SHA-256 of the
+    canonical-parquet FILE (exact bytes) — the value the approved release
+    manifest binds as ``files[logical_role=canonical_parquet].digest.value``
+    (algorithm sha256), cross-checked by the quality-coverage
+    ``canonical_file.sha256`` and bound (with the manifest digest) by the READY
+    marker + signature. It is NOT an encoding-independent row digest: a
+    re-encoded parquet of the same rows is a different file with a different
+    digest, so the manifest pins one byte-exact file. The governed path computes
+    this itself and never trusts a caller-supplied digest. Bulk data lives
+    outside the repo; the path is configuration.
     """
     if not path:
         raise MissingDatasetDigestError(
@@ -841,6 +851,50 @@ def compute_training_slice_digest(path: str) -> str:
     return h.hexdigest()
 
 
+def canonical_parquet_digest_from_manifest(manifest: Mapping) -> str:
+    """Return the sha256 the approved release manifest binds to its single
+    canonical-parquet file (``files[logical_role=canonical_parquet].digest.value``).
+
+    This is the manifest field that ``99d9912f`` must equal. Fail closed unless
+    exactly one canonical_parquet file is present with a 64-hex sha256 digest.
+    """
+    if not isinstance(manifest, Mapping):
+        raise ManifestDigestMismatchError("release manifest must be a mapping")
+    files = [
+        f for f in (manifest.get("files") or [])
+        if isinstance(f, Mapping) and f.get("logical_role") == "canonical_parquet"
+    ]
+    if len(files) != 1:
+        raise ManifestDigestMismatchError(
+            "release manifest must carry exactly one canonical_parquet file"
+        )
+    digest = files[0].get("digest") or {}
+    algorithm = str(digest.get("algorithm") or "").lower()
+    value = str(digest.get("value") or "").strip().lower()
+    if algorithm != "sha256" or len(value) != 64 or any(
+        c not in "0123456789abcdef" for c in value
+    ):
+        raise ManifestDigestMismatchError(
+            "canonical_parquet digest must be a sha256 (algorithm + 64-hex value)"
+        )
+    return value
+
+
+def verify_training_slice_against_manifest(parquet_path: str, manifest: Mapping) -> str:
+    """Compute the canonical-parquet FILE digest and require it to equal the
+    digest the approved release manifest binds. Returns the digest; raises on
+    mismatch. Ties the evaluated slice to the approved release record, not just
+    the hard-coded constant."""
+    computed = compute_training_slice_digest(parquet_path)
+    bound = canonical_parquet_digest_from_manifest(manifest)
+    if computed != bound:
+        raise ManifestDigestMismatchError(
+            "computed canonical-parquet file digest does not match the release "
+            "manifest's bound canonical_parquet digest"
+        )
+    return computed
+
+
 def evaluate_forward_governed(
     training_parquet_path: str,
     test_bars: Sequence[Bar],
@@ -848,6 +902,8 @@ def evaluate_forward_governed(
     test_digest: str,
     config: Mapping | None = None,
     bars_loader: Callable[[str], list] = load_bars_from_parquet,
+    release_manifest: Mapping | None = None,
+    code_revision: str | None = None,
 ) -> dict:
     """Governed forward evaluation: COMPUTE the training digest from the parquet
     and ENFORCE the authoritative 99d9912f pin before running the frozen test.
@@ -855,11 +911,16 @@ def evaluate_forward_governed(
     Enforcement is NOT optional on this path (unlike ``evaluate_forward``'s
     opt-in ``enforce_authoritative_training`` flag): a missing, superseded, or
     unknown slice fails closed here, so an operational run cannot silently
-    evaluate the wrong or stale slice. The frozen protocol, thresholds, costs
-    and forward window are unchanged — this only removes the opt-in on the pin.
+    evaluate the wrong or stale slice. When a ``release_manifest`` is supplied,
+    the computed file digest is additionally required to equal the manifest's
+    bound canonical_parquet digest (ties the slice to the approved release).
+    ``code_revision`` is recorded so the evidence binds to the revision tested.
+    The frozen protocol, thresholds, costs and forward window are unchanged.
     """
     training_digest = compute_training_slice_digest(training_parquet_path)
-    assert_authoritative_training_digest(training_digest)  # fail closed
+    if release_manifest is not None:
+        verify_training_slice_against_manifest(training_parquet_path, release_manifest)
+    assert_authoritative_training_digest(training_digest)  # fail closed on the pin
     training_bars = bars_loader(training_parquet_path)
     result = evaluate_forward(
         training_bars,
@@ -872,7 +933,10 @@ def evaluate_forward_governed(
     result["governed"] = {
         "path": "evaluate_forward_governed",
         "training_digest_computed": training_digest,
+        "training_digest_semantics": "canonical_parquet_file_sha256",
+        "manifest_bound": release_manifest is not None,
         "authoritative_enforced": True,
+        "code_revision": code_revision,
     }
     return result
 
