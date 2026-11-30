@@ -305,7 +305,7 @@ class TestGovernedDigestEnforcement(unittest.TestCase):
         p = self._tmpfile(b"NOT the approved 99d9912f slice\n")
         with self.assertRaises(E.UnknownDatasetError):
             E.evaluate_forward_governed(
-                p, _TEST_PASS, test_digest="s", bars_loader=lambda _p: _TRAIN)
+                p, _TEST_PASS, test_digest="s", bytes_loader=lambda _raw: _TRAIN)
 
     def test_computed_digest_matches_streaming_sha256(self):
         import hashlib
@@ -320,7 +320,7 @@ class TestGovernedDigestEnforcement(unittest.TestCase):
         digest = E.compute_training_slice_digest(p)
         with mock.patch.object(E, "AUTHORITATIVE_TRAINING_PARQUET_SHA256", digest):
             res = E.evaluate_forward_governed(
-                p, _TEST_PASS, test_digest="s", bars_loader=lambda _p: _TRAIN)
+                p, _TEST_PASS, test_digest="s", bytes_loader=lambda _raw: _TRAIN)
         self.assertTrue(res["governed"]["authoritative_enforced"])
         self.assertEqual(res["governed"]["training_digest_computed"], digest)
         self.assertEqual(res["datasets"]["training_slice"]["sha256"], digest)
@@ -437,7 +437,8 @@ class TestGovernedOnlyOperationalRoute(unittest.TestCase):
         with mock.patch.object(E, "AUTHORITATIVE_TRAINING_PARQUET_SHA256", digest):
             res = self.cli.run(
                 train, test, release_manifest=None, code_revision="deadbeef1234",
-                bars_loader=lambda p: _TRAIN if p == train else _TEST_PASS)
+                test_bars_loader=lambda _p: _TEST_PASS,
+                training_bytes_loader=lambda _raw: _TRAIN)
         self.assertTrue(res["governed"]["authoritative_enforced"])
         self.assertEqual(
             res["governed"]["training_digest_semantics"], "canonical_parquet_file_sha256")
@@ -453,14 +454,67 @@ class TestGovernedOnlyOperationalRoute(unittest.TestCase):
         with mock.patch.object(E, "AUTHORITATIVE_TRAINING_PARQUET_SHA256", digest):
             res = self.cli.run(
                 train, test, release_manifest=manifest, code_revision="c0ffee00",
-                bars_loader=lambda p: _TRAIN if p == train else _TEST_PASS)
+                test_bars_loader=lambda _p: _TEST_PASS,
+                training_bytes_loader=lambda _raw: _TRAIN)
         self.assertTrue(res["governed"]["manifest_bound"])
 
     def test_operational_run_rejects_wrong_slice(self):
         train = self._tmp(b"WRONG-not-the-approved-slice\n")
         test = self._tmp(b"test-surface\n")
         with self.assertRaises(E.UnknownDatasetError):
-            self.cli.run(train, test, bars_loader=lambda p: _TRAIN)
+            self.cli.run(train, test, test_bars_loader=lambda _p: _TEST_PASS,
+                         training_bytes_loader=lambda _raw: _TRAIN)
+
+
+class TestNoToctou(unittest.TestCase):
+    """The bytes loaded are the bytes verified against 99d9912f: the governed path
+    reads the slice once and parses bars from that in-memory copy, so a swap of the
+    on-disk file between verification and loading cannot change what is evaluated."""
+
+    def _tmp(self, data: bytes) -> str:
+        import tempfile
+        fd, p = tempfile.mkstemp(suffix=".parquet")
+        os.close(fd)
+        with open(p, "wb") as fh:
+            fh.write(data)
+        self.addCleanup(lambda: os.path.exists(p) and os.remove(p))
+        return p
+
+    def test_loader_gets_verified_bytes_and_midload_file_swap_is_ignored(self):
+        import hashlib
+        import unittest.mock as mock
+        good = b"GOOD-APPROVED-SLICE-BYTES\n"
+        p = self._tmp(good)
+        digest = E.compute_training_slice_digest(p)
+        captured = {}
+
+        def loader(raw):
+            captured["raw"] = raw
+            # An attacker replaces the on-disk file AFTER verification, mid-load.
+            with open(p, "wb") as fh:
+                fh.write(b"EVIL-SWAPPED-DIFFERENT-BYTES")
+            return _TRAIN
+
+        with mock.patch.object(E, "AUTHORITATIVE_TRAINING_PARQUET_SHA256", digest):
+            res = E.evaluate_forward_governed(
+                p, _TEST_PASS, test_digest="s", bytes_loader=loader)
+        # The loader received the VERIFIED bytes, not the swapped file.
+        self.assertEqual(captured["raw"], good)
+        self.assertEqual(res["governed"]["training_digest_computed"], digest)
+        self.assertTrue(res["governed"]["bytes_verified_equals_loaded"])
+        self.assertTrue(res["governed"]["single_read"])
+        # The on-disk file is now different — a path re-read WOULD have differed.
+        self.assertEqual(
+            E.compute_training_slice_digest(p),
+            hashlib.sha256(b"EVIL-SWAPPED-DIFFERENT-BYTES").hexdigest())
+
+    def test_governed_reads_path_once_and_loads_from_bytes(self):
+        import inspect
+        src = inspect.getsource(E.evaluate_forward_governed)
+        self.assertIn("_read_training_slice(training_parquet_path)", src)
+        self.assertIn("loader(raw)", src)
+        # the old verify-then-load-by-path line must be gone
+        self.assertNotIn("bars_loader(training_parquet_path)", src)
 
 
 if __name__ == "__main__":

@@ -57,20 +57,24 @@ def run(
     *,
     release_manifest=None,
     code_revision: str | None = None,
-    bars_loader=E.load_bars_from_parquet,
+    test_bars_loader=E.load_bars_from_parquet,
+    training_bytes_loader=None,
 ) -> dict:
     """Governed-only operational run. The test-surface digest is computed from the
     test file too (no caller-supplied digest). Returns the evaluator result dict.
 
-    Enforcement is delegated to ``evaluate_forward_governed`` — this wrapper has
-    no way to disable it, which is what makes the operational route governed-only.
+    The TRAINING slice is read ONCE inside ``evaluate_forward_governed`` (the bytes
+    verified against 99d9912f are the bytes loaded); only the test surface is
+    loaded by path here. Enforcement is delegated to ``evaluate_forward_governed``
+    — this wrapper has no way to disable it, which keeps the operational route
+    governed-only.
     """
     test_digest = E.compute_training_slice_digest(test_parquet)
     return E.evaluate_forward_governed(
         training_parquet,
-        bars_loader(test_parquet),
+        test_bars_loader(test_parquet),
         test_digest=test_digest,
-        bars_loader=bars_loader,
+        bytes_loader=training_bytes_loader,
         release_manifest=release_manifest,
         code_revision=code_revision,
     )

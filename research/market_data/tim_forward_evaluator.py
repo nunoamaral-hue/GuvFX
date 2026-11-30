@@ -895,33 +895,81 @@ def verify_training_slice_against_manifest(parquet_path: str, manifest: Mapping)
     return computed
 
 
+def _read_training_slice(path: str) -> tuple:
+    """Read the training-slice parquet ONCE; return ``(raw_bytes, sha256_hex)``.
+
+    The governed path reads the external file exactly here, and derives BOTH the
+    digest (what is verified) and the bars (what is used) from this single
+    in-memory copy — so the bytes loaded are provably the bytes verified against
+    99d9912f. Nothing downstream re-reads the path, which closes the
+    verify-then-load replacement window (TOCTOU): a swap of the on-disk file after
+    this read cannot change what is pinned or what is evaluated.
+    """
+    if not path:
+        raise MissingDatasetDigestError(
+            "governed path requires a training-slice parquet path"
+        )
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    return raw, hashlib.sha256(raw).hexdigest()
+
+
+def _load_bars_from_bytes(raw: bytes) -> list:
+    """Parse M1 bars from in-memory parquet bytes. duckdb reads from a private
+    temp file that WE write with exactly these verified bytes — never the caller's
+    path again — so the parsed bars derive from the pinned bytes."""
+    import os
+    import tempfile
+
+    fd, tmp = tempfile.mkstemp(suffix=".parquet")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw)
+        return load_bars_from_parquet(tmp)
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
 def evaluate_forward_governed(
     training_parquet_path: str,
     test_bars: Sequence[Bar],
     *,
     test_digest: str,
     config: Mapping | None = None,
-    bars_loader: Callable[[str], list] = load_bars_from_parquet,
+    bytes_loader: Callable[[bytes], list] | None = None,
     release_manifest: Mapping | None = None,
     code_revision: str | None = None,
 ) -> dict:
-    """Governed forward evaluation: COMPUTE the training digest from the parquet
-    and ENFORCE the authoritative 99d9912f pin before running the frozen test.
+    """Governed forward evaluation: read the training-slice parquet ONCE, ENFORCE
+    the authoritative 99d9912f pin on those exact bytes, then load the bars from
+    the SAME bytes — so the bytes loaded are provably the bytes verified (no
+    verify-then-load replacement / TOCTOU).
 
     Enforcement is NOT optional on this path (unlike ``evaluate_forward``'s
     opt-in ``enforce_authoritative_training`` flag): a missing, superseded, or
-    unknown slice fails closed here, so an operational run cannot silently
-    evaluate the wrong or stale slice. When a ``release_manifest`` is supplied,
-    the computed file digest is additionally required to equal the manifest's
-    bound canonical_parquet digest (ties the slice to the approved release).
-    ``code_revision`` is recorded so the evidence binds to the revision tested.
-    The frozen protocol, thresholds, costs and forward window are unchanged.
+    unknown slice fails closed here. When a ``release_manifest`` is supplied, the
+    computed digest is additionally required to equal the manifest's bound
+    canonical_parquet digest (ties the slice to the approved release), compared
+    against the single-read digest (no extra path read). ``bytes_loader`` parses
+    bars from the verified in-memory bytes (default: a duckdb read of a private
+    temp file holding exactly those bytes); it is NEVER handed the caller's path.
+    ``code_revision`` binds the evidence to the revision tested. The frozen
+    protocol, thresholds, costs and forward window are unchanged.
     """
-    training_digest = compute_training_slice_digest(training_parquet_path)
+    raw, training_digest = _read_training_slice(training_parquet_path)
     if release_manifest is not None:
-        verify_training_slice_against_manifest(training_parquet_path, release_manifest)
+        bound = canonical_parquet_digest_from_manifest(release_manifest)
+        if training_digest != bound:
+            raise ManifestDigestMismatchError(
+                "computed canonical-parquet file digest does not match the release "
+                "manifest's bound canonical_parquet digest"
+            )
     assert_authoritative_training_digest(training_digest)  # fail closed on the pin
-    training_bars = bars_loader(training_parquet_path)
+    loader = bytes_loader if bytes_loader is not None else _load_bars_from_bytes
+    training_bars = loader(raw)  # the SAME bytes that were hashed + pinned
     result = evaluate_forward(
         training_bars,
         test_bars,
@@ -934,6 +982,8 @@ def evaluate_forward_governed(
         "path": "evaluate_forward_governed",
         "training_digest_computed": training_digest,
         "training_digest_semantics": "canonical_parquet_file_sha256",
+        "bytes_verified_equals_loaded": True,
+        "single_read": True,
         "manifest_bound": release_manifest is not None,
         "authoritative_enforced": True,
         "code_revision": code_revision,
