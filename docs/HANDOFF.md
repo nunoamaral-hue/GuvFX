@@ -2,6 +2,8 @@
 
 ## 2026-11-28 — TIM IS6FX #50 forward-test EVALUATOR (GFX-TIM-IS6-50-FWD-MEANREV; repository + CI; migration-free; internal_research_only; PR; NOT merged)
 
+## 2026-11-28 — TIM IS6FX #50 READ-ONLY M1-rates acquisition tool (GFX-TIM-IS6-50-ACQ; repository + CI; fixture-only; NO live acquisition; PR; NOT merged)
+
 ```
 PM HANDOFF
 
@@ -58,6 +60,46 @@ Branch / commits: feat/tim-is6-50-forward-evaluator off main a09f3311; migration
 One bounded next action: drive required CI to terminal at the full PR head, then route to the PM/Sponsor for
   review. STOP before merge. The prospective forward evaluation remains a later, separately Sponsor-gated step.
 ```
+
+Handoff ID: GFX-EVD-TIM-IS6-50-ACQ
+Packet ID: GFX-TIM-IS6-50-ACQ (preregistered forward test c18b3f49…, addendum GFX-TIM-IS6-50-FWD-MEANREV-ADDENDUM-01)
+Status: PARTIAL (PR ready; auto-merge OFF; STOP before merge; required CI driven to terminal at the full head)
+
+Initial branch/HEAD/status: claude/tim-is6-rates-acquisition-11106e @ a09f3311 (clean worktree)
+Convergence base: main a09f3311
+Files added: research/market_data/tim_is6_50_acquisition.py; tools/tim_is6_50_rates_acquire.py;
+  tests/test_tim_is6_50_acquisition.py; docs/TIM_IS6_50_ACQUISITION.md; evidence/manifests/GFX-EVD-TIM-IS6-50-ACQ.json
+Files modified: .github/workflows/ci.yml (governance job: +1 test step); Makefile (governance-check: +1 test);
+  docs/STATUS.md, docs/HANDOFF.md, docs/NEXT.md, docs/KNOWN_ISSUES.md (this entry)
+Secret-scan result: no findings
+Unit-test result: python3 -m unittest … test_tim_is6_50_acquisition.py → Ran 26 tests OK (stdlib only)
+Make governance-check result: PASS (run before commit)
+Evidence/privacy validation: EVIDENCE-LINT PASS; no credentials/account numbers in any contract; forward window
+  absent from all fixtures (leakage barrier)
+
+Verified facts:
+  - Fixture-only, transport-injected, import-clean engine (no MetaTrader5/socket/urllib/http; isolation test enforces).
+  - Reuses the committed v2 contracts (validate_export_{request,response}_v2, validate_acquisition_watermark) and the
+    agent_client/storage/config patterns; does NOT invent a broker-connection pattern.
+  - EXACT identity binding mt5_is6_live_50 / guvfx_account_50 / IS6Technologies-Live / EURUSD(.std) / M1 / bid_ohlc /
+    bid; ANY mismatch fails closed (probe before+after; per-page response identity; range; request_id echo).
+  - Completed-bar anchoring (floor_minute(as_of)); bounded overlap-by-one paging; dedupe/conflict; coverage gates
+    (≥15000 bars AND ≥10 days ≥600); PIT chain; immutable atomic landing + quarantine; acquisition watermark.
+  - Raw NDJSON matches builder _ndjson format (canonical keys, DECIMAL(38,18) OHLC strings, int volume/flags).
+
+Assumptions made: MT5 "Max bars in chart" default ≈100k (~3 months M1) > ~15,600 window bars — EXTERNAL, must be
+  confirmed on the #50 host (no-assumption rule); stated as such in docs/TIM_IS6_50_ACQUISITION.md §5.
+Deviations from packet: None.
+Red decisions requiring Nuno: live acquisition authorization; build+review of the host-side copy_rates_range range
+  endpoint + identity probe (do not exist yet); merge.
+Risks discovered: the host bridge has only count-based copy_rates_from_pos (scripts/mt5_signal_bridge.py:1700); the
+  range endpoint this tool's reader needs is unbuilt — the live collection path is not wireable yet.
+Out-of-scope access performed: No.
+Rollback/recovery: repo-only, migration-free, DARK; revert the 7-file diff.
+Recommended next packet: build + review the governed attach-only identity-pinned host copy_rates_range endpoint +
+  identity probe, then (Sponsor-gated) begin BOUNDED INCREMENTAL daily collection of the forward window.
+```
+
 
 ## 2026-11-26 — TIM first governed release: operational CLI workflow (GFX-TIM-GO2D-RELEASE-CLI-WORKFLOW; ADR-0127; repository + CI; migration-free; DARK; PR; NOT merged)
 

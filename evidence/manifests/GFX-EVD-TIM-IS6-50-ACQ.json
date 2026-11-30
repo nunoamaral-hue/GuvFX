@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "handoff_id": "GFX-EVD-TIM-IS6-50-ACQ",
+  "packet_id": "GFX-TIM-IS6-50-ACQ",
+  "created_at_utc": "2026-11-28T23:20:07Z",
+  "branch": "claude/tim-is6-rates-acquisition-11106e",
+  "base_commit": "a09f3311a705779f2cb7268a390bcc4efa41b1d0",
+  "head_commit": null,
+  "commands": [
+    "python3 -m unittest discover -s tests -p 'test_tim_is6_50_acquisition.py' -v"
+  ],
+  "expected_results": [
+    "all fixture-only acquisition-engine tests pass (identity fail-closed, bounded paging, dedupe/conflict, completed-bar anchor, coverage gate, leakage barrier, security stop, isolation, CLI plan)"
+  ],
+  "actual_results": [
+    "Ran 26 tests ... OK (standard library only; no network/MT5/NAS/broker/credential/production dependency; forward window absent from all fixtures)"
+  ],
+  "status": "PASS",
+  "limitations": [
+    "internal_research_only",
+    "repository + CI through PR readiness ONLY; NO live acquisition performed",
+    "the real host-side copy_rates_range range endpoint + identity probe do not exist yet; the live reader is an injected seam wired by the operator to the governed attach-only identity-pinned host bridge",
+    "raw NDJSON OHLC are DECIMAL(38,18) of the shortest round-trip decimal of the delivered value; byte-equality with any specific prior release (a different window, producer float->decimal path) is not a goal",
+    "cache-retention finding and bounded-collection schedule are REPORTED, not executed"
+  ],
+  "artefact_locations": [
+    "research/market_data/tim_is6_50_acquisition.py",
+    "tools/tim_is6_50_rates_acquire.py",
+    "tests/test_tim_is6_50_acquisition.py",
+    "docs/TIM_IS6_50_ACQUISITION.md",
+    ".github/workflows/ci.yml",
+    "Makefile"
+  ],
+  "checksums": {
+    "research/market_data/tim_is6_50_acquisition.py": "sha256:96318411164652f4d48631b63e5f477dbc311e0ee0af20efc58672d45bfbf97c",
+    "tools/tim_is6_50_rates_acquire.py": "sha256:0fde7faaba807bb318132772850c80894c431f14b0f29a1cf25c7695ea2ec170",
+    "tests/test_tim_is6_50_acquisition.py": "sha256:4872914dfddee26ef38471323e31ca7e10afd540fadb440f041bebcd3065ed22",
+    "docs/TIM_IS6_50_ACQUISITION.md": "sha256:781f41abf11ddb8ecd8ee871d6464d83b1808dd89e77c219a506b32103f15685"
+  },
+  "reviewer": null
+}

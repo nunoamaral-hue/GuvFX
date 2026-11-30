@@ -54,6 +54,25 @@ List active problems with reproduction steps and workarounds.
 - **It never trades.** The evaluator emits a verdict + metrics only; "promote" means MORE research, never
   paper/live. Do not wire it into any execution/shadow path.
 
+## 🟡 TIM IS6FX #50 acquisition — sharp edges (GFX-TIM-IS6-50-ACQ, 2026-11-28)
+
+- **The live collection path is NOT wireable yet.** The engine is transport-injected and import-clean; it needs a
+  reader exposing `probe_identity()` + `export_rates(request_bytes)`. The real reader must hit a governed, attach-only,
+  identity-pinned host `copy_rates_range` range endpoint + an identity probe — **neither exists**. The host bridge has
+  only count/position-based `copy_rates_from_pos` (`scripts/mt5_signal_bridge.py:1700`). Until that endpoint is built
+  and reviewed, `acquire` has no reader to run against; `plan` (offline) works today.
+- **Cache retention over the full 15-day window is PLAUSIBLE BUT NOT GUARANTEED.** MT5 "Max bars in chart"
+  (default ≈100k M1, ~3 months) exceeds the ~15,600-bar window, but the cap is non-rigid, needs a terminal restart to
+  change, requires EURUSD to stay downloaded/synced, and the broker server may cap scroll-back (~32,768 observed).
+  **Do not rely on end-of-window bulk retention** — use the bounded incremental daily schedule in
+  `docs/TIM_IS6_50_ACQUISITION.md` §5. Confirm the #50 host's "Max bars" + sync before the window opens.
+- **Raw NDJSON OHLC are cleaned to DECIMAL(38,18) of the shortest round-trip decimal.** Clean broker ticks render as
+  `1.121950000000000000`; the format (keys, string OHLC, int volume/flags) matches the reference, but byte-equality
+  with a specific prior release (a different window + the producer's float→decimal path) is **not** a goal.
+- **Leakage barrier is a hard gate.** `acquire`/`plan_only` REFUSE any range overlapping
+  `[2026-11-30, 2026-12-19)` unless `authorize_forward_window=True` (and then require `as_of` ≥ the window close).
+  Dev/test must use past windows; the forward-window outcome must stay away from the evaluator until the window closes.
+
 ## 🟢 TIM release CLI — sharp edges for operators (GFX-TIM-GO2D-RELEASE-CLI-WORKFLOW / ADR-0127, 2026-11-26)
 
 - **DARK; it never signs.** `tools/tim_release_cli.py` adds no signing primitive (producer signs; TIM verifies —
