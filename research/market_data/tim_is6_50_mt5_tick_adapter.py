@@ -18,9 +18,9 @@ Design (fail-closed; a narrow transport, not a policy layer):
     exceeding the cap sets ``truncated=1`` so the caller fails closed (ticks are NEVER silently dropped).
   * **Sealed EURUSD window** — a EURUSD interval overlapping the registered forward window is refused here too
     (defense in depth), so no real read can touch the sealed window even if the adapter is driven directly.
-  * **Broker-server <-> UTC time** — MT5 reports a tick's ``time_msc`` in BROKER-SERVER time (evidenced:
-    ``docs/evidence/broker_timezone_evidence_v1.md`` summer UTC+3; ``..._v2_winter.md`` winter UTC+2 for the
-    observed demo). The offset is DST-dependent and PER-BROKER, so it is NEVER hardcoded: an explicit,
+  * **Broker-server <-> UTC time** — MT5 reports a tick's ``time_msc`` in BROKER-SERVER time (the seasonal,
+    DST-dependent, per-broker offset is evidenced in ``docs/evidence/broker_timezone_evidence_v1.md`` and
+    ``..._v2_winter.md`` — this module cites no numeric offset). It is NEVER hardcoded: an explicit,
     evidence-sourced ``server_utc_offset_seconds`` is REQUIRED. The adapter maps UTC request bounds -> server
     wall-clock for the MT5 call and each returned ``time_msc`` -> true UTC. A span that would cross a DST change
     needs a per-interval offset and is the caller's responsibility (one offset is applied uniformly here).
