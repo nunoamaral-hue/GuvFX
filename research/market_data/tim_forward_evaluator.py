@@ -52,9 +52,10 @@ Authoritative training slice (addendum 01, Sponsor-confirmed 2026-11-28):
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
-from typing import Iterable, Mapping, Sequence
+from typing import Callable, Iterable, Mapping, Sequence
 
 # --------------------------------------------------------------------------- #
 # Frozen authorities (pinned; see module docstring)                            #
@@ -146,6 +147,18 @@ class UnknownDatasetError(EvaluatorError):
 
 class DegenerateFitError(EvaluatorError):
     """The ridge normal-equations system was singular (fail closed, never silent)."""
+
+
+class MissingDatasetDigestError(EvaluatorError):
+    """No training-slice digest was supplied / could be computed (fail closed)."""
+
+
+class EvidenceManifestError(EvaluatorError):
+    """An evidence manifest does not identify the reviewed/tested commit."""
+
+
+class ManifestDigestMismatchError(EvaluatorError):
+    """The computed canonical-parquet file digest disagrees with the release manifest."""
 
 
 # --------------------------------------------------------------------------- #
@@ -242,8 +255,17 @@ def validate_config(config: Mapping | None) -> dict:
 
 
 def assert_authoritative_training_digest(digest: str) -> None:
-    """Pin the training slice to 99d9912f; reject the superseded 2644eb08."""
-    d = (digest or "").lower()
+    """Pin the training slice to 99d9912f; reject missing, superseded, or unknown.
+
+    Fail closed: an absent/blank digest is rejected first, so a governed run can
+    never evaluate an un-pinned slice.
+    """
+    d = (digest or "").strip().lower()
+    if not d:
+        raise MissingDatasetDigestError(
+            "training-slice digest is missing/blank; the governed path must "
+            "compute it from the approved parquet before evaluation"
+        )
     if d == SUPERSEDED_TRAINING_PARQUET_SHA256:
         raise SupersededDatasetError(
             "training slice 2644eb08 is SUPERSEDED (pre-correction); "
@@ -798,3 +820,193 @@ def load_bars_from_parquet(path: str) -> list:
     for ts, close in rows:
         bars.append(Bar(ts=int(calendar.timegm(ts.timetuple())), close=float(close)))
     return bars
+
+
+# --------------------------------------------------------------------------- #
+# Governed forward path (computes + enforces the digest) + evidence guard      #
+# --------------------------------------------------------------------------- #
+
+def compute_training_slice_digest(path: str) -> str:
+    """Stream the SHA-256 of the training-slice canonical-parquet FILE BYTES.
+
+    CONFIRMED semantics: the authoritative ``99d9912f`` is the SHA-256 of the
+    canonical-parquet FILE (exact bytes) — the value the approved release
+    manifest binds as ``files[logical_role=canonical_parquet].digest.value``
+    (algorithm sha256), cross-checked by the quality-coverage
+    ``canonical_file.sha256`` and bound (with the manifest digest) by the READY
+    marker + signature. It is NOT an encoding-independent row digest: a
+    re-encoded parquet of the same rows is a different file with a different
+    digest, so the manifest pins one byte-exact file. The governed path computes
+    this itself and never trusts a caller-supplied digest. Bulk data lives
+    outside the repo; the path is configuration.
+    """
+    if not path:
+        raise MissingDatasetDigestError(
+            "governed path requires a training-slice parquet path"
+        )
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def canonical_parquet_digest_from_manifest(manifest: Mapping) -> str:
+    """Return the sha256 the approved release manifest binds to its single
+    canonical-parquet file (``files[logical_role=canonical_parquet].digest.value``).
+
+    This is the manifest field that ``99d9912f`` must equal. Fail closed unless
+    exactly one canonical_parquet file is present with a 64-hex sha256 digest.
+    """
+    if not isinstance(manifest, Mapping):
+        raise ManifestDigestMismatchError("release manifest must be a mapping")
+    files = [
+        f for f in (manifest.get("files") or [])
+        if isinstance(f, Mapping) and f.get("logical_role") == "canonical_parquet"
+    ]
+    if len(files) != 1:
+        raise ManifestDigestMismatchError(
+            "release manifest must carry exactly one canonical_parquet file"
+        )
+    digest = files[0].get("digest") or {}
+    algorithm = str(digest.get("algorithm") or "").lower()
+    value = str(digest.get("value") or "").strip().lower()
+    if algorithm != "sha256" or len(value) != 64 or any(
+        c not in "0123456789abcdef" for c in value
+    ):
+        raise ManifestDigestMismatchError(
+            "canonical_parquet digest must be a sha256 (algorithm + 64-hex value)"
+        )
+    return value
+
+
+def verify_training_slice_against_manifest(parquet_path: str, manifest: Mapping) -> str:
+    """Compute the canonical-parquet FILE digest and require it to equal the
+    digest the approved release manifest binds. Returns the digest; raises on
+    mismatch. Ties the evaluated slice to the approved release record, not just
+    the hard-coded constant."""
+    computed = compute_training_slice_digest(parquet_path)
+    bound = canonical_parquet_digest_from_manifest(manifest)
+    if computed != bound:
+        raise ManifestDigestMismatchError(
+            "computed canonical-parquet file digest does not match the release "
+            "manifest's bound canonical_parquet digest"
+        )
+    return computed
+
+
+def _read_training_slice(path: str) -> tuple:
+    """Read the training-slice parquet ONCE; return ``(raw_bytes, sha256_hex)``.
+
+    The governed path reads the external file exactly here, and derives BOTH the
+    digest (what is verified) and the bars (what is used) from this single
+    in-memory copy — so the bytes loaded are provably the bytes verified against
+    99d9912f. Nothing downstream re-reads the path, which closes the
+    verify-then-load replacement window (TOCTOU): a swap of the on-disk file after
+    this read cannot change what is pinned or what is evaluated.
+    """
+    if not path:
+        raise MissingDatasetDigestError(
+            "governed path requires a training-slice parquet path"
+        )
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    return raw, hashlib.sha256(raw).hexdigest()
+
+
+def _load_bars_from_bytes(raw: bytes) -> list:
+    """Parse M1 bars from in-memory parquet bytes. duckdb reads from a private
+    temp file that WE write with exactly these verified bytes — never the caller's
+    path again — so the parsed bars derive from the pinned bytes."""
+    import os
+    import tempfile
+
+    fd, tmp = tempfile.mkstemp(suffix=".parquet")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw)
+        return load_bars_from_parquet(tmp)
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def evaluate_forward_governed(
+    training_parquet_path: str,
+    test_bars: Sequence[Bar],
+    *,
+    test_digest: str,
+    config: Mapping | None = None,
+    bytes_loader: Callable[[bytes], list] | None = None,
+    release_manifest: Mapping | None = None,
+    code_revision: str | None = None,
+) -> dict:
+    """Governed forward evaluation: read the training-slice parquet ONCE, ENFORCE
+    the authoritative 99d9912f pin on those exact bytes, then load the bars from
+    the SAME bytes — so the bytes loaded are provably the bytes verified (no
+    verify-then-load replacement / TOCTOU).
+
+    Enforcement is NOT optional on this path (unlike ``evaluate_forward``'s
+    opt-in ``enforce_authoritative_training`` flag): a missing, superseded, or
+    unknown slice fails closed here. When a ``release_manifest`` is supplied, the
+    computed digest is additionally required to equal the manifest's bound
+    canonical_parquet digest (ties the slice to the approved release), compared
+    against the single-read digest (no extra path read). ``bytes_loader`` parses
+    bars from the verified in-memory bytes (default: a duckdb read of a private
+    temp file holding exactly those bytes); it is NEVER handed the caller's path.
+    ``code_revision`` binds the evidence to the revision tested. The frozen
+    protocol, thresholds, costs and forward window are unchanged.
+    """
+    raw, training_digest = _read_training_slice(training_parquet_path)
+    if release_manifest is not None:
+        bound = canonical_parquet_digest_from_manifest(release_manifest)
+        if training_digest != bound:
+            raise ManifestDigestMismatchError(
+                "computed canonical-parquet file digest does not match the release "
+                "manifest's bound canonical_parquet digest"
+            )
+    assert_authoritative_training_digest(training_digest)  # fail closed on the pin
+    loader = bytes_loader if bytes_loader is not None else _load_bars_from_bytes
+    training_bars = loader(raw)  # the SAME bytes that were hashed + pinned
+    result = evaluate_forward(
+        training_bars,
+        test_bars,
+        training_digest=training_digest,
+        test_digest=test_digest,
+        config=config,
+        enforce_authoritative_training=True,
+    )
+    result["governed"] = {
+        "path": "evaluate_forward_governed",
+        "training_digest_computed": training_digest,
+        "training_digest_semantics": "canonical_parquet_file_sha256",
+        "bytes_verified_equals_loaded": True,
+        "single_read": True,
+        "manifest_bound": release_manifest is not None,
+        "authoritative_enforced": True,
+        "code_revision": code_revision,
+    }
+    return result
+
+
+def validate_evidence_manifest(manifest: Mapping) -> dict:
+    """Fail closed unless the evidence manifest identifies the tested commit.
+
+    Governance (handoff rule): evidence must bind to a specific reviewed
+    revision; a null/blank ``head_commit`` is rejected, as is a non-hex id.
+    """
+    if not isinstance(manifest, Mapping):
+        raise EvidenceManifestError("evidence manifest must be a mapping")
+    head = str(manifest.get("head_commit") or "").strip().lower()
+    if not head:
+        raise EvidenceManifestError(
+            "evidence manifest must identify the tested commit "
+            "(head_commit is null/blank)"
+        )
+    if len(head) < 7 or any(c not in "0123456789abcdef" for c in head):
+        raise EvidenceManifestError(
+            "evidence manifest head_commit must be a hex commit id (>= 7 chars)"
+        )
+    return dict(manifest)
