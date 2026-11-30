@@ -1,5 +1,15 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ TIM IS6FX #50 ONE-TIME SEALED OPENING CAPTURE (2026-11-30; GFX-TIM-IS6-50-SEAL; repository + synthetic fixtures PR)
+A precautionary, read-only, one-time SEALED capture of the OPENING bars of the sealed EURUSD forward window, built
+on the EXISTING count-based `/mt5/snapshots/rates` through a bounded position adapter — SEPARATE from the post-close
+acquisition engine and the evaluator. New `tim_is6_50_sealed_capture.py` + `tim_is6_50_sealed_store.py` + an opt-in
+read-only identity echo on the rates route (Amber, authorized, NOT rolled out). 38 stdlib fixtures green. Off main
+`20edcc2b` on `feat/tim-is6-50-sealed-capture`; DARK. **One bounded next action:** drive CI to terminal at the full
+head, then Sponsor review of the PR **and** the separate live-capture approval
+(`docs/TIM_IS6_50_SEALED_CAPTURE.md` §4). STOP before merge, deployment, live identity/rates calls, real storage
+writes; scheduling off; window sealed.
+
 ## ★ BENCHMARK/REPLAY FOUNDATION — FROZEN-LEDGER METRIC PARITY + ORDER-STATE RECONCILIATION (2026-11-29; GuvFX-TIM roadmap; ADR-0136; ADDITIVE)
 Two pure-Python, float-free modules: `metric_parity.py` (frozen event ledger → equity/net-return/max-drawdown; path-independent replay from a checkpoint; hand-calc + pinned digest) and `order_state.py` (intent/order/ack/fill reconciliation; idempotent/order-independent/resumable; partial fills, duplicates, out-of-order, restart; pinned digest). Fixtures under `tests/fixtures/market_data/{metric_parity,order_state}/`; 10 + 13 tests green; foundations (141 + 35) unaffected. Additive CI steps in `market-data-foundation` (Amber). Off main on `feat/tim-benchmark-replay-fixtures`; DARK; no PR. **One bounded next action:** record these surfaces (with ADR-0135/0136) as governance decisions and get Sponsor review before any merge; STOP before merge. Calibration against separately-authorised broker records + matched quote ticks, and true avg-cost PnL, are later packets.
 

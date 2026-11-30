@@ -1648,7 +1648,28 @@ def process_job(job: Dict) -> None:
 # =============================================================================
 
 
-def fetch_ohlc_rates(symbol: str, timeframe: str, count: int, start_pos: int = 0) -> Dict[str, Any]:
+def build_rates_identity_echo(account_info) -> Dict[str, Any]:
+    """Read-only identity echo for GET /mt5/snapshots/rates?bind_identity=1 (GFX-TIM-IS6-50-SEAL safeguard).
+
+    Returns the OBSERVED (account_login, account_server, trade_mode) of the terminal that served the rates, so a
+    governed read-only caller can bind EACH rates page to the same exact account/terminal it verified via
+    /mt5/snapshots/account. Mirrors fetch_account_snapshot's identity fields and adds NOTHING executable. The echo
+    is OPT-IN: without bind_identity=1 the rates response is byte-for-byte unchanged (behaviour-preserving)."""
+    return {
+        "account_login": str(getattr(account_info, "login", "") or ""),
+        "account_server": str(getattr(account_info, "server", "") or ""),
+        "trade_mode": getattr(account_info, "trade_mode", None),
+    }
+
+
+def parse_bind_identity(params: Dict) -> bool:
+    """True iff the rates request opted into the read-only identity echo (bind_identity in {1,true,yes})."""
+    raw = str(params.get("bind_identity", ["0"])[0]).strip().lower()
+    return raw in ("1", "true", "yes")
+
+
+def fetch_ohlc_rates(symbol: str, timeframe: str, count: int, start_pos: int = 0,
+                     bind_identity: bool = False) -> Dict[str, Any]:
     """
     Fetch OHLC rates from MT5.
 
@@ -1657,6 +1678,9 @@ def fetch_ohlc_rates(symbol: str, timeframe: str, count: int, start_pos: int = 0
         timeframe: Timeframe string (H4, D1, etc.)
         count: Number of bars to fetch (max 1000)
         start_pos: Starting position offset (0 = most recent)
+        bind_identity: when True, attach a READ-ONLY identity echo (account_login/account_server/trade_mode) so a
+            governed caller can bind each page to the verified terminal. Fails closed if identity is unavailable.
+            Default False keeps the response byte-for-byte unchanged.
 
     Returns:
         Dict with ok, data, and metadata
@@ -1715,13 +1739,21 @@ def fetch_ohlc_rates(symbol: str, timeframe: str, count: int, start_pos: int = 0
                 "tick_volume": int(rate[5]),
             })
 
-        return {
+        response = {
             "ok": True,
             "symbol": symbol,
             "timeframe": timeframe,
             "count": len(data),
             "data": data,
         }
+        if bind_identity:
+            # READ-ONLY identity echo (opt-in): bind each rates page to the verified terminal. Fail closed if the
+            # account identity cannot be read, so a caller never treats unbound rates as bound.
+            acc = mt5.account_info()
+            if acc is None:
+                return {"ok": False, "error": "account_identity_unavailable"}
+            response.update(build_rates_identity_echo(acc))
+        return response
 
     finally:
         mt5.shutdown()
@@ -3400,6 +3432,7 @@ class OHLCRequestHandler(BaseHTTPRequestHandler):
         timeframe = params.get("timeframe", ["H4"])[0].upper()
         count_str = params.get("count", ["300"])[0]
         start_pos_str = params.get("start_pos", ["0"])[0]
+        bind_identity = parse_bind_identity(params)
 
         # Validate required params
         if not symbol:
@@ -3414,7 +3447,7 @@ class OHLCRequestHandler(BaseHTTPRequestHandler):
             return
 
         # Fetch OHLC data
-        result = fetch_ohlc_rates(symbol, timeframe, count, start_pos)
+        result = fetch_ohlc_rates(symbol, timeframe, count, start_pos, bind_identity=bind_identity)
 
         if result.get("ok"):
             self._send_json_response(result)

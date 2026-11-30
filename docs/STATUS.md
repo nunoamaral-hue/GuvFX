@@ -1,5 +1,20 @@
 # GuvFX — Project Status
 
+> **2026-11-30 — TIM IS6FX #50 one-time SEALED opening-portion capture (GFX-TIM-IS6-50-SEAL; repository +
+> synthetic fixtures only; DARK; off main `20edcc2b` on `feat/tim-is6-50-sealed-capture`; STOP before merge).**
+> Precautionary read-only capture of the OPENING bars of the sealed EURUSD forward window
+> `[2026-11-30 … 2026-12-19)`, via the EXISTING count-based `/mt5/snapshots/rates` through a bounded position
+> adapter — SEPARATE from the post-close acquisition engine and the evaluator; the leakage barrier is preserved.
+> New `research/market_data/tim_is6_50_sealed_capture.py` (identity bracket before/per-page/after; explicit
+> minute-aligned EXCLUSIVE cutoff; overlapping minute-keyed pages ≤1000 rows / ≤64 pages / explicit timeout /
+> zero failed; dedupe + conflict + calendar-reconciled coverage) and `…_sealed_store.py` (write-once/atomic;
+> capture-identity-only writer; evaluator/researcher blocked from rows until window close; verify-without-rows;
+> metadata-only receipts; quarantine preserves prior). Part-1 safeguard: an OPT-IN read-only identity echo on the
+> rates route (`bind_identity=1`; default byte-identical) — Amber decision authorized by the packet, NOT rolled
+> out. **Tests:** 34 + 4 = 38, stdlib-only, no network/MT5/broker/evaluator. **DARK:** no live identity or rates
+> call, no real storage write, no schedule, no evaluator run, no forward-window bar accessed. Live capture needs
+> separate Sponsor approval (`docs/TIM_IS6_50_SEALED_CAPTURE.md` §4).
+
 > **2026-11-29 — TIM backend build-context fixes + release image proof re-run (GuvFX-TIM; ADR-0138; ADDITIVE;
 > repository + isolated build; DARK; STOP before merge).** On `fix/tim-backend-build-context` (base = #715
 > `1e06c134`; new PR stacked on #715). Corrected every forward-looking backend build command still using the

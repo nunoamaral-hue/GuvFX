@@ -2,6 +2,22 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟢 TIM IS6FX #50 sealed capture — sharp edges (GFX-TIM-IS6-50-SEAL, 2026-11-30)
+
+- **Retrievability is UNVERIFIED.** Host M1 retention is unmeasured; `copy_rates_from_pos` only returns synced
+  history. The capture's own coverage verdict (calendar-reconciled) is what reveals whether 30 Nov bars are
+  retrievable — do NOT represent the opening bars as recoverable until that verdict passes.
+- **Rates identity echo is OPT-IN and NOT rolled out.** Per-page binding only takes effect once the bridge change
+  is deployed AND the caller passes `bind_identity=1`. Until then, bind via the before/after `/mt5/snapshots/account`
+  bracket and a single transport; a wrong-bridge rates call without the echo is undetectable per-page.
+- **Adapter transport contract is documented, fixture-only.** The real reader must map an ok:false "no rates" at a
+  deep position to end-of-history (empty), and a timeout/5xx to a TransportError (a failed page; zero tolerated).
+  This mapping is exercised only by the synthetic transport here.
+- **Coverage needs an APPROVED pinned calendar.** `capture()` fails closed if `calendar_id` is not an approved pin
+  (`tim_calendar_pin_store`); the operator must supply the registered #50 EURUSD session calendar at run time.
+- **`tim_is6_50_acquisition` is unmerged (#708).** This path deliberately does NOT import it; shared window/binding
+  constants are duplicated and should be unified if/when #708 lands.
+
 ## 🟢 Research Library — sharp edges (GFX-TIM-RESEARCH-LIBRARY / ADR-0133, 2026-11-29)
 
 - **Independent of #709 by design.** The Library emits a Strategy Lab spec-submission PAYLOAD (origin=library +
