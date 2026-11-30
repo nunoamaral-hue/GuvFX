@@ -98,3 +98,39 @@ independently, so the first pilot does not block on #708.
    approve the calendar into the operational pin store. The signing gate refuses until then.
 2. **PR #708 current** — for the acquisition-engine companion adoption.
 3. **Real retrieval / operational signing** — Sponsor-gated, out of this packet.
+
+## 7. Concrete bridge reader (ADR-0142) — the host does NOT implement `copy_rates_range`
+
+A read-only inspection of the deployed bridge contract (repository code + architecture/contract docs; **no
+endpoint was called**) found that the `:8807` bridge **does not implement** `POST /mt5/history/rates/export`
+(`copy_rates_range`). Its real market-data surface is the **count-based** `/mt5/snapshots/account` +
+`/mt5/snapshots/rates` (`copy_rates_from_pos`, opt-in `bind_identity=1` echo), for which
+`research/market_data/tim_is6_50_live_bridge_transport.py` is the concrete reviewed HTTP client.
+
+The smallest reviewed change is therefore a **client-side reader adapter** (no new bridge route):
+`research/market_data/tim_is6_50_bridge_reader.py` — `Is6Live50BridgeReader` maps that count-based transport into
+the pilot's `probe_identity()` / `export_rates(copy_rates_range)` contract (bounded newest→oldest paging,
+per-page identity echo, in-window completed bars only, fail-closed throughout). Proven end to end against a fake
+in-process bridge in `tests/test_tim_is6_50_bridge_reader.py`.
+
+**Manual invocation on the approved runner (Sponsor-gated; NOT performed here):**
+
+```python
+from research.market_data import tim_is6_50_bridge_reader as BR
+from research.market_data import tim_is6_50_xauusd_pilot as PILOT
+from research.market_data import tim_instrument_registry as REG
+
+# The operator wires the live transport to the :8807 origin. The agent token comes from the bridge launch
+# context — never a CLI argument or a log. expected_login is the pinned Live #50 login (config; compared
+# constant-time, never persisted). This constructs nothing on the network until a method is called.
+reader = BR.make_live_bridge_reader(base_url="http://<:8807 origin>", agent_token=<from launch context>,
+                                    timeout_s=15.0, spec=REG.XAUUSD, expected_login=<pinned #50 login>)
+
+result = PILOT.acquire_pilot_batch(reader)      # enforces the exact window BEFORE any network call
+PILOT.require_complete_window(result)           # all 240 minutes; missing surfaced, not filled
+# then: normalise result["bars"] -> candidate Parquet -> PILOT.stage_coverage_evidence(...) for PM review;
+# only AFTER gold-calendar approval + passing validation: PILOT.release_signing_request(...).
+```
+
+The `#708` acquisition engine's `--reader package.module:factory` can wrap the same adapter via a zero-arg
+factory that reads the base URL / token / login from the bridge launch context.

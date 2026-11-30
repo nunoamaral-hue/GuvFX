@@ -266,6 +266,10 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_tim_is6_50_xauusd_pilot.py' -v
 
+      - name: GUVFX-TIM IS6FX #50 bridge reader (ADR-0142; count-based /mt5/snapshots/* -> copy_rates_range adapter for the #734 pilot, window gate before any network call, Live #50 + XAUUSD.std binding, snapshot/page identity mismatch + conflicting overlap + page cap fail closed, staging while calendar pending, signing gate; fake in-process bridge, synthetic data)
+        run: |
+          python -m unittest discover -s tests -p 'test_tim_is6_50_bridge_reader.py' -v
+
       - name: GUVFX-TIM frozen-ledger metric parity (ADR-0136; hand-calculated equity/net-return/max-drawdown, path-independent replay from a checkpoint, pinned digest; pure Python, synthetic data)
         run: |
           python -m unittest discover -s tests -p 'test_market_data_metric_parity.py' -v
