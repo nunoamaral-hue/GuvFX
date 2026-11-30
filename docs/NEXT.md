@@ -26,6 +26,20 @@ drive required CI to terminal at the full head, then Sponsor `GO — merge PR`; 
 (deliverable 2) and the continuous discovery loop (deliverable 3) then build on this subsystem's spec + registry
 interfaces.
 
+## ★ TIM IS6FX #50 READ-ONLY M1-RATES ACQUISITION TOOL (2026-11-28; GFX-TIM-IS6-50-ACQ; repository + CI PR; fixture-only; NO live acquisition)
+Reviewed, read-only, transport-injected acquisition engine for the preregistered forward test (c18b3f49…,
+addendum GFX-TIM-IS6-50-FWD-MEANREV-ADDENDUM-01). Pins exact identity (`mt5_is6_live_50` / `guvfx_account_50` /
+`IS6Technologies-Live` / EURUSD(.std) / M1 / bid_ohlc / bid), fails closed on ANY mismatch (probe before+after +
+per-page response identity), completed-bar anchoring, bounded overlap-by-one paging with dedupe/conflict, coverage
+gates (≥15000 bars AND ≥10 trading days ≥600), PIT chain, immutable atomic landing + quarantine, and an
+`acquisition_watermark_v1`. Raw NDJSON matches `tim_session_release_builder._ndjson`. Reuses the v2 contracts +
+`agent_client`/`storage`/`config`; import-clean (no MetaTrader5/HTTP). `tests/test_tim_is6_50_acquisition.py`: 26 OK
+(stdlib, fixture-only, forward window absent). 7-file diff; migration-free; DARK. Details + cache-retention finding in
+`docs/TIM_IS6_50_ACQUISITION.md`. **One bounded next action:** drive required CI to terminal at the full head, then
+Sponsor review. STOP before merge. Live collection is separately Red-gated and blocked on the host-side
+`copy_rates_range` range endpoint + identity probe (unbuilt).
+
+
 ## ★ TIM FIRST GOVERNED RELEASE — OPERATIONAL CLI WORKFLOW (2026-11-26; GFX-TIM-GO2D-RELEASE-CLI-WORKFLOW; ADR-0127; repository + CI PR)
 GO #2d continuation (deadline mode). Four fail-closed, value-blind CLI entry points (`tools/tim_release_cli.py`:
 build / assemble / publish / validate) turn the merged in-process GO #2d proof into the real producer↔consumer

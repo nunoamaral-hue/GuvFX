@@ -25,6 +25,7 @@ governance-check: secret-scan
 	python3 -m unittest discover -s tests -p 'test_tim_release_signing_v3.py'
 	python3 -m unittest discover -s tests -p 'test_tim_operational_key_pin.py'
 	python3 -m unittest discover -s tests -p 'test_tim_signing_cross_repo_lock.py'
+	python3 -m unittest discover -s tests -p 'test_tim_is6_50_acquisition.py'
 
 backend-test:
 	@if [ -f backend/manage.py ]; then \
