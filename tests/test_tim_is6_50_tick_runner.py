@@ -179,6 +179,14 @@ class TestInputValidation(unittest.TestCase):
         with self.assertRaises(TX.BoundsError):
             runner([srv(100)], max_span_seconds=0)
 
+    def test_malformed_now_and_not_after_surface_as_boundserror(self):
+        # a malformed now_utc / not_after_utc fails closed as BoundsError (a TickExportError), not a raw
+        # ContractError -> caught by main()'s TickExportError handler (REFUSED/rc=2), uniform with step-1 bounds.
+        with self.assertRaises(TX.BoundsError):
+            runner([srv(100)], now_utc="not-a-date")
+        with self.assertRaises(TX.BoundsError):
+            runner([srv(100)], not_after_utc="not-a-date")
+
     def test_disabled_call_still_validates_inputs(self):
         # a DISABLED call with a non-historical end still RAISES (validation precedes the gate).
         with self.assertRaises(RUN.HistoricalOnlyError):

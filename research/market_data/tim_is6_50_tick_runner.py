@@ -69,12 +69,15 @@ def run_historical_tick_export(
     if not (start_sec < end_sec):
         raise BoundsError("half-open [start, end) requires start < end")
     # -- 2. HISTORICAL-ONLY: end at or before the sealed window open (all symbols) AND not in the future -------
-    sealed_sec = QC._epoch_instant(not_after_utc, "not_after", "runner")
+    try:   # surface a malformed not_after_utc/now_utc uniformly as BoundsError (a TickExportError), like step 1
+        sealed_sec = QC._epoch_instant(not_after_utc, "not_after", "runner")
+        now_sec = (QC._epoch_instant(now_utc, "now_utc", "runner") if now_utc is not None
+                   else _dt.datetime.now(_dt.timezone.utc).timestamp())
+    except QC.ContractError as exc:
+        raise BoundsError(str(exc)) from exc
     if end_sec > sealed_sec:
         raise HistoricalOnlyError(
             f"historical-only: end_utc must be at or before {not_after_utc} (sealed forward window open)")
-    now_sec = (QC._epoch_instant(now_utc, "now_utc", "runner") if now_utc is not None
-               else _dt.datetime.now(_dt.timezone.utc).timestamp())
     if end_sec > now_sec:
         raise HistoricalOnlyError("historical-only: end_utc must not be in the future")
     # -- 3. bounded span ---------------------------------------------------------------------------------------
