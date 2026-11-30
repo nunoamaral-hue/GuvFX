@@ -27,8 +27,10 @@ The capture host and sealed-destination filesystem are not pinned by committed c
    the same PR.
 2. **Application boundary** `tim_is6_50_sealed_read_authority`: `IdentityRoleRegistry` (authenticated principal →
    reader role; fail-closed on unknown) and `SealedReadAuthority.read_rows` (resolves the current authenticated
-   principal via an injected `principal_provider`, derives the role, and reads at a **trusted clock** via an
-   injected `clock_provider`). The read path exposes **neither a role nor a time argument**, so a blocked
+   principal via an injected `principal_provider` — default: the OS account of the **effective UID** via a trusted
+   `pwd` lookup, **not** `$LOGNAME`/`$USER`, so the environment cannot spoof the identity — derives the role, and
+   reads at a **trusted clock** via an injected `clock_provider`; an unresolved principal/clock fails closed). The
+   read path exposes **neither a role nor a time argument**, so a blocked
    principal can assert neither an alternate role nor a post-close instant. The barrier therefore holds at two
    layers — OS ACLs on the sealed root AND this application boundary.
 3. **One-shot runner** `tim_is6_50_sealed_runner`: a manual, non-scheduled entrypoint around `capture()` requiring

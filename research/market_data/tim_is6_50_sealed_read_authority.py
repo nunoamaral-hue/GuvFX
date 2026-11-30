@@ -8,8 +8,9 @@ service principal -- never from caller input:
     unmapped principal resolves to NOTHING -> the store denies it (deny-unknown). Only roles the store recognises
     (``capture`` + the blocked ``evaluator``/``researcher``/``release_builder``) may be registered.
   * ``SealedReadAuthority.read_rows`` resolves the CURRENT authenticated principal via an injected
-    ``principal_provider`` (default: the OS user the process runs as), derives the role through the registry, and
-    reads at the TRUSTED current time from an injected ``clock_provider`` (default: the system UTC clock). It
+    ``principal_provider`` (default: the OS account of the EFFECTIVE UID via a trusted ``pwd`` lookup -- NOT
+    ``$LOGNAME``/``$USER``), derives the role through the registry, and reads at the TRUSTED current time from an
+    injected ``clock_provider`` (default: the system UTC clock). An unresolved principal/clock fails closed. It
     exposes NEITHER a role NOR a time argument, so a blocked principal cannot read rows by supplying an alternate
     role nor by asserting a post-close clock, and an unknown identity cannot read at all.
 
@@ -23,7 +24,7 @@ from __future__ import annotations
 
 from typing import Callable, Mapping
 
-from .tim_is6_50_sealed_store import READER_ROLES, SealedStore
+from .tim_is6_50_sealed_store import READER_ROLES, SealedAccessDenied, SealedStore
 
 
 class ReadAuthorityError(RuntimeError):
@@ -63,10 +64,15 @@ class IdentityRoleRegistry:
 
 
 def _default_principal_provider() -> str:
-    """The authenticated OS identity the process runs as. In deployment each service identity runs as its own OS
-    account, so this returns that account. Never caller-supplied."""
-    import getpass
-    return getpass.getuser()
+    """The authenticated OS identity, resolved from the EFFECTIVE UID via a TRUSTED OS lookup (``pwd``) -- NOT from
+    ``$LOGNAME``/``$USER``/``$USERNAME`` (which a caller can set, e.g. ``getpass.getuser`` would honour them). In
+    deployment each service identity runs as its own OS account, so this returns that account's name.
+
+    Raises on a platform without POSIX uid semantics (e.g. Windows, which must inject its own trusted provider) or
+    an unresolvable uid; ``SealedReadAuthority.read_rows`` turns any such failure into a fail-closed denial."""
+    import os
+    import pwd  # POSIX-only; ModuleNotFoundError on Windows -> fail closed (inject a trusted provider there)
+    return pwd.getpwuid(os.geteuid()).pw_name
 
 
 def _default_clock_provider() -> str:
@@ -98,8 +104,13 @@ class SealedReadAuthority:
     def read_rows(self, *, artifact_key: str) -> bytes:
         """Return sealed payload bytes iff the CURRENT authenticated principal's derived role is permitted at the
         TRUSTED current time. There is NO role argument AND NO time argument, so a blocked principal can assert
-        neither an alternate role nor a post-close clock; an unknown identity is denied. Fail closed."""
-        principal = self._principal_provider()
-        now_utc = self._clock_provider()
+        neither an alternate role nor a post-close clock. If the principal or the clock cannot be resolved from
+        their trusted sources, the read is DENIED (unresolved identity -> fail closed); an unregistered identity is
+        denied by the registry. Fail closed throughout."""
+        try:
+            principal = self._principal_provider()
+            now_utc = self._clock_provider()
+        except Exception as exc:  # unresolved identity / clock -> deny, never leak
+            raise SealedAccessDenied("reader identity or clock could not be resolved from a trusted source") from exc
         return self._store.read_payload(reader_principal=principal, role_resolver=self._registry.role_for,
                                         artifact_key=artifact_key, now_utc=now_utc)

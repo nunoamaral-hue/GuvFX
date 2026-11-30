@@ -149,5 +149,62 @@ class TestSealedReadAuthority(unittest.TestCase):
                 auth.read_rows(artifact_key="k")
 
 
+class TestLinuxPrincipalResolution(unittest.TestCase):
+    """The default principal comes from the EFFECTIVE UID via a trusted pwd lookup, so setting LOGNAME/USER cannot
+    change the resolved identity or its role; an unresolved identity fails closed. The trusted clock is preserved."""
+
+    def _save_env(self, keys):
+        return {k: os.environ.get(k) for k in keys}
+
+    def _restore_env(self, saved):
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    @unittest.skipUnless(hasattr(os, "geteuid"), "POSIX effective uid required")
+    def test_default_provider_ignores_LOGNAME_and_USER(self):
+        import getpass
+        import pwd
+        real = pwd.getpwuid(os.geteuid()).pw_name
+        saved = self._save_env(("LOGNAME", "USER", "LNAME", "USERNAME"))
+        try:
+            for k in ("LOGNAME", "USER", "LNAME", "USERNAME"):
+                os.environ[k] = "svc_capture"              # try to spoof a different, more-privileged principal
+            self.assertEqual(RA._default_principal_provider(), real)   # trusted euid lookup IGNORES the env
+            self.assertEqual(getpass.getuser(), "svc_capture")         # the OLD resolver WOULD have been spoofed
+        finally:
+            self._restore_env(saved)
+
+    @unittest.skipUnless(hasattr(os, "geteuid"), "POSIX effective uid required")
+    def test_env_spoof_cannot_grant_a_different_role(self):
+        import pwd
+        st = seeded()
+        real = pwd.getpwuid(os.geteuid()).pw_name
+        reg = RA.IdentityRoleRegistry({real: "evaluator", "svc_capture": "capture"})
+        saved = self._save_env(("LOGNAME", "USER", "LNAME", "USERNAME"))
+        try:
+            for k in ("LOGNAME", "USER", "LNAME", "USERNAME"):
+                os.environ[k] = "svc_capture"              # spoof the 'capture' principal via the environment
+            # default principal provider (trusted euid) + trusted clock: role stays the real uid's 'evaluator'.
+            self.assertEqual(RA.SealedReadAuthority(st, reg, clock_provider=lambda: POST).effective_role(),
+                             "evaluator")
+            with self.assertRaises(S.SealedAccessDenied):   # blocked role still denied pre-close despite the spoof
+                RA.SealedReadAuthority(st, reg, clock_provider=lambda: PRE).read_rows(artifact_key="k")
+        finally:
+            self._restore_env(saved)
+
+    def test_unresolved_identity_is_denied(self):
+        st = seeded()
+
+        def unresolved():
+            raise KeyError("uid not present in the password database")
+        auth = RA.SealedReadAuthority(st, RA.IdentityRoleRegistry({"x": "evaluator"}),
+                                      principal_provider=unresolved, clock_provider=lambda: POST)
+        with self.assertRaises(S.SealedAccessDenied):
+            auth.read_rows(artifact_key="k")
+
+
 if __name__ == "__main__":
     unittest.main()
