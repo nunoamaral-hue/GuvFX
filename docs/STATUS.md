@@ -15,6 +15,105 @@
 > call, no real storage write, no schedule, no evaluator run, no forward-window bar accessed. Live capture needs
 > separate Sponsor approval (`docs/TIM_IS6_50_SEALED_CAPTURE.md` §4).
 
+> **2026-11-29 — TIM backend build-context fixes + release image proof re-run (GuvFX-TIM; ADR-0138; ADDITIVE;
+> repository + isolated build; DARK; STOP before merge).** On `fix/tim-backend-build-context` (base = #715
+> `1e06c134`; new PR stacked on #715). Corrected every forward-looking backend build command still using the
+> `backend/` context to the **repo-root context** (`docker build -f backend/Dockerfile … .`, so `research/`
+> ships): `OPERATIONS_RUNBOOK.md`, `OPERATIONS_DASHBOARD.md`, `EMAIL_DEPLOYMENT_GUIDE.md`,
+> `T1_PRODUCTION_DARK_DEPLOYMENT_RUNBOOK.md`, `MT5_MONITORING_SCALE_DARK_DEPLOYMENT.md`,
+> `operations/hosted-workspace/DELIVERY_TRANSPORT_AND_DEPLOY_NOTES.md`,
+> `operations/broker-connectivity/ipr-deploy-package.md`. **Downstream:** the Wayond listener base
+> (`DEPLOY_ISOLATED.md`) now builds repo-root context AND rsyncs `research/`, so the listener (runs the Django
+> app) inherits the ledger. **Context hygiene:** `.dockerignore` now excludes `**/.env`, `*.env`, `*.key/*.pem/
+> *.p12/*.pfx`, `*.sqlite3/*.sqlite` — `COPY backend /app` would otherwise bake `backend/.env` into `/app/.env`.
+> Historical deploy log entries (STATUS/HANDOFF) retain the old command as a dated record (not rewritten). CI
+> builds no image, so this is verified by the release image proof below. No compose service has a `build:`
+> section. Repository changes only; STOP before merge/deploy; sealed EURUSD window untouched; #711 outside.
+
+> **2026-11-29 — TIM review + build/isolation/reproducibility verification; Study reproduction fix (GuvFX-TIM;
+> ADR-0139; ADDITIVE; repository + isolated build + synthetic fixtures; DARK; STOP before merge).** On
+> `feat/tim-realised-fill-study-api` (#715). Reconciled #713 `b19a65c0` / #714 `302cdf8e` / #715 (pre-fix
+> `ec9abd34`), all 5/5 green; reviewed in dependency order — ledger (`order_state`/`metric_parity`/`fill_ledger`)
+> and Study API clean against event identity, conflicting dups, partial fills, fees, open positions, restart
+> recovery, realised-only accounting, ownership, bounded validation, atomic + retry-safe submission.
+> **Reproducibility gap found + fixed:** the study persisted only `input_digest` (a hash that verifies a *copy*,
+> not recovers the input) and the scalar columns re-format `start_equity` (`DecimalField(…,5)`), so neither the
+> input nor the ledger digest was byte-reproducible from the row. Added `RealisedFillStudy.input_ref` — the exact
+> digest **preimage** retained verbatim (owner-scoped, size-bounded) — so a cold reader resolves it and recomputes
+> `input_digest`, the ledger digest and all four metrics byte-exact (new `test_reproduce_from_recovered_input`).
+> **12 Study-API tests OK**, 154 Django (backtests-integration + analytics-portfolio) OK, 184 research-venv
+> market-data OK, `manage.py check` clean. **Build-path finding:** `backend/Dockerfile` ships the ledger
+> (repo-root context) but several documented release commands still use `backend/` context (OPERATIONS_RUNBOOK:86,
+> OPERATIONS_DASHBOARD:57, EMAIL_DEPLOYMENT_GUIDE:50, T1 runbook:61, MT5-monitoring-dark-deploy:27, wayond-listener
+> base) — a `backend/`-context build omits `research/` and (since the package imports at URLconf load) would fail
+> to boot once #715 merges; the release command must change to repo-root context (Sponsor-gated). `input_ref`
+> amended into migration 0012 (still unmerged/DARK). DARK; sealed EURUSD window untouched; no merge.
+
+> **2026-11-29 — Durable realised-fill Study API + live-report isolation + backend-image packaging (GuvFX-TIM;
+> ADR-0138/0139; ADDITIVE; repository + synthetic fixtures; DARK; STOP before merge).** On
+> `feat/tim-realised-fill-study-api` (stacked on #714). **Packaging (ADR-0138, committed on #714):** the backend
+> image now builds from the repo-root context (`COPY research /research`), so `research.market_data` ships;
+> **image-level proof PASSED** (fresh container, no mount/shim — digest `sha256:ae98befd…`, import from
+> `/research/market_data/fill_ledger.py`, `manage.py check` clean, frozen fixture digest `3889a83c…` + net 371.00 /
+> max dd 305.00). Release build command changes to repo-root context (Sponsor-gated; not deployed). **Study API
+> (ADR-0139):** immutable `RealisedFillStudy` model (owner, unique idempotency key, input/ledger digests,
+> `realised_only_wac_v1` convention, evaluator version, provenance, four Decimal metrics); `submit_study`
+> (retry-safe, 409 conflict on key-reuse-with-different-input, size-bounded validation before save, atomic — no
+> partial record) + `get_study`; DRF `POST`/`GET /api/backtests/realised-fill-studies/`. **Isolation:**
+> `TradingAccount.is_research` (migration 0023) excluded by `owned_accounts`, so research/study trades never reach
+> live reports; `research_accounts` is the research scope. **API parity:** study (reloaded) / replay /
+> research-reporting all give net 371.00, max drawdown 305.00, final equity 100371.00, net return 0.371%. **11
+> Django tests** (idempotency, conflict, validation, partial-failure atomicity, ownership, parity, isolation);
+> `manage.py check` clean; portfolio + integration suites unaffected. Migrations backtests 0012 + trading 0023.
+> Dependency: #713→#714→this API PR. DARK; sealed EURUSD window untouched; no merge.
+
+> **2026-11-29 — Native ledger integration + metric parity through REAL entry points (GuvFX-TIM; ADR-0138; ADDITIVE;
+> repository + fixtures only; DARK; STOP before merge).** On `feat/tim-fills-ledger-parity` (#714), replacing the
+> ADR-0137 shim/seeded-row proof. **Namespace collision resolved natively:** `backend/research/__init__.py` extends
+> its package path to the repo-root `research`, so `import research.market_data` resolves in Django, replay tools and
+> CI with **no sys.modules/file-path shim** (backend's own `research` submodules unaffected). Two additive,
+> authenticated, owner-scoped entry points: `backtests.realised_fill_study.run_realised_fill_study` (Strategy Lab —
+> uses the evaluator's own `_max_drawdown`; provenance in the result) and
+> `trading.fill_ledger_ingest.ingest_realised_fill_ledger` (reporting — ingests the ledger into `Trade` rows,
+> idempotent, `source_stage=TEST`; the real `portfolio._closed_trade_stats` then computes). **Parity through the
+> three REAL entry points** on one fill stream: Strategy Lab / reporting / replay all give net **371.00**, max
+> drawdown **305.00**, final equity 100371.00, net return 0.371% (0.37% display). **9 Django tests** (ownership,
+> provenance, prior-report-semantics TEST∉LIVE, conflicting-dup reject, checkpoint recovery, idempotent re-ingest);
+> `manage.py check` clean; strategy_lab + portfolio suites unaffected. **Limits:** fill→Trade ingestion is a NEW
+> additive path (not the broker MT5 worker); no persistence/migration (result returned); flip/multi-ccy/MTM out of
+> v1. Stacked on #713→#714; DARK; sealed EURUSD window untouched; no merge.
+
+> **2026-11-29 — Fills → shared metrics ledger + application metric parity (GuvFX-TIM roadmap; ADR-0137; ADDITIVE;
+> repository + fixtures only; DARK; STOP before merge).** Branch `feat/tim-fills-ledger-parity`, **stacked on the
+> reviewed #713 head `b19a65c0`** (depends on #713; must not merge before it). `research/market_data/fill_ledger.py`
+> turns a reconciled fill stream into a versioned realised-P&L ledger (WAC cost basis, fee-at-close, open-position
+> exclusion, stable ids, provenance back to order/fill; `curve: realised_only`; float-free; pinned digest
+> `3889a83c…`). The SAME fill stream is proven to agree through the **three real application paths** at the same
+> boundaries: `metric_parity.compute_metrics` (replay), `backtests.strategy_lab._max_drawdown` (Strategy Lab's own
+> helper), and `analytics.portfolio._closed_trade_stats` over real `Trade` rows (reporting) — all give realised net
+> **371.00** and max drawdown **305.00** vs hand-calc; replay adds equity 100371.00 / net return 0.37%. **Tests:**
+> `test_market_data_fill_ledger.py` (13, pure Python) + `backtests/tests_metric_parity_integration.py` (4, Django,
+> real Trade rows). **Reported gaps:** the ledger lives in the repo-root `research` namespace pkg that the backend
+> `research` app shadows (test loads it via a `sys.modules` shim; prod needs the modules packaged/relocated);
+> Strategy Lab doesn't ingest fills end-to-end (only its drawdown helper is shared) and reporting consumes `Trade`
+> rows synthesised from the ledger — native consumption needs a ledger→Trade adapter + a fill-ingestion entry.
+> Flip + multi-currency deferred. Also folds #713 review fixes. DARK; sealed EURUSD window untouched; no merge.
+
+> **2026-11-29 — Benchmark/replay foundation: frozen-ledger metric parity + order-state reconciliation
+> (GuvFX-TIM roadmap; ADR-0136; ADDITIVE; repository + fixtures only; DARK; STOP before merge).** Off main on
+> `feat/tim-benchmark-replay-fixtures`, independent of #711 and the tick PR #712. Two pure-Python, dependency-free,
+> float-free modules. `research/market_data/metric_parity.py`: folds a **frozen event ledger** into an equity/peak
+> curve, net return and max drawdown (abs + ratio, Decimal, 1e-12 quantized); **path-independent** (full fold ==
+> replay resumed from a checkpoint) and matched to hand-calculated expectations; pinned digest `401da2e7…`.
+> `research/market_data/order_state.py`: reconciles intent/order/acknowledgement/fill events into order states,
+> positions and cash-basis realized PnL — **idempotent** (dup `event_id` ignored → no double-counted fills),
+> **order-independent** (folds in (time,sequence) order), **resumable** (restart recovery), status-monotonic,
+> overfill-rejecting; pinned digest `dbc4d515…`. Fixtures under `tests/fixtures/market_data/{metric_parity,
+> order_state}/`. **Tests:** `test_market_data_metric_parity.py` (10) + `test_market_data_order_state.py` (13), all
+> green; existing market-data (141) + research (35) foundations unaffected. **CI:** two additive discover steps in
+> `market-data-foundation` (Amber gate-touch — coverage only). **DARK:** no data source, no scheduling, sealed
+> EURUSD window untouched. QuantStats/Riskfolio NOT introduced (unauthorised deps). No PR opened.
+
 > **2026-11-29 — Research Library: sources + replaceable search adapter + cited-hypothesis proposer
 > (GFX-TIM-RESEARCH-LIBRARY; ADR-0133; repository + fixtures only; DARK; governed PR; auto-merge OFF; STOP before
 > merge).** Off canonical main `a09f3311` on `feat/research-library` — **INDEPENDENT** of the unreviewed Strategy

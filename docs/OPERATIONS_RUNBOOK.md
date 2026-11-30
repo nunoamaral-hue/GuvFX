@@ -83,7 +83,9 @@ docker compose up -d --force-recreate guvfx-backend
 # backend copy. Never rsync into it or build from an ad-hoc directory: a stale copy once
 # shipped an image missing the per-tenant snapshot isolation firewall (execution/snapshot_transport.py).
 git -C /home/ubuntu/guvfx-app checkout main && git -C /home/ubuntu/guvfx-app pull --ff-only
-docker build -t guvfx-prod-guvfx-backend /home/ubuntu/guvfx-app/backend/
+# Build context is the REPO ROOT (/home/ubuntu/guvfx-app), NOT backend/, so the canonical ledger
+# package (research/) ships in the image (ADR-0138). The Dockerfile COPYs backend->/app + research->/research.
+docker build -f /home/ubuntu/guvfx-app/backend/Dockerfile -t guvfx-prod-guvfx-backend /home/ubuntu/guvfx-app/
 docker compose up -d --force-recreate guvfx-backend
 ```
 

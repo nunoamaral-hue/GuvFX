@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "currency": "USD",
+  "start_equity": "100000.00",
+  "events": [
+    {"sequence": 0, "time_utc": "2025-03-03T13:00:00Z", "event_id": "e1", "realized_pnl": "2000.00", "label": "winning trade"},
+    {"sequence": 1, "time_utc": "2025-03-03T14:00:00Z", "event_id": "e2", "realized_pnl": "1500.00", "label": "winning trade (peak 103500)"},
+    {"sequence": 2, "time_utc": "2025-03-03T15:00:00Z", "event_id": "e3", "realized_pnl": "-4000.00", "label": "losing trade (trough 99500; max DD 4000 from peak 103500)"},
+    {"sequence": 3, "time_utc": "2025-03-04T13:00:00Z", "event_id": "e4", "realized_pnl": "3000.00", "label": "recovery"},
+    {"sequence": 4, "time_utc": "2025-03-04T14:00:00Z", "event_id": "e5", "realized_pnl": "-1000.00", "label": "small loss"},
+    {"sequence": 5, "time_utc": "2025-03-04T15:00:00Z", "event_id": "e6", "realized_pnl": "2500.00", "label": "new peak 104000"},
+    {"sequence": 6, "time_utc": "2025-03-05T13:00:00Z", "event_id": "e7", "realized_pnl": "-3500.00", "label": "drawdown 3500 from peak 104000"}
+  ]
+}

@@ -10,6 +10,9 @@ head, then Sponsor review of the PR **and** the separate live-capture approval
 (`docs/TIM_IS6_50_SEALED_CAPTURE.md` §4). STOP before merge, deployment, live identity/rates calls, real storage
 writes; scheduling off; window sealed.
 
+## ★ BENCHMARK/REPLAY FOUNDATION — FROZEN-LEDGER METRIC PARITY + ORDER-STATE RECONCILIATION (2026-11-29; GuvFX-TIM roadmap; ADR-0136; ADDITIVE)
+Two pure-Python, float-free modules: `metric_parity.py` (frozen event ledger → equity/net-return/max-drawdown; path-independent replay from a checkpoint; hand-calc + pinned digest) and `order_state.py` (intent/order/ack/fill reconciliation; idempotent/order-independent/resumable; partial fills, duplicates, out-of-order, restart; pinned digest). Fixtures under `tests/fixtures/market_data/{metric_parity,order_state}/`; 10 + 13 tests green; foundations (141 + 35) unaffected. Additive CI steps in `market-data-foundation` (Amber). Off main on `feat/tim-benchmark-replay-fixtures`; DARK; no PR. **One bounded next action:** record these surfaces (with ADR-0135/0136) as governance decisions and get Sponsor review before any merge; STOP before merge. Calibration against separately-authorised broker records + matched quote ticks, and true avg-cost PnL, are later packets.
+
 ## ★ RESEARCH LIBRARY — SOURCES + ONLINE DISCOVERY + CITED HYPOTHESES (2026-11-29; GFX-TIM-RESEARCH-LIBRARY; ADR-0133; repository + fixtures PR)
 Deliverable 2 of the Strategy Lab / continuous-research programme, built **INDEPENDENTLY** on main (not stacked on
 the unreviewed #709). New `research_library` app: fail-closed source storage, a replaceable fixture search adapter
