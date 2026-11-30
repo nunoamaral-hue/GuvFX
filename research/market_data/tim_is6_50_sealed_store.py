@@ -42,6 +42,13 @@ WINDOW_CLOSE_UTC = "2026-12-19T00:00:00Z"
 # Reader roles that must NEVER read sealed payload rows before the window closes.
 PRE_CLOSE_BLOCKED_ROLES = frozenset({"evaluator", "researcher", "release_builder"})
 
+# The reader roles the store recognises at all. A principal that resolves to no role in this set is an UNKNOWN
+# identity and is denied outright (deny-unknown). Only ``capture`` (the writer's own reader role) may read rows
+# before the window closes; the blocked roles may not. Read authorization is DERIVED from the authenticated
+# principal via an injected resolver (see ``tim_is6_50_sealed_read_authority``) -- a caller cannot assert a role.
+CAPTURE_READER_ROLE = "capture"
+READER_ROLES = frozenset({CAPTURE_READER_ROLE}) | PRE_CLOSE_BLOCKED_ROLES
+
 # Bar rows and prices are NEVER written to a receipt. These keys are rejected fail-closed if a caller tries.
 _RECEIPT_FORBIDDEN_KEYS = frozenset({"bars", "rows", "open", "high", "low", "close", "price", "prices", "ndjson",
                                      "payload", "ohlc"})
@@ -168,12 +175,24 @@ class SealedStore(ABC):
                 "range_start_utc": receipt.get("range_start_utc"), "cutoff_utc": receipt.get("cutoff_utc"),
                 "coverage_verdict": receipt.get("coverage_verdict")}
 
-    def read_payload(self, *, reader_identity: str, reader_role: str, artifact_key: str, now_utc: str) -> bytes:
-        """Return sealed payload BYTES only when permitted: a blocked reader role (evaluator/researcher/
-        release_builder) is denied until the registered window closes. Fail closed."""
-        if reader_role in PRE_CLOSE_BLOCKED_ROLES and not _window_closed(now_utc):
+    def read_payload(self, *, reader_principal: str, role_resolver, artifact_key: str, now_utc: str) -> bytes:
+        """Return sealed payload BYTES only when the role DERIVED from the authenticated principal permits it.
+
+        The effective reader role is resolved from ``reader_principal`` via ``role_resolver`` (an authenticated
+        identity->role map, e.g. ``tim_is6_50_sealed_read_authority.IdentityRoleRegistry.role_for``). There is
+        NO role parameter, so the CALLER CANNOT ASSERT A ROLE: a blocked principal cannot read by supplying an
+        alternate role. A principal that resolves to no known reader role (``role_resolver`` returns a non-role
+        or raises) is an UNKNOWN identity and is denied (deny-unknown). A blocked reader role
+        (evaluator/researcher/release_builder) is denied until the registered window closes. Fail closed."""
+        try:
+            role = role_resolver(reader_principal)
+        except Exception as exc:  # an unresolvable / unknown identity is denied, never leaked
+            raise SealedAccessDenied("reader identity could not be authorized") from exc
+        if not isinstance(role, str) or role not in READER_ROLES:
+            raise SealedAccessDenied("reader identity is not bound to a known reader role")
+        if role in PRE_CLOSE_BLOCKED_ROLES and not _window_closed(now_utc):
             raise SealedAccessDenied(
-                f"role {reader_role!r} cannot read sealed payload rows before the forward window closes "
+                f"role {role!r} cannot read sealed payload rows before the forward window closes "
                 f"({WINDOW_CLOSE_UTC})")
         return self._read_payload_bytes(artifact_key)
 

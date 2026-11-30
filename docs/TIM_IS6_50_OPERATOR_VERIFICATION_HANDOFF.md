@@ -7,6 +7,17 @@
 
 Base: `origin/main 2f53f22e` (PR #720 merged). 40 synthetic fixtures green (36 sealed-store + 4 identity-echo).
 
+> **Reconciled with the implementation (ADR-0140, branch `feat/tim-is6-50-sealed-runner`, stacked on this PR).**
+> The app-binding requirement in B3 / check 10 is now **implemented**: `read_payload` derives the reader role from
+> the authenticated principal and has no role argument (a blocked principal cannot read by supplying an alternate
+> role; unknown identities are denied), and `SealedReadAuthority` is the boundary. The verifier's check 9 now
+> exercises that real authority (plus a deny-unknown control). A one-shot runner wraps the capture library
+> (synthetic-only; live-bridge Sponsor-gated). Proposed host/filesystem (a dedicated **Linux** runner with POSIX
+> storage; Windows MT5 bridge kept separate) and the full operator checklist are in
+> `docs/TIM_IS6_50_RUNNER_AND_READ_AUTHORITY.md`. On a POSIX runner the `os.fchmod` caveat below does not arise;
+> it applies only if a Windows runner is later required (fix tracked as `task_6574c3b6`). Actual-host checks remain
+> **UNVERIFIED** until performed.
+
 ## 0. Sponsor action (gate)
 
 **Name an authorized operator** with shell access to the **intended #50 capture host** — the host whose bridge is

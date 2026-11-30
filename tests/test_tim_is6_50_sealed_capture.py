@@ -362,14 +362,16 @@ class TestSealedStore(unittest.TestCase):
         store = S.InMemorySealedStore()
         out = run_capture(t, store=store)
         key = out["artifact_key"]
+        # read authorization is DERIVED from the authenticated principal via a resolver; here principal==role.
+        role_of = lambda p: p  # noqa: E731
         with self.assertRaises(S.SealedAccessDenied):
-            store.read_payload(reader_identity="e", reader_role="evaluator", artifact_key=key,
+            store.read_payload(reader_principal="evaluator", role_resolver=role_of, artifact_key=key,
                                now_utc="2026-12-01T00:00:00Z")
         with self.assertRaises(S.SealedAccessDenied):
-            store.read_payload(reader_identity="r", reader_role="researcher", artifact_key=key,
+            store.read_payload(reader_principal="researcher", role_resolver=role_of, artifact_key=key,
                                now_utc="2026-12-18T23:59:00Z")
         # at/after the window close the evaluator may read.
-        rows = store.read_payload(reader_identity="e", reader_role="evaluator", artifact_key=key,
+        rows = store.read_payload(reader_principal="evaluator", role_resolver=role_of, artifact_key=key,
                                   now_utc="2026-12-19T00:00:00Z")
         self.assertTrue(rows.endswith(b"\n"))
 

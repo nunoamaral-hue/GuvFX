@@ -39,6 +39,7 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from research.market_data import tim_is6_50_sealed_store as S  # noqa: E402
+from research.market_data import tim_is6_50_sealed_read_authority as RA  # noqa: E402
 
 PRE_CLOSE = "2026-11-30T00:00:00Z"          # strictly before the registered window close (clearly pre-close)
 AT_CLOSE = S.WINDOW_CLOSE_UTC               # == close instant; _window_closed() treats now==close as CLOSED
@@ -154,23 +155,34 @@ def run_capture(root: str, key: str, bind_status: str, bind_code: str) -> None:
     for role in BLOCKED:
         emit(ROLE_CHECK[role], f"fs-deny:{role}", "UNVERIFIED", "RUN_AS_THIS_IDENTITY_ON_HOST")
 
-    # 9 -- application read denied pre-close for every blocked role, allowed at/after close.
+    # 9 -- application read (identity-derived) denied pre-close for every blocked role, allowed at/after close,
+    #      and an UNKNOWN identity denied (deny-unknown). Exercises the real read authority.
     denied = {}
     for role in BLOCKED:
+        reg = RA.IdentityRoleRegistry({f"svc_{role}": role})
         try:
-            store.read_payload(reader_identity=role, reader_role=role, artifact_key=key, now_utc=PRE_CLOSE)
+            store.read_payload(reader_principal=f"svc_{role}", role_resolver=reg.role_for,
+                               artifact_key=key, now_utc=PRE_CLOSE)
             denied[role] = False
         except S.SealedAccessDenied:
             denied[role] = True
+    reg_e = RA.IdentityRoleRegistry({"svc_evaluator": "evaluator"})
     allowed_at_close = True
     try:
-        store.read_payload(reader_identity="evaluator", reader_role="evaluator", artifact_key=key,
-                           now_utc=AT_CLOSE)
+        store.read_payload(reader_principal="svc_evaluator", role_resolver=reg_e.role_for,
+                           artifact_key=key, now_utc=AT_CLOSE)
     except S.SealedAccessDenied:
         allowed_at_close = False
-    ok9 = all(denied.values()) and allowed_at_close
+    unknown_denied = False
+    try:
+        store.read_payload(reader_principal="not_registered", role_resolver=reg_e.role_for,
+                           artifact_key=key, now_utc=AT_CLOSE)
+    except S.SealedAccessDenied:
+        unknown_denied = True
+    ok9 = all(denied.values()) and allowed_at_close and unknown_denied
     emit(9, "app-read-denied-pre-close", "PASS" if ok9 else "FAIL",
-         "" if ok9 else ("PRE_CLOSE_LEAK" if not all(denied.values()) else "POST_CLOSE_BLOCKED"))
+         "" if ok9 else ("PRE_CLOSE_LEAK" if not all(denied.values())
+                         else "POST_CLOSE_BLOCKED" if not allowed_at_close else "UNKNOWN_ALLOWED"))
 
     # 10 -- role bound to identity.
     emit(10, "role-bound-to-identity", bind_status, bind_code)
@@ -198,9 +210,12 @@ def run_blocked(root: str, key: str, role: str, bind_status: str, bind_code: str
         except PermissionError:
             emit(n, f"fs-deny:{role}", "PASS")
 
-    # 9 -- application read denied pre-close for this role.
+    # 9 -- application read (identity-derived) denied pre-close for this role; a self-asserted alternate role is
+    #      impossible (no role argument exists). Exercises the real read authority bound to this principal.
+    reg = RA.IdentityRoleRegistry({f"svc_{role}": role})
     try:
-        store.read_payload(reader_identity=role, reader_role=role, artifact_key=key, now_utc=PRE_CLOSE)
+        store.read_payload(reader_principal=f"svc_{role}", role_resolver=reg.role_for, artifact_key=key,
+                           now_utc=PRE_CLOSE)
         emit(9, "app-read-denied-pre-close", "FAIL", "PRE_CLOSE_LEAK")
     except S.SealedAccessDenied:
         emit(9, "app-read-denied-pre-close", "PASS")
