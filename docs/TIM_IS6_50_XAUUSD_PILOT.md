@@ -8,7 +8,8 @@
 | Artifact | Purpose |
 |---|---|
 | `research/market_data/tim_instrument_registry.py` | Explicit approved-instrument registry (EURUSD default + **XAUUSD**: `XAUUSD.std` → `XAUUSD`, `asset_class=metal`), Live #50 identity binding, required-calendar binding. The single authority; anything unapproved fails closed. |
-| `research/market_data/calendars/is6_xauusd_std_v1.json` (+ `is6_eurusd_std_v1.json`, `README.md`) | **Candidate** gold session calendar: same broker-server offsets as EURUSD, **plus a daily session break**. Pending PM approval + broker-hours evidence. |
+| `research/market_data/calendars/is6_xauusd_std_v1.json` (+ `is6_eurusd_std_v1.json`, `README.md`) | **Candidate** gold session calendar: same broker-server offsets as EURUSD, **plus a daily session break**. Pending PM approval + broker-hours evidence; stays PENDING/unused (the pilot binds the scoped calendar instead). |
+| `research/market_data/calendars/is6_xauusd_std_scoped_20261124_v1.json` | **Interval-scoped** pilot calendar (ADR-0143), digest `9731aa27…`: in session ONLY across `[2026-11-24T12:00:00Z,16:00:00Z)` (240 M1). The pilot binds this by id AND digest throughout build/validation/signing. |
 | `tools/tim_session_release_builder.py` (edit) | `instrument=` parameter; EURUSD default byte-identical. Explicit instrument binds its required calendar + emits its canonical identity / file stem. |
 | `research/market_data/tim_session_consumer.py` (edit) | Resolves the canonical Parquet / raw NDJSON from the manifest `files[]` roles (not a fixed `eurusd_m1` name). |
 | `research/market_data/tim_is6_50_xauusd_pilot.py` | Exact-window acquisition boundary, identity gate, row validation, coverage staging, signing gate. |
@@ -35,20 +36,29 @@ result = PILOT.acquire_pilot_batch(reader)          # enforces the window, verif
 PILOT.require_complete_window(result)               # all 240 minutes present (missing is surfaced, not filled)
 
 # 2. Normalise result["bars"] to the canonical candle Parquet (duckdb), then STAGE coverage evidence for PM
-#    review WHILE the gold calendar pin is pending (uses the candidate calendar):
-gold = REG.load_candidate_calendar("is6_xauusd_std_v1")
-built, coverage = PILOT.stage_coverage_evidence(base, parquet_path=pq, calendar=gold, release_id=rid,
+#    review WHILE the SCOPED calendar pin is pending (ADR-0143 — the pilot binds the interval-scoped calendar):
+scoped = PILOT.load_pilot_calendar()   # is6_xauusd_std_scoped_20261124_v1, self-checked against the pinned digest
+built, coverage = PILOT.stage_coverage_evidence(base, parquet_path=pq, calendar=scoped, release_id=rid,
                                                 source_id=REG.SOURCE_ID, signing_key_id=kid,
                                                 producer_identity="guvfx_tim_producer",
-                                                created_at_utc=as_of, key_validity=kv, synthetic=False)
-#    -> coverage evidence in built["rel_dir"]/quality_coverage.json for PM review.
+                                                created_at_utc=as_of, key_validity=kv, synthetic=True)
+#    -> coverage evidence in built["rel_dir"]/quality_coverage.json for PM review. The STAGING candidate is
+#       synthetic and stays UNSIGNED.
 
-# 3. Only AFTER the matching gold calendar pin is APPROVED and session validation passes, release the
-#    operational signing request (the request.fields.json the producer signer consumes):
-approved = PINS.load("/path/to/approved_calendar_pin_store.json")   # must contain is6_xauusd_std_v1 approved
+# 3. Only AFTER the scoped calendar pin is APPROVED (by id AND digest), build the FRESH OPERATIONAL candidate
+#    (synthetic=False, from the retained real Parquet; needs the real evidence records) and validate it:
+approved = PINS.load("/path/to/approved_calendar_pin_store.json")   # must contain is6_xauusd_std_scoped_20261124_v1 approved
+op = PILOT.build_operational_candidate(base, parquet_path=pq, calendar=scoped, approved_pin_store=approved,
+                                       release_id=rid, source_id=REG.SOURCE_ID, signing_key_id=kid,
+                                       producer_identity="guvfx_tim_producer", created_at_utc=as_of,
+                                       key_validity=kv, eligibility=.., licensing=.., broker=..,
+                                       timezone_ev=.., mapping=.., watermark=..)   # else OperationalBuildGateError
 #    validation_receipt comes from the CLI `validate` (consumer_validate_v0_4) -> accepted: true
-fields = PILOT.release_signing_request(built, gold, approved, validation_receipt)   # else SigningGateError
+fields = PILOT.release_signing_request(op, scoped, approved, validation_receipt)   # synthetic staging -> SigningGateError
 ```
+
+The broader **gold** calendar `is6_xauusd_std_v1` stays PENDING and unused: the pilot refuses it, so approving
+the pilot never advances the gold calendar's status (a separate PM decision).
 
 Step 3 **refuses** (`SigningGateError`) until both preconditions hold. The actual Ed25519 signature is produced
 out-of-band by the producer custodian (ADR-0124); this tooling never signs.

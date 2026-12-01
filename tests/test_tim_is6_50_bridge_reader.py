@@ -263,8 +263,8 @@ class TestBridgeReaderStagingAndGate(unittest.TestCase):
         self.kid = "ed25519-" + sha256_hex(bytes(self.prov.public_key_raw()))[:32]
         self.store = os.path.join(self.tmp, "ks.json")
         PT._write_store(self.store, self.prov)
-        self.gold_store_path = os.path.join(self.tmp, "gold.json")
-        json.dump(REG.candidate_pin_store(["is6_xauusd_std_v1"]), open(self.gold_store_path, "w"))
+        self.scoped_store_path = os.path.join(self.tmp, "scoped.json")
+        json.dump(REG.candidate_pin_store(["is6_xauusd_std_scoped_20261124_v1"]), open(self.scoped_store_path, "w"))
         self.empty_store_path = os.path.join(self.tmp, "empty.json")
         json.dump({"schema_version": "1.0", "calendars": []}, open(self.empty_store_path, "w"))
         # Acquire the window THROUGH the real adapter over a fake bridge, then normalise its bars to Parquet.
@@ -275,7 +275,7 @@ class TestBridgeReaderStagingAndGate(unittest.TestCase):
 
     def _stage(self, rid):
         return PILOT.stage_coverage_evidence(
-            self.tmp, parquet_path=self.pq, calendar=PT._GOLD, release_id=rid, source_id=REG.SOURCE_ID,
+            self.tmp, parquet_path=self.pq, calendar=PT._SCOPED, release_id=rid, source_id=REG.SOURCE_ID,
             signing_key_id=self.kid, producer_identity="guvfx_tim_producer", created_at_utc=PT._CREATED,
             key_validity=PT._KV, synthetic=True)
 
@@ -311,20 +311,22 @@ class TestBridgeReaderStagingAndGate(unittest.TestCase):
 
     def test_signing_request_gated_end_to_end(self):
         built, _ = self._stage("rel_bridge_gate")
-        gold_store = PINS.from_dict(REG.candidate_pin_store(["is6_xauusd_std_v1"]))
+        scoped_store = PINS.from_dict(REG.candidate_pin_store(["is6_xauusd_std_scoped_20261124_v1"]))
         empty_store = PINS.from_dict({"schema_version": "1.0", "calendars": []})
         pub = self._seal_publish(built, "rel_bridge_gate")
 
         rc, rec_pending = self._validate(pub, self.empty_store_path)
         self.assertEqual((rc, rec_pending["accepted"]), (4, False), rec_pending)
         self.assertEqual(rec_pending["reason"], "unapproved_calendar")
-        with self.assertRaises(PILOT.SigningGateError):
-            PILOT.release_signing_request(built, PT._GOLD, empty_store, rec_pending)
+        self.assertEqual(PILOT.signing_request_ready(PT._SCOPED, empty_store, rec_pending),
+                         (False, "calendar_pin_not_approved"))
 
-        rc, rec_ok = self._validate(pub, self.gold_store_path)
+        rc, rec_ok = self._validate(pub, self.scoped_store_path)
         self.assertEqual((rc, rec_ok["accepted"]), (0, True), rec_ok)
-        fields = PILOT.release_signing_request(built, PT._GOLD, gold_store, rec_ok)
-        self.assertEqual(fields["release_id"], built["fields"]["release_id"])
+        # Gate is ready against the approved scoped pin; the synthetic staging candidate itself stays unsigned.
+        self.assertEqual(PILOT.signing_request_ready(PT._SCOPED, scoped_store, rec_ok), (True, "ready"))
+        with self.assertRaises(PILOT.SigningGateError):
+            PILOT.release_signing_request(built, PT._SCOPED, scoped_store, rec_ok)
 
 
 if __name__ == "__main__":

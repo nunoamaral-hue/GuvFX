@@ -52,7 +52,8 @@ _KV = {"not_before_utc": "2026-01-01T00:00:00Z", "not_after_utc": "2027-01-01T00
 # window close (point-in-time chain: source_available_at >= event_end).
 _CREATED = "2026-11-24T16:05:00Z"
 _SRC = REG.SOURCE_ID
-_GOLD = REG.load_candidate_calendar("is6_xauusd_std_v1")
+_GOLD = REG.load_candidate_calendar("is6_xauusd_std_v1")                       # full-week gold — stays PENDING/unused
+_SCOPED = REG.load_candidate_calendar("is6_xauusd_std_scoped_20261124_v1")      # the pinned pilot calendar (ADR-0143)
 _FX = REG.load_candidate_calendar("is6_eurusd_std_v1")
 _WS, _WE = PILOT.PILOT_RANGE_START_UTC, PILOT.PILOT_RANGE_END_UTC
 
@@ -155,6 +156,13 @@ class TestPilotAcquire(unittest.TestCase):
         with self.assertRaises(REG.IdentityBindingError):
             PILOT.acquire_pilot_batch(r)
 
+    def test_non_native_provenance_response_refused(self):
+        # The acquisition boundary ENFORCES real-data (NATIVE) provenance: a response echoing a non-NATIVE
+        # provenance (a derived/synthetic feed) is refused fail-closed before it can be staged.
+        r = FakeReader(echo_overrides={"provenance": "DERIVED"})
+        with self.assertRaises(REG.IdentityBindingError):
+            PILOT.acquire_pilot_batch(r)
+
     def test_missing_minutes_surfaced_not_filled(self):
         mins = _window_minutes()
         gone = mins[100]
@@ -180,30 +188,72 @@ class TestPilotAcquire(unittest.TestCase):
 
 
 class TestSigningGate(unittest.TestCase):
+    """Offline-fixture proofs that the pilot binds the SCOPED calendar by id AND digest, and that wider bounds,
+    mismatched digests, unapproved pins, the gold calendar and synthetic staging candidates are all refused."""
+
     def setUp(self):
-        self.gold_store = PINS.from_dict(REG.candidate_pin_store(["is6_xauusd_std_v1"]))
+        self.scoped_store = PINS.from_dict(REG.candidate_pin_store(["is6_xauusd_std_scoped_20261124_v1"]))
         self.empty_store = PINS.from_dict({"schema_version": "1.0", "calendars": []})
         self.built = {"fields": {"release_id": "rel_x", "manifest_digest": "d", "producer_identity": "p"}}
 
+    def test_scoped_calendar_is_pinned_by_id_and_digest(self):
+        self.assertEqual(PILOT.PILOT_CALENDAR_ID, "is6_xauusd_std_scoped_20261124_v1")
+        self.assertEqual(CAL.calendar_digest(_SCOPED), PILOT.PILOT_CALENDAR_DIGEST)
+        loaded = PILOT.load_pilot_calendar()
+        self.assertEqual(loaded["calendar_id"], PILOT.PILOT_CALENDAR_ID)
+        self.assertEqual(CAL.calendar_digest(loaded), PILOT.PILOT_CALENDAR_DIGEST)
+        self.assertEqual(CAL.expected_bar_count(_SCOPED, _WS, _WE), 240)  # in-session ONLY the pilot window
+
     def test_ready_only_with_approved_pin_and_passing_validation(self):
-        ok, reason = PILOT.signing_request_ready(_GOLD, self.gold_store, {"accepted": True})
+        ok, reason = PILOT.signing_request_ready(_SCOPED, self.scoped_store, {"accepted": True})
         self.assertEqual((ok, reason), (True, "ready"))
-        self.assertEqual(PILOT.release_signing_request(self.built, _GOLD, self.gold_store,
+        self.assertEqual(PILOT.release_signing_request(self.built, _SCOPED, self.scoped_store,
                                                        {"accepted": True}), self.built["fields"])
 
-    def test_refused_while_calendar_pin_pending(self):
-        ok, reason = PILOT.signing_request_ready(_GOLD, self.empty_store, {"accepted": True})
+    def test_unapproved_pin_refused(self):
+        ok, reason = PILOT.signing_request_ready(_SCOPED, self.empty_store, {"accepted": True})
         self.assertEqual((ok, reason), (False, "calendar_pin_not_approved"))
         with self.assertRaises(PILOT.SigningGateError):
-            PILOT.release_signing_request(self.built, _GOLD, self.empty_store, {"accepted": True})
+            PILOT.release_signing_request(self.built, _SCOPED, self.empty_store, {"accepted": True})
 
     def test_refused_when_validation_failed(self):
-        ok, reason = PILOT.signing_request_ready(_GOLD, self.gold_store, {"accepted": False, "reason": "x"})
+        ok, reason = PILOT.signing_request_ready(_SCOPED, self.scoped_store, {"accepted": False, "reason": "x"})
         self.assertEqual((ok, reason), (False, "validation_not_passed"))
 
-    def test_refused_for_wrong_calendar(self):
-        ok, reason = PILOT.signing_request_ready(_FX, self.gold_store, {"accepted": True})
-        self.assertEqual((ok, reason), (False, "calendar_not_pilot_gold"))
+    def test_gold_calendar_refused_so_it_stays_pending(self):
+        # The pilot binds ONLY the scoped calendar; passing the broader gold calendar (or the FX calendar) is
+        # refused, so approving the pilot never binds or advances the gold calendar's PENDING status.
+        for cal in (_GOLD, _FX):
+            ok, reason = PILOT.signing_request_ready(cal, self.scoped_store, {"accepted": True})
+            self.assertEqual((ok, reason), (False, "calendar_not_pilot_scoped"))
+
+    def test_mismatched_passed_calendar_digest_refused(self):
+        tampered = dict(_SCOPED); tampered["holidays"] = ["2026-11-24"]  # same id, different bytes
+        self.assertNotEqual(CAL.calendar_digest(tampered), PILOT.PILOT_CALENDAR_DIGEST)
+        ok, reason = PILOT.signing_request_ready(tampered, self.scoped_store, {"accepted": True})
+        self.assertEqual((ok, reason), (False, "calendar_digest_not_pilot"))
+
+    def test_mismatched_approved_pin_digest_refused(self):
+        # An approved pin carrying the scoped id but DIFFERENT calendar bytes (digest != the pinned pilot digest).
+        tampered = dict(_SCOPED); tampered["holidays"] = ["2026-11-25"]
+        store = PINS.from_dict({"schema_version": "1.0", "calendars": [
+            {"calendar_id": PILOT.PILOT_CALENDAR_ID, "calendar_digest": CAL.calendar_digest(tampered),
+             "status": "approved", "calendar": tampered}]})
+        ok, reason = PILOT.signing_request_ready(_SCOPED, store, {"accepted": True})
+        self.assertEqual((ok, reason), (False, "calendar_pin_digest_mismatch"))
+
+    def test_synthetic_staging_candidate_refused_for_signing(self):
+        # The staging candidate (synthetic=True) is PM-review only and must stay UNSIGNED.
+        staging = {"manifest": {"synthetic": True, "non_operational": True}, "fields": {"release_id": "r"}}
+        with self.assertRaises(PILOT.SigningGateError):
+            PILOT.release_signing_request(staging, _SCOPED, self.scoped_store, {"accepted": True})
+
+    def test_operational_build_ready_gates_on_approval(self):
+        self.assertEqual(PILOT.operational_build_ready(_SCOPED, self.empty_store),
+                         (False, "calendar_pin_not_approved"))
+        self.assertEqual(PILOT.operational_build_ready(_GOLD, self.scoped_store),
+                         (False, "calendar_not_pilot_scoped"))
+        self.assertEqual(PILOT.operational_build_ready(_SCOPED, self.scoped_store), (True, "ready"))
 
 
 # -------------------------------------------------------------------------------------------------------
@@ -269,8 +319,8 @@ class TestPilotHandoffAndGate(unittest.TestCase):
         self.prov = _Prov()
         self.kid = "ed25519-" + sha256_hex(bytes(self.prov.public_key_raw()))[:32]
         self.store = os.path.join(self.tmp, "ks.json"); _write_store(self.store, self.prov)
-        self.gold_store_path = os.path.join(self.tmp, "gold.json")
-        json.dump(REG.candidate_pin_store(["is6_xauusd_std_v1"]), open(self.gold_store_path, "w"))
+        self.scoped_store_path = os.path.join(self.tmp, "scoped.json")
+        json.dump(REG.candidate_pin_store(["is6_xauusd_std_scoped_20261124_v1"]), open(self.scoped_store_path, "w"))
         self.empty_store_path = os.path.join(self.tmp, "empty.json")
         json.dump({"schema_version": "1.0", "calendars": []}, open(self.empty_store_path, "w"))
         self.pq = os.path.join(self.tmp, "pilot.parquet")
@@ -278,7 +328,7 @@ class TestPilotHandoffAndGate(unittest.TestCase):
 
     def _stage(self, rid):
         return PILOT.stage_coverage_evidence(
-            self.tmp, parquet_path=self.pq, calendar=_GOLD, release_id=rid, source_id=_SRC,
+            self.tmp, parquet_path=self.pq, calendar=_SCOPED, release_id=rid, source_id=_SRC,
             signing_key_id=self.kid, producer_identity="guvfx_tim_producer", created_at_utc=_CREATED,
             key_validity=_KV, synthetic=True)
 
@@ -311,23 +361,62 @@ class TestPilotHandoffAndGate(unittest.TestCase):
 
     def test_signing_request_gated_end_to_end(self):
         built, _ = self._stage("rel_pilot_gate")
-        gold_store = PINS.from_dict(REG.candidate_pin_store(["is6_xauusd_std_v1"]))
+        scoped_store = PINS.from_dict(REG.candidate_pin_store(["is6_xauusd_std_scoped_20261124_v1"]))
         empty_store = PINS.from_dict({"schema_version": "1.0", "calendars": []})
         pub = self._seal_publish(built, "rel_pilot_gate")  # seal + publish ONCE; validate against two stores
 
-        # While the calendar pin is PENDING (not approved), validation fails and no signing request is released.
+        # While the scoped calendar pin is PENDING (not approved), validation fails and the gate is not ready.
         rc, rec_pending = self._validate(pub, self.empty_store_path)
         self.assertEqual((rc, rec_pending["accepted"]), (4, False), rec_pending)
         self.assertEqual(rec_pending["reason"], "unapproved_calendar")
-        with self.assertRaises(PILOT.SigningGateError):
-            PILOT.release_signing_request(built, _GOLD, empty_store, rec_pending)
+        self.assertEqual(PILOT.signing_request_ready(_SCOPED, empty_store, rec_pending),
+                         (False, "calendar_pin_not_approved"))
 
-        # With the matching approved pin AND passing validation, the signing request is released.
-        rc, rec_ok = self._validate(pub, self.gold_store_path)
+        # With the approved scoped pin AND passing validation, the signing GATE is ready against the scoped
+        # calendar (bound by id + digest)...
+        rc, rec_ok = self._validate(pub, self.scoped_store_path)
         self.assertEqual((rc, rec_ok["accepted"]), (0, True), rec_ok)
-        fields = PILOT.release_signing_request(built, _GOLD, gold_store, rec_ok)
-        self.assertEqual(fields["release_id"], built["fields"]["release_id"])
-        self.assertIn("manifest_digest", fields)
+        self.assertEqual(PILOT.signing_request_ready(_SCOPED, scoped_store, rec_ok), (True, "ready"))
+        # ...but the SYNTHETIC staging candidate is refused for signing and stays unsigned — the operational
+        # candidate must be rebuilt fresh (synthetic=False) after approval.
+        self.assertTrue(built["manifest"]["synthetic"])
+        with self.assertRaises(PILOT.SigningGateError):
+            PILOT.release_signing_request(built, _SCOPED, scoped_store, rec_ok)
+
+    def test_rebuild_from_retained_bars_binds_native_provenance_and_scoped_coverage(self):
+        # Rebuild the candidate from the retained 240-bar real Parquet. The manifest records NATIVE market-data
+        # provenance, BINDS the exact retained Parquet bytes (tamper-evident), binds the scoped calendar by
+        # id+digest, and recomputes full coverage against the scoped calendar. (NATIVE is the data-source
+        # provenance; `synthetic` is the ORTHOGONAL signing-evidence tier — True for this staging candidate,
+        # flipped to False only by the gated operational rebuild in build_operational_candidate.)
+        built = self._stage("rel_pilot_prov")[0]
+        man = built["manifest"]
+        self.assertEqual(man["provenance"], "NATIVE")
+        self.assertTrue(man["synthetic"])  # data-provenance NATIVE is independent of the synthetic signing tier
+        self.assertEqual(man["session_calendar"]["calendar_id"], PILOT.PILOT_CALENDAR_ID)
+        self.assertEqual(man["session_calendar"]["calendar_digest"], PILOT.PILOT_CALENDAR_DIGEST)
+        self.assertEqual(built["row_count"], 240)
+        self.assertEqual(built["parquet_sha256"], sha256_hex(open(self.pq, "rb").read()))  # retained bytes bound
+        cov = json.load(open(os.path.join(built["rel_dir"], "quality_coverage.json")))
+        self.assertEqual((cov["expected_bar_count"], cov["observed_in_session"],
+                          cov["unexplained_missing_minutes"]), (240, 240, 0))
+
+    def test_operational_build_requires_approval_then_real_evidence(self):
+        # The fresh OPERATIONAL (synthetic=False) candidate is refused until the scoped pin is approved...
+        empty_store = PINS.from_dict({"schema_version": "1.0", "calendars": []})
+        scoped_store = PINS.from_dict(REG.candidate_pin_store(["is6_xauusd_std_scoped_20261124_v1"]))
+        common = dict(parquet_path=self.pq, calendar=_SCOPED, release_id="rel_op", source_id=_SRC,
+                      signing_key_id=self.kid, producer_identity="guvfx_tim_producer", created_at_utc=_CREATED,
+                      key_validity=_KV, eligibility=None, licensing=None, broker=None, timezone_ev=None,
+                      mapping=None, watermark=None)
+        with self.assertRaises(PILOT.OperationalBuildGateError):
+            PILOT.build_operational_candidate(self.tmp, approved_pin_store=empty_store, **common)
+        # ...and once approved, the builder still fails closed without the REAL evidence records (an operational
+        # candidate can never be a relabelled synthetic one).
+        with self.assertRaises(Exception) as ctx:
+            PILOT.build_operational_candidate(self.tmp, approved_pin_store=scoped_store, **common)
+        self.assertNotIsInstance(ctx.exception, PILOT.OperationalBuildGateError)  # passed the approval gate
+        self.assertIn("real", str(ctx.exception).lower())                          # failed on missing real evidence
 
 
 if __name__ == "__main__":
