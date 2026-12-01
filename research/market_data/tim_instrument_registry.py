@@ -141,12 +141,30 @@ def resolve_by_broker_native(broker_native_symbol: str) -> InstrumentSpec:
     return spec
 
 
+# Approved, PM-reviewed interval-SCOPED session calendars that an instrument's pilot may bind IN ADDITION to
+# its gold (full-week) calendar (ADR-0143). A scoped calendar restricts the schedule to a single historical
+# window (e.g. the first XAUUSD pilot batch over [2026-11-24T12:00:00Z, 2026-11-24T16:00:00Z)); the gold
+# calendar stays the canonical full-session authority and is NOT affected. Fail-closed: a calendar id absent
+# from both the gold id and this set is refused. Keyed by canonical symbol; same source_id still required.
+_SCOPED_CALENDAR_IDS = {
+    "XAUUSD": ("is6_xauusd_std_scoped_20261124_v1",),
+}
+
+
+def approved_calendar_ids(spec: InstrumentSpec) -> tuple:
+    """The calendar ids this instrument may bind: its gold ``required_calendar_id`` plus any approved scoped
+    calendars (ADR-0143). The gold id is always first."""
+    return (spec.required_calendar_id,) + tuple(_SCOPED_CALENDAR_IDS.get(spec.canonical_symbol, ()))
+
+
 def require_matching_calendar(spec: InstrumentSpec, calendar: dict) -> None:
-    """A pinned session calendar MUST be the one this instrument requires, and MUST be pinned to the same
-    source. A mismatch fails closed (an XAUUSD build cannot borrow the EURUSD/FX calendar, and vice versa)."""
+    """A pinned session calendar MUST be one this instrument may bind — its gold ``required_calendar_id`` or an
+    approved interval-scoped calendar (ADR-0143) — and MUST be pinned to the same source. A mismatch fails
+    closed (an XAUUSD build cannot borrow the EURUSD/FX calendar, and vice versa)."""
     cal_id = calendar.get("calendar_id") if isinstance(calendar, dict) else None
-    if cal_id != spec.required_calendar_id:
-        raise CalendarMismatchError("calendar %r does not match instrument %s (requires %r)"
+    allowed = approved_calendar_ids(spec)
+    if cal_id not in allowed:
+        raise CalendarMismatchError("calendar %r does not match instrument %s (requires %r or an approved scoped calendar)"
                                     % (cal_id, spec.canonical_symbol, spec.required_calendar_id))
     if calendar.get("source_id") != spec.source_id:
         raise CalendarMismatchError("calendar source_id does not match instrument %s" % (spec.canonical_symbol,))
