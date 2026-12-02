@@ -2,6 +2,22 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟡 TIM validation-receipt issuance ENTRY POINT — dark, pending key provisioning (GFX-TIM-GO2E-RECEIPT-ISSUE, 2026-12-02)
+
+- **Operational path is dark by construction.** `tim_receipt_issuance.main` resolves its signer from a
+  `signer_provider`; the committed default is `custody_signer_unavailable`, which fails closed
+  (`validator_signer_custody_unavailable`) even for a valid candidate. No validator key is wired. A production
+  deployment must inject a provider that loads the validator key from out-of-band custody — a Sponsor-gated step
+  (with the producer-side public-key pin), none performed here.
+- **Default candidate validation is structural + release-id binding.** `default_candidate_verdict` runs the frozen
+  `validate_release_manifest` over the candidate bytes and binds the declared `release_id`. Fuller point-in-time /
+  coverage cross-binding (`validate_session_release_consistency`) and the **separate** signature-inclusive step
+  (`consumer_validate_v0_4`, after assembly) are wired in the production deployment via the injectable
+  `candidate_verdict`, not folded into the entry point.
+- **Caller cannot assert acceptance (by design).** There is no CLI flag/field/sidecar for a caller to claim
+  acceptance; the verdict is re-derived from the candidate. An injected `accepted` field breaks an otherwise-valid
+  candidate under the closed-world manifest contract.
+
 ## 🟡 TIM authenticated validation receipt — cross-repo adoption pending (GFX-TIM-GO2E-RECEIPT-AUTH, 2026-12-02)
 
 - **Format agreement is one-sided until the producer adopts it.** `tim_receipt_cross_repo_lock.json` pins the

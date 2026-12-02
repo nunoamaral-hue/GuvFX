@@ -1,5 +1,73 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-02 — TIM validation-receipt issuance ENTRY POINT (GFX-TIM-GO2E-RECEIPT-ISSUE; repository + CI; migration-free; Amber; PR; NOT merged)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-GO2E-RECEIPT-ISSUE
+Packet ID: GFX-TIM-GO2E-RECEIPT-ISSUE (operator-invoked validation-receipt issuance entry point; GuvFX validator
+  side) — Packet CC (part 7) §3 remaining-wiring item (2).
+Status: PARTIAL (focused review PR ready; auto-merge OFF; STOP before merge). Local governance-lane acceptance
+  green; required CI to be driven to terminal at the head and recorded on the PR. Operational path DARK/fail-closed
+  (no custody signer wired).
+
+Initial branch/HEAD/status: feat/tim-receipt-issuance-entrypoint based on origin/main f5a8e0cb (the receipt
+  primitive, merged dark).
+Convergence base: f5a8e0cb. Convergence branch: feat/tim-receipt-issuance-entrypoint.
+Preservation cherry-pick commit: None (additive; no deletions).
+Governance commit: see PR head.
+Files added: research/market_data/tim_receipt_issuance.py; tests/test_tim_receipt_issuance.py;
+  docs/TIM_RECEIPT_ISSUANCE_ENTRYPOINT.md.
+Files modified: .github/workflows/ci.yml (one additive governance step); docs/STATUS.md; docs/NEXT.md;
+  docs/HANDOFF.md; docs/KNOWN_ISSUES.md.
+Exact ignored local .claude files: None.
+Original draft hash verification: N/A (new work).
+Scoped rules verification: .claude/rules security + evidence + architecture + handoff read and applied
+  (no private key/signing primitive in-repo; injected signer; value-blind reasons; no secrets in Git; separation of
+  concerns — validation/issuance distinct from signature-inclusive consumer validation).
+Secret-scan result: scripts/check_no_secrets.py -> "no findings"; tests/test_no_secrets.py 18 pass.
+Unit-test result: tests/test_tim_receipt_issuance.py 22 pass (stdlib-only, disposable keys, synthetic candidates);
+  existing test_tim_validation_receipt (26), test_tim_release_signing_v3 (56), test_tim_signing_cross_repo_lock (8),
+  test_tim_operational_key_pin (25) all still pass (137 total green with the new file).
+Make governance-check result: governance-lane TIM tests + secret scan green (the lane this diff affects).
+Make check result: NOT run here — this diff touches only research/market_data + tests + docs + ci.yml (no backend or
+  frontend change), so `make check` exercises none of it; the governance CI job is the relevant gate and is driven
+  on the PR.
+Evidence/privacy validation: value-blind reason labels and public identifiers only; no candidate bytes, key material,
+  host, path or username in code, CLI output, or evidence.
+Commit identity/message validation: conventional commit; GuvFX-TIM + work-item tag; Co-Authored-By line.
+Final branch/HEAD/status: see PR.
+Flow A ref unchanged: Yes. Branch pushed: Yes (see PR).
+
+Commands executed: git checkout -b feat/tim-receipt-issuance-entrypoint origin/main; python3 -m unittest discover
+  -s tests -p '<file>' (receipt-issuance + receipt + signing + lock + keypin + no_secrets); python3
+  scripts/check_no_secrets.py; git add/commit/push; gh pr create.
+Verified facts: the entry point's independent validation runs the frozen release-manifest contract over the
+  candidate's own bytes; a valid candidate issues a receipt the PRODUCER verifier (verify_receipt_detailed) accepts
+  (library + CLI end-to-end); a failed validation issues nothing AND the injected signer is never invoked; a changed
+  candidate is rejected by content-exact digest binding; a caller-embedded acceptance claim does not help (and breaks
+  an otherwise-valid candidate under the closed-world contract); the committed signer_provider is dark/fail-closed;
+  the module imports no release-signature verifier.
+Assumptions made: the production signer_provider loads the validator key from the same class of out-of-band custody
+  as the release signer (ADR-0124 style) but a distinct key/identity (guvfx_tim_validator); the producer pins only the
+  public key.
+Deviations from packet: None. (No ADR number self-assigned — ADR allocation is PM-owned.)
+Amber decisions proposed: additive governance CI step; a new operator entry point reusing the existing primitive +
+  cross-repo contract (no contract change).
+Red decisions requiring Nuno: validator key-pair generation + custody; supplying a production signer_provider;
+  pinning the validator public key on the producer side; any deployment or task registration; operational issuance.
+Risks discovered: the default candidate validation is the structural release-manifest contract + release-id binding;
+  full point-in-time/coverage cross-binding and the separate signature-inclusive step are wired in the production
+  deployment (tracked in KNOWN_ISSUES).
+Out-of-scope access performed: No.
+Rollback/recovery: pre-provisioning — nothing to undo (already dark: custody_signer_unavailable /
+  unknown_validator_key); post-provisioning — remove the producer-side pinned public key / revoke + rotate the
+  validator key. The release signing key and human-only one-shot flow are never touched.
+Recommended next packet: PM/Sponsor review of the entry point; then the Sponsor-gated validator key provisioning +
+  producer-side public-key pin (per the Packet CC part 7 activation checklist).
+```
+
 ## 2026-12-02 — TIM authenticated validation receipt (GFX-TIM-GO2E-RECEIPT-AUTH; repository + CI; migration-free; Amber; PR; NOT merged)
 
 ```

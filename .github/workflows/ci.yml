@@ -177,6 +177,9 @@ jobs:
       - name: TIM authenticated validation-receipt tests (disposable keys, synthetic releases; standard library only)
         run: python3 -m unittest discover -s tests -p 'test_tim_validation_receipt.py' -v
 
+      - name: TIM receipt-issuance entry-point tests (disposable keys, synthetic candidates; standard library only)
+        run: python3 -m unittest discover -s tests -p 'test_tim_receipt_issuance.py' -v
+
   research-foundation:
     runs-on: ubuntu-latest
     steps:
