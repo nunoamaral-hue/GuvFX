@@ -21,26 +21,41 @@ authenticated Ed25519 receipt **only if that validation passes**, reusing the pr
 cross-repo receipt contract unchanged. It remains dark until a validator key is provisioned in custody and the
 producer pins the public key (both Sponsor-gated, **not** performed here).
 
-## 2. Independent validation — the verdict is the validator's, never the caller's
+## 2. Independent validation — the FULL pre-signing checks, derived from the candidate (part 9)
 
-`default_candidate_verdict(manifest_bytes, *, expected_release_id) -> (ok, reason)` is the validator's own
-check over the **candidate's own bytes**:
+> **Part 9 hardening.** As first shipped, the default CLI path validated only the manifest **schema + release
+> id**. A reviewer could then clear it with a schema-valid manifest whose referenced Parquet/evidence files had
+> been altered or were missing. The CLI default is now the **full pre-signing validation** over the candidate
+> **release directory**, wired to the single authority shared with the consumer.
 
-1. `strict_json_loads` the unsigned manifest (else `candidate_manifest_unparseable`);
-2. run the **frozen release-manifest contract** `tim_contracts_v0_4.validate_release_manifest` (v0.4 / v3
-   dispatch) (else `candidate_manifest_invalid`);
-3. bind the candidate's own `release_id` to the one the operator declared (else `candidate_release_id_mismatch`).
+The operator CLI's verdict is `pre_signing_candidate_verdict(release_dir, *, calendar_store, expected_release_id)`,
+which delegates to **`tim_session_consumer.validate_unsigned_candidate_v0_4`** — the pre-signing subset
+**factored out of `consumer_validate_v0_4`** so the issuance path and the consumer run the *same* authority and
+cannot drift. It requires, over the candidate's own bytes and files:
 
-The verdict is re-derived from the candidate against the contract. There is **no flag, field, or sidecar** by
-which a caller asserts acceptance: the manifest contract is closed-world, so an injected `"accepted": true`
-field is itself a validation failure (it does not help — it breaks an otherwise-valid candidate). Issuance
-reuses `issue_validation_receipt`, whose `verdict` is always `accepted` and is emitted **only after** the
-injected `validate_candidate` accepts — so the receipt is a function of the validator's verdict alone.
+1. the manifest schema (frozen `validate_release_manifest`, v0.4);
+2. the candidate's **file and evidence digests** — every referenced file re-hashed against the manifest, so an
+   **altered or removed Parquet or evidence file is rejected** (`file_hash_mismatch` / `evidence_reference_mismatch`);
+3. the **APPROVED calendar** (from an out-of-band pin store, not the release's own) bound by id + digest;
+4. **coverage** recomputed against the approved calendar + the actual Parquet, and the Parquet matching the raw
+   NDJSON bar-for-bar;
+5. the **quality** report recomputed; backed no-tick evidence; timezone evidence against the approved calendar;
+6. the candidate's own `release_id` equals the one the operator declared.
 
-This is **pre-signing** validation. It performs **no** release-signature verification; the module imports no
-release-signature verifier and no consumer. Verifying the producer's release signature after assembly
-(`tim_session_consumer.consumer_validate_v0_4` / `verify_operational_release_signature_v3`) is a **separate,
-downstream** step and is deliberately not folded in.
+The verdict is re-derived from the candidate; there is **no flag, field or sidecar** by which a caller asserts
+acceptance (the closed-world manifest contract makes an injected `"accepted"` field a validation failure).
+Issuance reuses `issue_validation_receipt`, whose `verdict` is emitted **only after** the verdict accepts — so
+the receipt is a function of the validator's verdict alone, and the signer is never called on a refusal.
+
+`default_candidate_verdict` (schema + release id over the manifest bytes alone) remains a lighter building
+block — the default of the library `issue_receipt_for_candidate` for callers who hold only a manifest — but the
+**operator CLI uses the full pre-signing verdict**.
+
+This is **pre-signing** validation. It performs **no** release-signature verification and **no** READY check;
+the module imports only the pre-signing subset (`validate_unsigned_candidate_v0_4`), never
+`consumer_validate_v0_4` or a release-signature verifier. The post-assembly signature-inclusive step
+(`consumer_validate_v0_4` / `verify_operational_release_signature_v3`, after the producer signs and writes
+READY) stays **separate and downstream**.
 
 ## 3. Credential isolation — dark by default, key never in repo
 
@@ -57,23 +72,33 @@ downstream** step and is deliberately not folded in.
 - **Value-blind.** Refusals and CLI output are fixed reason labels and public identifiers only — never
   candidate bytes, key material, or file paths.
 
-## 4. Proofs (`tests/test_tim_receipt_issuance.py`; 22 stdlib-only tests; disposable keys + synthetic candidates)
+## 4. Proofs
 
-All exercise the **actual** entry point (`issue_receipt_for_candidate` and the CLI `main`) and verify issued
-receipts with the **producer verifier** `verify_receipt_detailed`.
+**Full pre-signing path, real candidate** (`tests/test_tim_receipt_issuance_presigning.py`; 5 tests; **needs
+duckdb + the session release builder**, so it runs in the research CI lane with disposable keys + synthetic
+candidates). Each drives the **actual CLI** over a real built candidate directory:
 
-| Claim | Test | Result |
-|---|---|---|
-| A valid candidate issues a receipt the producer verifier accepts (lib + CLI end-to-end) | `TestValidCandidateProducesAcceptedReceipt` | `ok` |
-| A failed validation produces no receipt — and the signer is never invoked | `TestFailedValidationProducesNoReceipt` | `candidate_manifest_invalid` / `…_unparseable`; `sign_calls == 0` |
-| A changed candidate cannot produce one (content-exact digest binding; byte-different re-encoding too) | `TestChangedCandidateCannotProduceOne` | `manifest_digest_mismatch` |
-| A caller-supplied acceptance claim cannot produce one (no override flag; injected `accepted` breaks validity) | `TestCallerCannotAssertAcceptance` | refused |
-| Validator credential isolated; committed operational path dark/fail-closed; no key/primitive in module | `TestCustodyIsolationDarkByDefault` | `validator_signer_custody_unavailable`; `TypeError` without a signer |
-| Signature-inclusive validation is kept separate (unsigned candidate issues; no verifier imported) | `TestSignatureInclusiveValidationIsSeparate` | `ok` |
-| Signing config is closed-world public metadata + non-secret custody locator | `TestSigningConfigValidation` | `invalid_signing_config` on any defect |
+| Claim | Result |
+|---|---|
+| A valid candidate (manifest + all referenced files intact) issues a receipt the **producer verifier accepts** | `ok`; `sign_calls == 1` |
+| Manifest unchanged, a referenced **Parquet altered** → refused, signer never called, no receipt | `file_hash_mismatch`; `sign_calls == 0` |
+| Manifest unchanged, a referenced **evidence file removed** → refused, signer never called, no receipt | `evidence_reference_mismatch`; `sign_calls == 0` |
+| Manifest unchanged, the **Parquet removed** → refused, signer never called, no receipt | `file_hash_mismatch`; `sign_calls == 0` |
+| The operator-declared `release_id` must equal the candidate's own | `candidate_release_id_mismatch`; `sign_calls == 0` |
 
-A `TestTestSignerIsReal` guard proves the disposable test signer produces signatures the shipped verify-only
-path accepts (no decorative harness).
+**Primitive + CLI edge behaviour** (`tests/test_tim_receipt_issuance.py`; 21 stdlib-only tests): the receipt
+primitive and the structural building block, plus CLI edges that need no candidate build — a caller-supplied
+acceptance claim cannot produce a receipt (no override flag; an injected `accepted` field breaks the
+closed-world contract); the committed CLI is **dark/fail-closed** (`validator_signer_custody_unavailable`
+before any candidate work); `sign=None` fails closed; the module holds no key/primitive and imports only the
+pre-signing subset (never `consumer_validate_v0_4` or a release-signature verifier); the signing config is
+closed-world public metadata + a non-secret custody locator. A `TestTestSignerIsReal` guard proves the
+disposable signer's signatures verify under the shipped verify-only path (no decorative harness).
+
+**Behaviour preservation of the extraction**: the consumer's own suites (`test_tim_session_aware`,
+`test_tim_session_realdata`, `test_tim_release_cli`, `test_tim_timezone_v2`, `test_tim_is6_50_xauusd_pilot`, …)
+pass unchanged, proving `consumer_validate_v0_4` is identical after delegating its pre-signing subset to the
+shared `validate_unsigned_candidate_v0_4`.
 
 ## 5. Production wiring — how the key is accessed, and what the producer receives
 

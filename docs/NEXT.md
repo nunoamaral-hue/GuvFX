@@ -1,18 +1,20 @@
 # NEXT — Priorities (keep this list short)
 
-## ★ TIM VALIDATION-RECEIPT ISSUANCE ENTRY POINT (2026-12-02; GFX-TIM-GO2E-RECEIPT-ISSUE; repository + CI PR)
-Packet CC (part 7) §3 remaining-wiring item (2): the operator-invoked caller that independently validates an
+## ★ TIM RECEIPT-ISSUANCE ENTRY POINT — FULL PRE-SIGNING VALIDATION (2026-12-02; GFX-TIM-GO2E-RECEIPT-ISSUE; repository + CI PR)
+Packet CC (parts 8–9) §3 remaining-wiring item (2): the operator-invoked caller that independently validates an
 unsigned candidate and issues an authenticated Ed25519 receipt only if it passes, injecting a custody key into
-`issue_validation_receipt` (the primitive merged dark at `f5a8e0cb`). New `tim_receipt_issuance.py` (library +
-CLI): verdict is the validator's own (strict-parse → frozen `validate_release_manifest` → release-id binding),
-never a caller claim; signer injected; committed `signer_provider` is `custody_signer_unavailable` → dark /
-fail-closed. Signature-inclusive release validation kept separate. 22 stdlib-only tests (lib + CLI, verified
-with the producer verifier) + CI step + `docs/TIM_RECEIPT_ISSUANCE_ENTRYPOINT.md`. Off main `f5a8e0cb` on
-`feat/tim-receipt-issuance-entrypoint`; PR open, auto-merge OFF. **One bounded next action:** PM/Sponsor review
-of the entry point (and the receipt trust-direction ADR, if not yet recorded), THEN the Sponsor-gated
-provisioning — generate the validator key pair in custody, supply a production `signer_provider`, and pin the
-validator PUBLIC key on the producer side. STOP before merge, validator-credential provisioning, deployment, or
-task registration.
+`issue_validation_receipt` (primitive merged dark `f5a8e0cb`). **Part 9**: the default CLI path was only schema +
+release-id; now it runs the FULL pre-signing validation over the candidate **release directory** (file + evidence
+digests, approved calendar, coverage, quality) via the shared `tim_session_consumer.validate_unsigned_candidate_v0_4`
+(factored out of `consumer_validate_v0_4`, behavior-preserving). Release-signature + READY stay post-assembly.
+CLI dir-based (`--candidate-dir`, `--calendar-store`); dark/fail-closed by default. Proven: altered/removed
+referenced Parquet or evidence file → refused, signer never called, no receipt; valid control accepted by the
+producer verifier. `tests/test_tim_receipt_issuance_presigning.py` (5 duckdb-lane) + `test_tim_receipt_issuance.py`
+(21 stdlib) + 2 CI steps + `docs/TIM_RECEIPT_ISSUANCE_ENTRYPOINT.md`. On `feat/tim-receipt-issuance-entrypoint`,
+PR #739, auto-merge OFF. **One bounded next action:** PM/Sponsor review of the entry point (and the receipt
+trust-direction ADR, if not yet recorded), THEN the Sponsor-gated provisioning — generate the validator key pair
+in custody, supply a production `signer_provider`, pin the validator PUBLIC key on the producer side. STOP before
+merge, validator-credential provisioning, deployment, or task registration.
 
 ### prior — TIM authenticated validation receipt primitive (GFX-TIM-GO2E-RECEIPT-AUTH) — MERGED dark `f5a8e0cb`
 Verify-only + issuer-with-injected-signer (`tim_validation_receipt.py`) + asymmetric cross-repo lock + 26 tests.

@@ -1,5 +1,24 @@
 # GuvFX — Project Status
 
+> **2026-12-02 — TIM receipt-issuance entry point wired to FULL pre-signing validation (GFX-TIM-GO2E-RECEIPT-ISSUE,
+> part 9; on `feat/tim-receipt-issuance-entrypoint`, PR #739; repository + CI; migration-free; Amber; DARK/fail-closed;
+> STOP before merge, production validator-credential provisioning, deployment, or task registration).** Review found
+> #739's default CLI path validated only the manifest **schema + release id** — a schema-valid manifest with an
+> altered/missing referenced Parquet or evidence file would have passed. Fixed: the CLI now runs the **full
+> pre-signing validation** over the candidate **release directory**, reusing the single authority
+> `tim_session_consumer.validate_unsigned_candidate_v0_4` — the pre-signing subset **factored out of**
+> `consumer_validate_v0_4` (behavior-preserving; the consumer now delegates to it) so issuance and the consumer
+> cannot drift. It requires the manifest schema + the candidate's **file and evidence digests** (every referenced
+> file re-hashed) + the **approved calendar** + coverage + quality to pass; final **release-signature and READY**
+> checks stay **post-assembly** (not imported, not folded in). CLI is now dir-based: `--candidate-dir`,
+> `--calendar-store` (approved pin store); config + custody signer resolve first (dark fails closed before any
+> candidate work). New `tests/test_tim_receipt_issuance_presigning.py` (**5 duckdb-lane tests**, real built
+> candidate: valid control accepted by the producer verifier; **altering or removing a referenced Parquet or
+> evidence file → refused, signer never called, no receipt**; release-id binding) + additive research-lane CI step;
+> `test_tim_receipt_issuance.py` retargeted to the dir CLI (**21 stdlib tests**). Behavior preservation proven:
+> consumer suites (`session_aware`/`realdata`/`release_cli`/`timezone_v2`/`is6_50_pilot`) all pass. No validator key
+> wired; EURUSD forward window sealed; scheduling + trading off; PM owns lifecycle status.
+
 > **2026-12-02 — TIM validation-receipt issuance ENTRY POINT (GFX-TIM-GO2E-RECEIPT-ISSUE; off main `f5a8e0cb`
 > on `feat/tim-receipt-issuance-entrypoint`; repository + CI; migration-free; Amber; DARK/fail-closed; STOP
 > before merge, production validator-credential provisioning, deployment, or task registration).** Packet CC

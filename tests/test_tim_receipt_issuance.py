@@ -154,34 +154,8 @@ class TestValidCandidateProducesAcceptedReceipt(unittest.TestCase):
         # The PRODUCER verifier (the check the producer gate mirrors) accepts it.
         res = R.verify_receipt_detailed(receipt, mb, validator_trust_store=v.store(), expected_release_id=rel)
         self.assertTrue(res.ok, res.reason)
-
-    def test_cli_end_to_end_issues_and_producer_accepts(self):
-        v = _Validator(b"seed-validator-cli" + b"0" * 14)
-        manifest, mb = _valid_manifest_bytes()
-        rel = manifest["release_id"]
-        with tempfile.TemporaryDirectory() as d:
-            cand = os.path.join(d, "manifest.json")
-            cfg = os.path.join(d, "signing_config.json")
-            out = os.path.join(d, "receipt.json")
-            with open(cand, "wb") as fh:
-                fh.write(mb)
-            with open(cfg, "wb") as fh:
-                fh.write(json.dumps(v.signing_config()).encode("utf-8"))
-            stdout, stderr = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-                rc = I.main(["--candidate", cand, "--release-id", rel, "--signing-config", cfg,
-                             "--out", out, "--created-at", CREATED],
-                            signer_provider=v.provider())
-            self.assertEqual(rc, 0, stderr.getvalue())
-            self.assertTrue(os.path.exists(out))
-            with open(out, "rb") as fh:
-                receipt = json.loads(fh.read())
-            res = R.verify_receipt_detailed(receipt, mb, validator_trust_store=v.store(),
-                                            expected_release_id=rel)
-            self.assertTrue(res.ok, res.reason)
-            # Value-blind stdout: public identifiers only, never candidate bytes or key material.
-            self.assertIn("issued:", stdout.getvalue())
-            self.assertNotIn(v.seed.decode("latin-1"), stdout.getvalue())
+        # The full dir-based CLI path (valid control + the altered/removed-file refusals) is exercised in
+        # tests/test_tim_receipt_issuance_presigning.py, which needs duckdb + the session release builder.
 
 
 class TestFailedValidationProducesNoReceipt(unittest.TestCase):
@@ -203,23 +177,26 @@ class TestFailedValidationProducesNoReceipt(unittest.TestCase):
         self.assertEqual(cm.exception.reason, I.IR_UNPARSEABLE)
         self.assertEqual(v.sign_calls, 0)
 
-    def test_cli_refuses_invalid_candidate_and_writes_no_output(self):
+    def test_cli_refuses_unreadable_candidate_and_writes_no_output(self):
+        # An unreadable candidate (no manifest.json in the dir) is refused before any signing; the injected
+        # signer is never called and no receipt is written. (Deeper validation refusals — altered Parquet,
+        # removed evidence — are proven in test_tim_receipt_issuance_presigning.py with a real candidate.)
         v = _Validator(b"seed-validator-4" + b"0" * 16)
         with tempfile.TemporaryDirectory() as d:
-            cand = os.path.join(d, "manifest.json")
+            cand_dir = os.path.join(d, "rel_x")  # exists, but has no manifest.json
+            os.makedirs(cand_dir)
             cfg = os.path.join(d, "signing_config.json")
+            cal = os.path.join(d, "calstore.json")  # not reached (manifest read fails first)
             out = os.path.join(d, "receipt.json")
-            with open(cand, "wb") as fh:
-                fh.write(json.dumps({"release_id": "rel_x", "bars": 1}, sort_keys=True).encode("utf-8"))
             with open(cfg, "wb") as fh:
                 fh.write(json.dumps(v.signing_config()).encode("utf-8"))
             stderr = io.StringIO()
             with contextlib.redirect_stderr(stderr):
-                rc = I.main(["--candidate", cand, "--release-id", "rel_x", "--signing-config", cfg,
-                             "--out", out], signer_provider=v.provider())
+                rc = I.main(["--candidate-dir", cand_dir, "--release-id", "rel_x", "--signing-config", cfg,
+                             "--calendar-store", cal, "--out", out], signer_provider=v.provider())
             self.assertEqual(rc, 2)
             self.assertFalse(os.path.exists(out))  # nothing written on refusal
-            self.assertIn("issuance-refused:", stderr.getvalue())
+            self.assertIn(I.IR_CANDIDATE_UNREADABLE, stderr.getvalue())
             self.assertEqual(v.sign_calls, 0)
 
 
@@ -307,23 +284,20 @@ class TestCustodyIsolationDarkByDefault(unittest.TestCase):
             I.custody_signer_unavailable({"custody": {"mechanism": "x", "reference": "y"}})
         self.assertEqual(cm.exception.reason, I.IR_CUSTODY_UNAVAILABLE)
 
-    def test_cli_default_signer_provider_refuses_even_a_valid_candidate(self):
-        # No signer_provider injected => the committed default (custody unavailable) => dark, nothing issued,
-        # even though the candidate is valid.
+    def test_cli_default_signer_provider_is_dark(self):
+        # No signer_provider injected => the committed default (custody unavailable) => dark: the signer is
+        # resolved (and refuses) BEFORE any candidate work, so nothing is read, validated or issued.
         v = _Validator(b"seed-validator-9" + b"0" * 16)
-        manifest, mb = _valid_manifest_bytes()
-        rel = manifest["release_id"]
         with tempfile.TemporaryDirectory() as d:
-            cand = os.path.join(d, "manifest.json")
             cfg = os.path.join(d, "signing_config.json")
-            out = os.path.join(d, "receipt.json")
-            with open(cand, "wb") as fh:
-                fh.write(mb)
             with open(cfg, "wb") as fh:
                 fh.write(json.dumps(v.signing_config()).encode("utf-8"))
+            out = os.path.join(d, "receipt.json")
             stderr = io.StringIO()
             with contextlib.redirect_stderr(stderr):
-                rc = I.main(["--candidate", cand, "--release-id", rel, "--signing-config", cfg, "--out", out])
+                rc = I.main(["--candidate-dir", os.path.join(d, "nonexistent"), "--release-id", "rel_x",
+                             "--signing-config", cfg, "--calendar-store", os.path.join(d, "cal.json"),
+                             "--out", out])
             self.assertEqual(rc, 2)
             self.assertFalse(os.path.exists(out))
             self.assertIn(I.IR_CUSTODY_UNAVAILABLE, stderr.getvalue())
@@ -357,22 +331,28 @@ class TestSignatureInclusiveValidationIsSeparate(unittest.TestCase):
         self.assertNotIn("release_signature", receipt)
         self.assertNotIn("signature_path", receipt)
 
-    def test_module_does_not_import_release_signature_verification(self):
-        # Precise, non-brittle proof (the module docstring names the downstream verifiers as prose): the
-        # module IMPORTS no release-signature verifier and no consumer — so it cannot fold that step in.
+    def test_module_uses_only_the_pre_signing_validator_not_signature_inclusive(self):
+        # Precise, non-brittle proof (the module docstring names the downstream verifiers as prose): across all
+        # identifiers the module actually references (imports + attribute access), it uses ONLY the pre-signing
+        # subset `validate_unsigned_candidate_v0_4` and never the signature-inclusive `consumer_validate_v0_4`
+        # or any release-signature verifier — so it cannot fold the post-assembly step in.
         import ast
         tree = ast.parse(inspect.getsource(I))
-        imported = set()
+        names = set()
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                imported.add(node.module or "")
-                imported.update(a.name for a in node.names)
-            elif isinstance(node, ast.Import):
-                imported.update(a.name for a in node.names)
-        joined = " ".join(imported)
-        for marker in ("verify_operational_release_signature", "verify_release_signature",
-                       "consumer_validate", "tim_release_signing_v3", "tim_session_consumer"):
-            self.assertNotIn(marker, joined)
+            if isinstance(node, ast.Attribute):
+                names.add(node.attr)
+            elif isinstance(node, ast.Name):
+                names.add(node.id)
+            elif isinstance(node, ast.alias):
+                names.add(node.name)
+            elif isinstance(node, ast.ImportFrom):
+                names.add(node.module or "")
+        self.assertIn("validate_unsigned_candidate_v0_4", names)  # the pre-signing subset is what it reuses
+        for banned in ("consumer_validate_v0_4", "verify_operational_release_signature_v3",
+                       "verify_operational_release_signature", "verify_release_signature",
+                       "tim_release_signing_v3"):
+            self.assertNotIn(banned, names)
 
 
 class TestSigningConfigValidation(unittest.TestCase):
@@ -399,21 +379,18 @@ class TestSigningConfigValidation(unittest.TestCase):
         self.assertEqual(cm.exception.reason, I.IR_SIGNING_CONFIG)
 
     def test_cli_refuses_malformed_config(self):
+        # The config is parsed/validated before any candidate work, so a malformed config refuses up front.
         v = _Validator(b"seed-validator-14" + b"0" * 15)
-        manifest, mb = _valid_manifest_bytes()
-        rel = manifest["release_id"]
         with tempfile.TemporaryDirectory() as d:
-            cand = os.path.join(d, "manifest.json")
             cfg = os.path.join(d, "signing_config.json")
             out = os.path.join(d, "receipt.json")
-            with open(cand, "wb") as fh:
-                fh.write(mb)
             with open(cfg, "wb") as fh:
                 fh.write(b"{ not json")
             stderr = io.StringIO()
             with contextlib.redirect_stderr(stderr):
-                rc = I.main(["--candidate", cand, "--release-id", rel, "--signing-config", cfg, "--out", out],
-                            signer_provider=v.provider())
+                rc = I.main(["--candidate-dir", os.path.join(d, "cand"), "--release-id", "rel_x",
+                             "--signing-config", cfg, "--calendar-store", os.path.join(d, "cal.json"),
+                             "--out", out], signer_provider=v.provider())
             self.assertEqual(rc, 2)
             self.assertFalse(os.path.exists(out))
             self.assertIn(I.IR_SIGNING_CONFIG, stderr.getvalue())

@@ -1,5 +1,69 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-02 — TIM receipt-issuance entry point wired to FULL pre-signing validation (GFX-TIM-GO2E-RECEIPT-ISSUE part 9; repository + CI; migration-free; Amber; PR #739; NOT merged)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-GO2E-RECEIPT-ISSUE-PRESIGN
+Packet ID: GFX-TIM-GO2E-RECEIPT-ISSUE part 9 (wire the operator CLI to the full pre-signing validation).
+Status: PARTIAL (focused review PR #739 updated; auto-merge OFF; STOP before merge). Both CI lanes green locally;
+  required CI to be driven to terminal at the head and recorded on the PR. Operational path DARK/fail-closed.
+
+Review finding (addressed): #739's default CLI path validated only the manifest SCHEMA + release id, so a
+  schema-valid manifest with an altered or missing referenced Parquet/evidence file would have cleared it before
+  the receipt signer.
+Change: the operator CLI's verdict is now pre_signing_candidate_verdict -> tim_session_consumer.
+  validate_unsigned_candidate_v0_4, the pre-signing subset FACTORED OUT of consumer_validate_v0_4 (behavior-
+  preserving; the consumer now delegates to it). Requires manifest schema + file AND evidence digests (every
+  referenced file re-hashed) + approved calendar + coverage + quality. Release-signature + READY stay
+  post-assembly (not imported, not folded in). CLI is dir-based: --candidate-dir + --calendar-store; config +
+  custody signer resolve first so a dark deployment fails closed before any candidate work.
+
+Initial branch/HEAD/status: feat/tim-receipt-issuance-entrypoint (PR #739), continuing from e6e9126f.
+Files modified: research/market_data/tim_session_consumer.py (extract validate_unsigned_candidate_v0_4; consumer
+  delegates — no behavior change); research/market_data/tim_receipt_issuance.py (full pre-signing verdict + dir-based
+  CLI); tests/test_tim_receipt_issuance.py (retarget to the dir CLI; 21 stdlib tests); .github/workflows/ci.yml
+  (one additive research-lane step); docs/TIM_RECEIPT_ISSUANCE_ENTRYPOINT.md; docs/STATUS.md; docs/NEXT.md;
+  docs/HANDOFF.md; docs/KNOWN_ISSUES.md.
+Files added: tests/test_tim_receipt_issuance_presigning.py (5 duckdb-lane tests).
+Scoped rules verification: security + evidence + architecture + data + handoff read and applied (no private key/
+  signing primitive in-repo; injected signer; value-blind reasons; no secrets in Git; the pre-signing checks reuse
+  the single consumer authority — separation of validation vs signature-inclusive consumer validation preserved).
+Secret-scan result: scripts/check_no_secrets.py -> "no findings"; tests/test_no_secrets.py 18 pass.
+Unit-test result:
+  STDLIB governance lane (python3): tests.test_tim_receipt_issuance (21) + test_tim_validation_receipt (26) +
+    signing/lock/keypin/no_secrets = 154 pass.
+  DUCKDB research lane (backend/.venv/bin/python): tests.test_tim_receipt_issuance_presigning (5) +
+    test_tim_session_aware + test_tim_session_realdata + test_tim_release_cli + test_tim_timezone_v2 +
+    test_tim_is6_50_xauusd_pilot = 81 pass (consumer behavior preserved).
+Make check result: NOT run here — diff touches research/market_data + tests + docs + ci.yml only (no backend/
+  frontend); the governance + research CI jobs are the relevant gates and run on the PR.
+Evidence/privacy validation: value-blind reason labels + public identifiers only; no candidate bytes, key material,
+  host, path or username in code, CLI output, or evidence.
+Final branch/HEAD/status: see PR #739. Flow A ref unchanged: Yes. Branch pushed: Yes.
+
+Verified facts: the full pre-signing validation runs over the candidate directory before the signer; a valid
+  candidate issues a receipt the producer verifier accepts; ALTERING or REMOVING a referenced Parquet or evidence
+  file refuses the candidate (file_hash_mismatch / evidence_reference_mismatch) with the signer never called and no
+  receipt; the extraction is behavior-preserving (consumer suites pass unchanged).
+Assumptions made: operational candidates are v0.4 session-aware releases (the pre-signing validator requires 0.4);
+  the approved calendar pin store is supplied out-of-band to the operator (same authority the consumer uses).
+Deviations from packet: None. (No ADR number self-assigned — ADR allocation is PM-owned.)
+Amber decisions proposed: extract the pre-signing subset from consumer_validate_v0_4 into a shared
+  validate_unsigned_candidate_v0_4 (touches a shared validation path; behavior-preserving, proven by the consumer's
+  own suites); additive research-lane CI step.
+Red decisions requiring Nuno: validator key-pair generation + custody; a production signer_provider; the producer
+  public-key pin; any deployment or task registration; operational issuance.
+Risks discovered: the full pre-signing path needs duckdb + a built candidate, so those proofs run in the research
+  CI lane (not the stdlib governance lane); the stdlib lane keeps the primitive + CLI-edge coverage.
+Out-of-scope access performed: No.
+Rollback/recovery: revert the two source files to restore #739's manifest-only CLI default; the consumer extraction
+  reverts cleanly (inline vs delegated — identical behavior). Pre-provisioning the path stays dark.
+Recommended next packet: PM/Sponsor review of the entry point; then the Sponsor-gated validator key provisioning +
+  producer-side public-key pin (per the Packet CC part 7 activation checklist).
+```
+
 ## 2026-12-02 — TIM validation-receipt issuance ENTRY POINT (GFX-TIM-GO2E-RECEIPT-ISSUE; repository + CI; migration-free; Amber; PR; NOT merged)
 
 ```

@@ -260,6 +260,10 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_tim_session_realdata.py' -v
 
+      - name: TIM receipt-issuance pre-signing validation (GFX-TIM-GO2E-RECEIPT-ISSUE; full pre-signing validation over a real candidate — altered/removed Parquet + evidence refused, valid control accepted by the producer verifier; disposable key, synthetic candidates)
+        run: |
+          python -m unittest discover -s tests -p 'test_tim_receipt_issuance_presigning.py' -v
+
       - name: GUVFX-TIM v0.4 session timezone-evidence successor (ADR-0131; dated UTC offsets bound to the approved calendar, release spanning an offset change, wrong-transition/conflicting/placeholder rejection, production fail-closed; disposable key, synthetic data)
         run: |
           python -m unittest discover -s tests -p 'test_tim_timezone_v2.py' -v

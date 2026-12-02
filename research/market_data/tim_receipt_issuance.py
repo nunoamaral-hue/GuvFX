@@ -9,11 +9,16 @@ point** that **independently validates an unsigned candidate** and issues an aut
 **only if that validation passes**.
 
 What it does (and deliberately does NOT):
-  * It runs the validator's OWN check over the candidate's bytes (``default_candidate_verdict`` =
-    strict-parse the unsigned manifest, run the FROZEN release-manifest contract, and bind the candidate's
-    own ``release_id`` to the one the operator declared). The verdict is derived from the candidate, never
-    from a caller-supplied acceptance claim: there is no flag, field or sidecar by which a caller can assert
-    "accepted". A candidate that fails the check yields NO receipt and the signer is never invoked.
+  * The operator CLI runs the FULL pre-signing validation over the candidate release DIRECTORY
+    (``pre_signing_candidate_verdict`` -> ``tim_session_consumer.validate_unsigned_candidate_v0_4``, the
+    pre-signing subset shared with the consumer so the two paths cannot drift): manifest schema, the
+    candidate's file AND evidence digests (every referenced file re-hashed), the APPROVED calendar, coverage
+    recomputation and the quality report must all pass. An altered or removed referenced Parquet or evidence
+    file refuses the candidate. The verdict is derived from the candidate, never from a caller-supplied
+    acceptance claim: there is no flag, field or sidecar by which a caller can assert "accepted". A candidate
+    that fails validation yields NO receipt and the signer is never invoked. (``default_candidate_verdict`` is
+    a lighter manifest-only structural building block, the default of the library ``issue_receipt_for_candidate``
+    for callers who hold only a manifest.)
   * It issues by REUSING ``issue_validation_receipt`` (the shared, locked receipt contract) with an
     **injected** ``sign`` callable. There is NO key generation and NO signing primitive here — the same hard
     boundary as ``tim_ed25519`` and ``tim_validation_receipt``. The operational signer is obtained from a
@@ -35,8 +40,11 @@ from __future__ import annotations
 import argparse
 import datetime as _dt
 import json
+import os
 import sys
 
+from . import tim_calendar_pin_store as PIN
+from . import tim_session_consumer as CON
 from .contracts import ContractError, ProhibitedKeyError, SHA256_RE, SLUG_RE, strict_json_loads
 from .tim_contracts_v0_4 import validate_release_manifest
 from .tim_contracts import _exact_keys, _instant, _str
@@ -54,6 +62,7 @@ IR_SIGNING_CONFIG = "invalid_signing_config"
 IR_CUSTODY_UNAVAILABLE = "validator_signer_custody_unavailable"
 IR_CANDIDATE_UNREADABLE = "candidate_unreadable"
 IR_CONFIG_UNREADABLE = "signing_config_unreadable"
+IR_CALENDAR_STORE_UNREADABLE = "approved_calendar_store_unreadable"
 IR_OUTPUT_UNWRITABLE = "receipt_output_unwritable"
 
 SIGNING_CONFIG_FIELDS = ("validator_identity", "signing_key_id", "public_key_fingerprint",
@@ -72,18 +81,28 @@ class IssuanceRefused(Exception):
 
 
 # ---- independent candidate validation (the verdict the validator derives, not the caller) --------
+#
+# Two verdicts, both deriving acceptance from the candidate itself (never a caller claim):
+#   * ``default_candidate_verdict`` — the manifest STRUCTURAL check (schema + release-id) over the manifest
+#     bytes alone. A building block; the default of ``issue_receipt_for_candidate`` for callers who hold only a
+#     manifest. It does NOT re-hash the referenced files or recompute coverage.
+#   * ``pre_signing_candidate_verdict`` — the FULL pre-signing validation over the whole candidate release
+#     DIRECTORY (file + evidence digests, approved calendar, coverage, quality, parquet/ndjson). This is what
+#     the operator CLI runs before the signer is called; it reuses the single authority
+#     ``tim_session_consumer.validate_unsigned_candidate_v0_4`` shared with the consumer.
+# Neither verifies a producer release signature or the READY marker — those signature-inclusive steps run
+# separately, downstream, after assembly.
 def default_candidate_verdict(manifest_bytes, *, expected_release_id):
-    """The validator's INDEPENDENT acceptance check over an unsigned candidate manifest's own bytes.
+    """The manifest STRUCTURAL check over an unsigned candidate manifest's own bytes.
 
-    Returns ``(ok: bool, reason: str)`` — the exact shape ``issue_validation_receipt`` expects for
+    Returns ``(ok: bool, reason: str)`` — the shape ``issue_validation_receipt`` expects for
     ``validate_candidate``. The verdict is re-derived from the candidate against the FROZEN release-manifest
     contract; it never reads a caller-supplied "accepted"/"verdict" field (the contract is closed-world, so
     such an injected field is itself a validation failure). ``expected_release_id`` is the release id the
-    operator declared; the candidate's own ``release_id`` must match it, so a receipt cannot be minted for
-    one release out of a candidate that is really for another.
+    operator declared; the candidate's own ``release_id`` must match it.
 
-    This is PRE-signing validation only. It does not verify any producer release signature — that
-    signature-inclusive step runs separately, downstream, after assembly.
+    This validates the manifest SCHEMA and release id only — it does NOT re-hash the referenced files or
+    recompute coverage/quality. For the operator path use ``pre_signing_candidate_verdict``.
     """
     try:
         manifest = strict_json_loads(bytes(manifest_bytes))
@@ -96,6 +115,27 @@ def default_candidate_verdict(manifest_bytes, *, expected_release_id):
     except (ContractError, ProhibitedKeyError):
         return (False, IR_INVALID)
     if manifest.get("release_id") != expected_release_id:
+        return (False, IR_RELEASE_MISMATCH)
+    return (True, "ok")
+
+
+def pre_signing_candidate_verdict(release_dir, *, calendar_store, expected_release_id):
+    """The FULL pre-signing validation over an unsigned candidate release DIRECTORY — the authority the
+    operator CLI runs before the receipt signer is called.
+
+    Reuses ``tim_session_consumer.validate_unsigned_candidate_v0_4`` (the pre-signing subset shared with the
+    consumer, so the two paths cannot drift): it requires the manifest schema, the candidate's file AND
+    evidence digests (every referenced file re-hashed), the APPROVED calendar, coverage recomputation and the
+    quality report to pass. An altered or removed referenced Parquet or evidence file refuses the candidate.
+    It does NOT verify the producer release signature or the READY marker — those are post-assembly.
+
+    Returns ``(ok, reason)``. ``calendar_store`` is a ``tim_calendar_pin_store.CalendarPinStore`` of APPROVED
+    calendars. ``expected_release_id`` must equal the candidate manifest's own ``release_id``.
+    """
+    result = CON.validate_unsigned_candidate_v0_4(release_dir, calendar_store=calendar_store)
+    if not result["accepted"]:
+        return (False, result["reason"])
+    if result.get("release_id") != expected_release_id:
         return (False, IR_RELEASE_MISMATCH)
     return (True, "ok")
 
@@ -173,33 +213,37 @@ def _utc_now_z():
 def _build_parser():
     p = argparse.ArgumentParser(
         prog="tim-receipt-issuance",
-        description=("Operator-invoked: independently validate an unsigned TIM candidate manifest and, only "
-                     "if it passes, issue an authenticated Ed25519 validation receipt. Dark by default: "
-                     "needs a custody-provisioned validator key. Never verifies a release signature "
-                     "(that is a separate downstream step)."))
-    p.add_argument("--candidate", required=True, help="path to the UNSIGNED candidate manifest.json")
+        description=("Operator-invoked: run the FULL pre-signing validation over an unsigned TIM candidate "
+                     "release directory (manifest schema + file/evidence digests + approved calendar + "
+                     "coverage + quality) and, only if it passes, issue an authenticated Ed25519 validation "
+                     "receipt. Dark by default: needs a custody-provisioned validator key. Never verifies a "
+                     "release signature or READY marker (those are separate post-assembly steps)."))
+    p.add_argument("--candidate-dir", required=True,
+                   help="path to the UNSIGNED candidate release directory (holds manifest.json + referenced "
+                        "files + session artifacts; NO signature/READY required)")
     p.add_argument("--release-id", required=True, help="the release id the operator is attesting")
     p.add_argument("--signing-config", required=True,
                    help="path to the validator signing config (public metadata + non-secret custody locator)")
+    p.add_argument("--calendar-store", required=True,
+                   help="path to the APPROVED calendar pin store (the market-open authority; not the release's)")
     p.add_argument("--out", required=True, help="path to write the issued receipt JSON")
     p.add_argument("--created-at", default=None, help="receipt created_at_utc (ISO-8601 Z); default now")
     p.add_argument("--limitation", action="append", default=[], dest="limitations",
                    help="an optional limitation line to record on the receipt (repeatable)")
     # NOTE: there is deliberately NO flag by which a caller may assert acceptance. The verdict comes only
-    # from the validator's independent check over the candidate bytes.
+    # from the validator's independent pre-signing validation of the candidate directory.
     return p
 
 
 def main(argv=None, *, signer_provider=custody_signer_unavailable, clock=_utc_now_z):
     """Operator entry point. Returns 0 on issuance, 2 on a value-blind refusal. Writes the receipt to
-    ``--out`` only on success. Never prints candidate bytes, key material or file paths."""
+    ``--out`` only on success. Never prints candidate bytes, key material or file paths.
+
+    Order: validate the signing config and resolve the custody signer FIRST (so a dark deployment fails closed
+    before any candidate work), then run the full pre-signing validation of the candidate directory as the
+    receipt's ``candidate_verdict`` (the signer is invoked only if it passes)."""
     args = _build_parser().parse_args(argv)
     try:
-        try:
-            with open(args.candidate, "rb") as fh:
-                candidate_bytes = fh.read()
-        except OSError:
-            raise IssuanceRefused(IR_CANDIDATE_UNREADABLE)
         try:
             with open(args.signing_config, "rb") as fh:
                 config_bytes = fh.read()
@@ -211,13 +255,31 @@ def main(argv=None, *, signer_provider=custody_signer_unavailable, clock=_utc_no
             raise IssuanceRefused(IR_SIGNING_CONFIG)
         config = validate_signing_config(config)
 
+        # Resolve the custody signer before touching the candidate: a dark deployment stops here.
         sign = signer_provider(config)
+
+        manifest_path = os.path.join(args.candidate_dir, "manifest.json")
+        try:
+            with open(manifest_path, "rb") as fh:
+                manifest_bytes = fh.read()
+        except OSError:
+            raise IssuanceRefused(IR_CANDIDATE_UNREADABLE)
+        try:
+            calendar_store = PIN.load(args.calendar_store)
+        except Exception:
+            raise IssuanceRefused(IR_CALENDAR_STORE_UNREADABLE)
+
+        def _verdict(_manifest_bytes):
+            return pre_signing_candidate_verdict(
+                args.candidate_dir, calendar_store=calendar_store, expected_release_id=args.release_id)
+
         created = args.created_at or clock()
         receipt = issue_receipt_for_candidate(
-            candidate_manifest_bytes=candidate_bytes, release_id=args.release_id,
+            candidate_manifest_bytes=manifest_bytes, release_id=args.release_id,
             validator_identity=config["validator_identity"], signing_key_id=config["signing_key_id"],
             public_key_fingerprint=config["public_key_fingerprint"], key_validity=config["key_validity"],
-            created_at_utc=created, sign=sign, limitations=tuple(args.limitations))
+            created_at_utc=created, sign=sign, candidate_verdict=_verdict,
+            limitations=tuple(args.limitations))
 
         payload = json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode("utf-8")
         try:
