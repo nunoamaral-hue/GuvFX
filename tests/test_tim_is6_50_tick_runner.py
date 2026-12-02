@@ -221,6 +221,64 @@ class TestGovernance(unittest.TestCase):
         with self.assertRaises(AssertionError):
             socket.socket()
 
+    def test_main_cli_output_is_value_blind(self):
+        # main()'s --activate CLI path prints status + provenance ONLY -- never quote prices, never the raw #50
+        # login -- even when the underlying activated read returns them. Drives the REAL main() with a fake
+        # MetaTrader5 injected through the lazy-import seam (sys.modules["MetaTrader5"]). The quote strings asserted
+        # absent are the EXACT serialized values the read emits (derived from a reference read, after the digits=5
+        # rounding), so the assertion is non-vacuous: a future edit that printed quote_series would fail here.
+        # END is historical vs the real clock, so main()'s real-now not-future check passes deterministically.
+        import io
+        import json as _json
+        from contextlib import redirect_stdout
+
+        # distinctive 5-decimal quotes (EURUSD digits=5 => preserved exactly, so the serialized strings are stable)
+        bids_asks = [(1.95111, 1.95133), (1.95144, 1.95166), (1.95177, 1.95199)]
+        ticks = [srv(100, *bids_asks[0]), srv(200, *bids_asks[1]), srv(30000, *bids_asks[2])]
+        login = IDENTITY[0]
+
+        # reference read: capture the EXACT serialized quote strings the pipeline emits (these are what could leak).
+        ref = RUN.run_historical_tick_export(
+            symbol="EURUSD", start_utc=OPEN, end_utc=END, server_utc_offset_seconds=OFFSET,
+            code_commit="synthetic", now_utc=NOW, activate=True, mt5_client=FakeMt5(list(ticks)),
+            expected_step_seconds=60, max_stale_seconds=120, timeout_s=30.0)
+        self.assertEqual(ref["status"], "OK")
+        quote_strs = set()
+        for q in ref["quote_series"]["quotes"]:
+            quote_strs.add(_json.dumps(q["bid"]))
+            quote_strs.add(_json.dumps(q["ask"]))
+        # the test is only meaningful if those strings really are present in the leakable payload:
+        ref_payload = _json.dumps(ref["quote_series"], default=str)
+        self.assertTrue(quote_strs and all(s in ref_payload for s in quote_strs))
+
+        # now drive the REAL main() over the same read and capture its stdout.
+        fake = FakeMt5(list(ticks))                 # account defaults to IDENTITY (login 51763832) -> read succeeds
+        prior = sys.modules.get("MetaTrader5")
+        sys.modules["MetaTrader5"] = fake           # `import MetaTrader5 as client` binds this instance
+        try:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = RUN.main(["--symbol", "EURUSD", "--start", OPEN, "--end", END,
+                               "--offset-seconds", str(OFFSET), "--commit", "synthetic",
+                               "--step", "60", "--stale", "120", "--timeout", "30", "--activate"])
+            printed = buf.getvalue()
+        finally:
+            if prior is not None:
+                sys.modules["MetaTrader5"] = prior
+            else:
+                sys.modules.pop("MetaTrader5", None)
+
+        # the read actually happened (prices WERE available to leak) ...
+        self.assertEqual(rc, 0)
+        self.assertEqual(fake.copy_calls, 1)
+        obj = _json.loads(printed.strip().splitlines()[-1])
+        self.assertEqual(obj["status"], "OK")
+        self.assertTrue(obj["read_performed"])
+        # ... yet none of the serialized quote prices, nor the raw login, appears anywhere in main()'s output.
+        for s in quote_strs:
+            self.assertNotIn(s, printed)
+        self.assertNotIn(login, printed)
+
 
 if __name__ == "__main__":
     unittest.main()
