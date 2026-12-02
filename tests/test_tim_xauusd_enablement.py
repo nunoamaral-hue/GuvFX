@@ -14,8 +14,11 @@ the additive XAUUSD.std -> XAUUSD / asset_class=metal enablement:
      format (request.fields.json -> synthetic v3 envelope -> verify ok), and that the EURUSD default path is
      preserved.
 
-All timestamps are early-2026 fixtures, well before the sealed EURUSD forward window; no scheduling, trading,
-evaluator, or live read occurs.
+XAUUSD timestamps are early-2026 fixtures; the EURUSD default-path fixture uses a late-November-2026 session
+within the corrected is6_eurusd_std_v1 calendar's supported range (its first utc_offset_rule takes effect
+2026-10-01T00:00:00Z), still before the sealed EURUSD forward window [2026-11-30Z, 2026-12-19Z). A separate
+case asserts that an earlier, out-of-range EURUSD session fails closed. No scheduling, trading, evaluator, or
+live read occurs.
 """
 import contextlib
 import datetime
@@ -377,20 +380,32 @@ class TestSessionConsumer(unittest.TestCase):
 
     def test_eurusd_default_path_preserved(self):
         # The default (instrument=None) remains the EURUSD identity + file stem (behaviour-preserving).
-        base = _e("2026-02-09T00:00:00Z")
-        built = self._build_eurusd_default("rel_eur_default", list(range(base, base + 120)))
+        # UTC 10:00..12:00 on Wed 2026-11-25 == local (+2 EST) 12:00..14:00, inside the EURUSD weekly session
+        # (00:10-23:55) and within the corrected is6_eurusd_std_v1 calendar's supported range.
+        base = _e("2026-11-25T10:00:00Z")
+        # created_at is after the session's event_end (point-in-time chain), still before the sealed window.
+        built = self._build_eurusd_default("rel_eur_default", list(range(base, base + 120)),
+                                           created_at="2026-11-26T00:00:00Z")
         man = built["manifest"]
         self.assertEqual((man["canonical_symbol"], man["broker_native_symbol"], man["asset_class"]),
                          ("EURUSD", "EURUSD.std", "fx"))
         self.assertTrue(any(f["relative_path"].endswith("/eurusd_m1.parquet")
                             and f["logical_role"] == "canonical_parquet" for f in man["files"]))
 
-    def _build_eurusd_default(self, release_id, minutes):
+    def test_eurusd_before_calendar_support_fails_closed(self):
+        # Separate guarantee: a EURUSD session that PRECEDES the corrected calendar's first utc_offset_rule
+        # (2026-10-01T00:00:00Z) fails closed -- the builder raises rather than fabricating an offset. This
+        # pins the fail-closed behaviour the corrected e20a3f6b calendar introduces for out-of-range dates.
+        base = _e("2026-02-09T00:00:00Z")
+        with self.assertRaises(CAL.CalendarError):
+            self._build_eurusd_default("rel_eur_prerange", list(range(base, base + 120)))
+
+    def _build_eurusd_default(self, release_id, minutes, created_at=_CREATED):
         pq = os.path.join(self.tmp, release_id + "_src.parquet")
         _make_parquet(pq, minutes)
         return B.build_session_release_from_parquet(
             self.tmp, parquet_path=pq, calendar=_FX, release_id=release_id, source_id=_SRC,
-            signing_key_id=self.kid, producer_identity="guvfx_tim_producer", created_at_utc=_CREATED,
+            signing_key_id=self.kid, producer_identity="guvfx_tim_producer", created_at_utc=created_at,
             key_validity=_KV, synthetic=True)  # instrument omitted -> legacy EURUSD default
 
 
