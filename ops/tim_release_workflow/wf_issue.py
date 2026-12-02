@@ -10,6 +10,25 @@ import tim_validator_signer_provider as VP
 CUSTODY = "/home/ubuntu/guvfx_tim_validator_custody"
 KV = {"not_before_utc": "2026-12-02T00:00:00Z", "not_after_utc": "2027-12-02T00:00:00Z"}
 
+def check_calendar_instrument_binding(manifest):
+    """Regression guard: reject a candidate whose session calendar is not an APPROVED calendar for the
+    candidate's instrument (e.g. an XAUUSD calendar on a EURUSD candidate) BEFORE any receipt is issued.
+    Uses the authoritative instrument registry (``approved_calendar_ids`` includes each instrument's scoped
+    variants, so a legitimate scoped calendar for the correct instrument still passes). Returns (ok, reason)."""
+    try:
+        from research.market_data import tim_instrument_registry as REG
+        symbol = manifest.get("canonical_symbol")
+        sc = manifest.get("session_calendar")
+        cal_id = sc.get("calendar_id") if isinstance(sc, dict) else None
+        spec = REG.resolve_instrument(symbol)
+        approved = REG.approved_calendar_ids(spec)
+        if not cal_id or cal_id not in approved:
+            return (False, "calendar_instrument_binding_mismatch")
+        return (True, "ok")
+    except Exception:
+        return (False, "calendar_binding_check_failed")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--candidate", required=True)
@@ -18,6 +37,18 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--created-at", required=True)
     a = ap.parse_args()
+    # Guard BEFORE receipt issuance: the candidate's calendar must be approved for its instrument.
+    try:
+        _manifest = json.loads(open(os.path.join(a.candidate, "manifest.json"), "rb").read())
+    except Exception:
+        print(json.dumps({"stage": "validate_issue", "rc": 2, "reason": "candidate_manifest_unreadable",
+                          "ok": False, "bound_ok": False, "producer_verifier_accepts": False}))
+        return 2
+    _ok, _reason = check_calendar_instrument_binding(_manifest)
+    if not _ok:
+        print(json.dumps({"stage": "validate_issue", "rc": 3, "reason": _reason,
+                          "ok": False, "bound_ok": False, "producer_verifier_accepts": False}))
+        return 3
     pub = VP.validator_public_metadata(CUSTODY)
     cfg = "/tmp/wf_signing_config.json"
     open(cfg, "w").write(json.dumps({
