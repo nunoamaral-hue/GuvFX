@@ -1,5 +1,23 @@
 # GuvFX — Project Status
 
+> **2026-12-02 — TIM authenticated validation receipt (GFX-TIM-GO2E-RECEIPT-AUTH; off main `f715b5bd` on
+> `feat/tim-authenticated-validation-receipt`; repository + CI; migration-free; Amber; DARK; STOP before merge,
+> production validator-credential provisioning, production policy change, or operational signing).** Closes the
+> authenticity axis the producer PR #28 (`nunoamaral-hue/guvfx-windows-history-agent@682f7ec`) left as "future
+> hardening": a validation receipt is now a **detached Ed25519 signature by the trusted validator**, verified by
+> the producer against the validator's **pinned public key**, so a requester cannot forge an `accepted:true`
+> receipt even with the correct manifest digest. Trust direction is **reversed** from release signing (ADR-0070:
+> producer signs / TIM verifies) → here **TIM validator signs / producer verifies**, so neither the producer host
+> nor a requester can mint a receipt (unlike PR #28's symmetric HMAC, whose secret the producer host also holds).
+> New `research/market_data/tim_validation_receipt.py` (verify-only + issuer with an **injected** signer — no
+> private key, no signing primitive in-repo), cross-repo format lock
+> `research/market_data/trust_store/tim_receipt_cross_repo_lock.json` (asymmetric; both repos pinned;
+> `authenticated_receipt_path_dark: true`), `tests/test_tim_validation_receipt.py` (**26 stdlib-only tests**,
+> disposable keys + synthetic releases: the 5 proofs + credential isolation + lock agreement + a non-decorative
+> signer round-trip), additive CI step in the `governance` job, and `docs/TIM_VALIDATION_RECEIPT_DESIGN.md`
+> (threat model + §6 rollout / §7 rollback). Committed state pins **no** validator key (path dark, fail-closed
+> `unknown_validator_key`). Scheduling + trading off; evaluator idle; EURUSD forward window sealed; PM owns status.
+
 > **2026-11-30 — Sealed store owner-only hardening (GFX-TIM-IS6-50-SEAL follow-up; off main `f3f0c0c7` on
 > `fix/tim-is6-50-sealed-store-0600`; code + synthetic verification; DARK; STOP before merge).** Follow-up to the
 > merged #719: `FilesystemSealedStore` now writes sealed payload + receipt + quarantine files **owner-only `0600`

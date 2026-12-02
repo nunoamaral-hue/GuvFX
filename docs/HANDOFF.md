@@ -1,5 +1,62 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-02 — TIM authenticated validation receipt (GFX-TIM-GO2E-RECEIPT-AUTH; repository + CI; migration-free; Amber; PR; NOT merged)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-GO2E-RECEIPT-AUTH
+Packet ID: GFX-TIM-GO2E-RECEIPT-AUTH (asymmetric authenticated validation receipt; GuvFX validator side)
+Status: PARTIAL (focused review PR ready; auto-merge OFF; STOP before merge). Local governance-lane acceptance
+  green; required CI to be driven to terminal at the head and recorded on the PR.
+
+Initial branch/HEAD/status: feat/tim-authenticated-validation-receipt based on origin/main f715b5bd (ADR-0143 #737).
+Convergence base: f715b5bd. Convergence branch: feat/tim-authenticated-validation-receipt.
+Preservation cherry-pick commit: None (additive; no deletions).
+Governance commit: see PR head.
+Files added: research/market_data/tim_validation_receipt.py;
+  research/market_data/trust_store/tim_receipt_cross_repo_lock.json;
+  tests/test_tim_validation_receipt.py; docs/TIM_VALIDATION_RECEIPT_DESIGN.md.
+Files modified: .github/workflows/ci.yml (one additive governance step); docs/STATUS.md; docs/NEXT.md;
+  docs/HANDOFF.md; docs/KNOWN_ISSUES.md.
+Exact ignored local .claude files: None.
+Original draft hash verification: N/A (new work).
+Scoped rules verification: .claude/rules security + evidence + architecture + handoff read and applied
+  (verify-only in-repo; no private key/signing primitive; value-blind reasons; no secrets in Git).
+Secret-scan result: scripts/check_no_secrets.py -> "no findings"; tests/test_no_secrets.py 18 pass.
+Unit-test result: tests/test_tim_validation_receipt.py 26 pass (stdlib-only, disposable keys, synthetic releases);
+  existing test_tim_release_signing_v3 (56), test_tim_signing_cross_repo_lock (8), test_tim_operational_key_pin (25)
+  all still pass.
+Make governance-check result: governance-lane TIM tests + secret scan green (the lane this diff affects).
+Make check result: NOT run here — this diff touches only research/market_data + tests + docs + ci.yml (no backend
+  or frontend change), so `make check` (backend Django + frontend lint/build) exercises none of it; the governance
+  CI job is the relevant gate and is driven on the PR.
+Evidence/privacy validation: value-blind reason codes only; no key/signature bytes, host, path or username in code
+  or evidence; lock carries no secret material (asserted by a test).
+Commit identity/message validation: conventional commit; GuvFX-TIM + work-item tag; Co-Authored-By line.
+Final branch/HEAD/status: see PR.
+Flow A ref unchanged: Yes. Branch pushed: Yes (see PR).
+
+Commands executed: git reset --hard origin/main; python3 -m unittest discover -s tests -p '<file>' (receipt + signing
+  + lock + keypin + no_secrets); python3 scripts/check_no_secrets.py; git add/commit/push; gh pr create.
+Verified facts: the 5 required proofs hold with real Ed25519 (acceptance; requester-forgery-with-correct-digest
+  rejected; changed candidate rejected; wrong/revoked validator key rejected; cross-release reuse rejected);
+  the disposable test signer's signatures verify under the shipped verify-only path; both repos are pinned to the
+  same receipt material via the cross-repo lock.
+Assumptions made: the producer repo will adopt this asymmetric format on its side (a named, Sponsor-gated follow-up);
+  the producer PR #28 symmetric-HMAC gate remains in place until then.
+Deviations from packet: None. (No ADR number self-assigned — ADR allocation is PM-owned.)
+Amber decisions proposed: additive governance CI step; new cross-repo receipt lock format (reversed trust direction).
+Red decisions requiring Nuno: validator key-pair generation + custody; pinning the validator public key on the
+  producer side; switching the PR #28 gate's receipt verify from HMAC to this contract; any operational issuance.
+Risks discovered: format agreement is one-sided until the producer side adopts the lock (tracked in KNOWN_ISSUES).
+Out-of-scope access performed: No.
+Rollback/recovery: pre-provisioning — remove the pinned validator public key / revert the producer verify switch
+  (reverts to the unchanged PR #28 HMAC gate); post-provisioning — revoke + rotate the validator key. The release
+  signing key and human-only one-shot flow are never touched.
+Recommended next packet: PM/Sponsor review + ADR for the receipt trust-direction; then the producer-side adoption.
+```
+
 ## 2026-11-30 — TIM IS6FX #50 one-time SEALED opening-portion capture (GFX-TIM-IS6-50-SEAL; repository + synthetic fixtures; DARK; PR; NOT merged)
 ## 2026-11-28 — TIM IS6FX #50 forward-test EVALUATOR (GFX-TIM-IS6-50-FWD-MEANREV; repository + CI; migration-free; internal_research_only; PR; NOT merged)
 

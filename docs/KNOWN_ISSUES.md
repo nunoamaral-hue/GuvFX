@@ -2,6 +2,20 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟡 TIM authenticated validation receipt — cross-repo adoption pending (GFX-TIM-GO2E-RECEIPT-AUTH, 2026-12-02)
+
+- **Format agreement is one-sided until the producer adopts it.** `tim_receipt_cross_repo_lock.json` pins the
+  asymmetric receipt material and names both repos, and the GuvFX side asserts the pinned `shared_material_sha256`.
+  The producer repo (`nunoamaral-hue/guvfx-windows-history-agent` PR #28) currently verifies a **symmetric HMAC**
+  receipt; it must add the mirrored lock assertion and switch its gate to Ed25519-public-key verification. Until
+  then "both repos agree" holds at the **format-spec** level (the lock), not yet at the producer's running verifier.
+- **Dark by construction.** No validator key is pinned (`authenticated_receipt_path_dark: true`); a producer verify
+  fails closed with `unknown_validator_key`. Operational issuance needs a Sponsor-gated validator key-pair +
+  custody + a producer-side public-key pin — none performed here.
+- **In-repo issuance cannot sign on its own (by design).** `issue_validation_receipt` requires an injected `sign`
+  callable; there is no key or signing primitive in the repository (ADR-0070 boundary). Tests inject a disposable
+  key. Wiring the real validator signer from custody into the request-preparation step is a later, gated packet.
+
 ## 🟢 TIM IS6FX #50 sealed capture — sharp edges (GFX-TIM-IS6-50-SEAL, 2026-11-30)
 
 - **Retrievability is UNVERIFIED.** Host M1 retention is unmeasured; `copy_rates_from_pos` only returns synced
