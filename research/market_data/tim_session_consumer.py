@@ -141,6 +141,36 @@ def consumer_validate_v0_4(release_dir, store, calendar_store=None) -> dict:
     if not result.ok:
         return reject(result.reason)
 
+    # ---- pre-signing checks: everything knowable about the UNSIGNED candidate (manifest schema, file +
+    # evidence digests, approved calendar, coverage, quality, parquet/ndjson, no-tick). Factored out so the
+    # operator-invoked receipt-issuance entry point runs the SAME authority before the receipt signer, and the
+    # two paths cannot drift. The READY marker and operational signature above are the post-assembly additions.
+    sub = validate_unsigned_candidate_v0_4(release_dir, calendar_store=calendar_store, manifest=manifest)
+    if not sub["accepted"]:
+        return reject(sub["reason"])
+    return {**base, **sub, "signing_key_id": sig["signing_key_id"]}
+
+
+def validate_unsigned_candidate_v0_4(release_dir, *, calendar_store, manifest=None) -> dict:
+    """Validate everything knowable about an UNSIGNED v0.4 candidate — the pre-signing subset of
+    ``consumer_validate_v0_4``. It does NOT check the READY marker or the operational release signature; those
+    are post-assembly, signature-inclusive steps the consumer adds on top. Fail-closed, value-blind; reads the
+    release directory and an APPROVED calendar pin store; writes nothing.
+
+    Returns ``{"accepted": bool, "reason": str|None, ...}``; on success the detail fields are exactly those the
+    consumer reports (minus the signature-derived ``signing_key_id``). This is the authority the operator-invoked
+    receipt-issuance entry point runs BEFORE the receipt signer is called, so an altered or missing referenced
+    file, an unapproved calendar, or a coverage/quality mismatch refuses the candidate and no receipt is issued.
+    """
+    def reject(reason):
+        return {"accepted": False, "reason": reason}
+
+    if manifest is None:
+        try:
+            manifest = V.strict_json_loads_v0_3(_read(os.path.join(release_dir, "manifest.json")))
+        except Exception:
+            return reject("unreadable_release")
+
     try:
         if V4.validate_release_manifest(manifest) != V4.CONTRACT_VERSION_V0_4:
             return reject("not_a_v0_4_release")
@@ -160,6 +190,19 @@ def consumer_validate_v0_4(release_dir, store, calendar_store=None) -> dict:
         if not os.path.isfile(fp) or sha256_hex(_read(fp)) != entry["digest"]["value"]:
             return reject("file_hash_mismatch")
 
+    # Resolve the canonical Parquet + raw NDJSON by their manifest-declared roles (not a fixed symbol name), so
+    # the consumer accepts any approved instrument (e.g. eurusd_m1.* or xauusd_m1.*). The basename is taken from
+    # the manifest; its bytes were already hash-verified in the files[] loop above.
+    def _file_by_role(role):
+        for f in manifest["files"]:
+            if isinstance(f, dict) and f.get("logical_role") == role and isinstance(f.get("relative_path"), str):
+                return os.path.basename(f["relative_path"])
+        return None
+    canonical_name = _file_by_role("canonical_parquet")
+    raw_name = _file_by_role("raw_ndjson")
+    if not canonical_name or not raw_name:
+        return reject("canonical_file_role_missing")
+
     # The timezone role is the v0.4 successor (ADR-0131), validated separately below against the APPROVED
     # calendar; the other three v0.3 identity records are validated and bound to this source here.
     try:
@@ -178,7 +221,7 @@ def consumer_validate_v0_4(release_dir, store, calendar_store=None) -> dict:
         coverage = V.strict_json_loads_v0_3(_read(os.path.join(release_dir, "quality_coverage.json")))
         gap_set = V.strict_json_loads_v0_3(_read(os.path.join(release_dir, "gap.json")))
         quality = V.strict_json_loads_v0_3(_read(os.path.join(release_dir, "quality.json")))
-        ndjson = _read(os.path.join(release_dir, "eurusd_m1.raw.ndjson"))
+        ndjson = _read(os.path.join(release_dir, raw_name))
     except Exception:
         return reject("session_artifacts_unreadable")
 
@@ -225,7 +268,7 @@ def consumer_validate_v0_4(release_dir, store, calendar_store=None) -> dict:
         ndjson_minutes = _observed_minutes_from_ndjson(ndjson)
     except Exception:
         return reject("ndjson_unreadable")
-    parquet_minutes = _parquet_minutes(os.path.join(release_dir, "eurusd_m1.parquet"))
+    parquet_minutes = _parquet_minutes(os.path.join(release_dir, canonical_name))
     if parquet_minutes is None:
         return reject("parquet_verification_unavailable")
     if parquet_minutes != ndjson_minutes:
@@ -277,7 +320,7 @@ def consumer_validate_v0_4(release_dir, store, calendar_store=None) -> dict:
     # (5) Session quality_report successor: recompute in-session / OUT-OF-SESSION bar counts + defects from the
     # actual Parquet + the approved calendar, and cross-check the report. Out-of-session quotes are counted
     # separately (they neither inflate in-session coverage nor vanish), and a removed in-session bar surfaces.
-    stats = _parquet_bar_stats(os.path.join(release_dir, "eurusd_m1.parquet"))
+    stats = _parquet_bar_stats(os.path.join(release_dir, canonical_name))
     if stats is None:
         return reject("parquet_verification_unavailable")
     mins = stats["minutes_list"]
@@ -295,8 +338,8 @@ def consumer_validate_v0_4(release_dir, store, calendar_store=None) -> dict:
             and all(quality[k] == recomputed_defects[k] for k in recomputed_defects)):
         return reject("quality_report_recompute_mismatch")
 
-    return {**base, "accepted": True, "reason": None, "release_id": manifest["release_id"],
-            "signing_key_id": sig["signing_key_id"], "quality_verdict": coverage["quality_verdict"],
+    return {"accepted": True, "reason": None, "release_id": manifest["release_id"],
+            "quality_verdict": coverage["quality_verdict"],
             "expected_bar_count": rc["expected"], "observed_in_session": rc["present"],
             "scheduled_closure_minutes": rc["scheduled"], "verified_no_tick_minutes": rc["verified"],
             "unexplained_missing_minutes": len(rc["unexplained"]), "out_of_session_bars": out_of_session_bars,

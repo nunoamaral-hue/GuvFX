@@ -174,6 +174,12 @@ jobs:
       - name: TIM IS6FX #50 rates identity-echo safeguard tests (standard library only)
         run: python3 -m unittest discover -s tests -p 'test_mt5_bridge_rates_identity_echo.py' -v
 
+      - name: TIM authenticated validation-receipt tests (disposable keys, synthetic releases; standard library only)
+        run: python3 -m unittest discover -s tests -p 'test_tim_validation_receipt.py' -v
+
+      - name: TIM receipt-issuance entry-point tests (disposable keys, synthetic candidates; standard library only)
+        run: python3 -m unittest discover -s tests -p 'test_tim_receipt_issuance.py' -v
+
   research-foundation:
     runs-on: ubuntu-latest
     steps:
@@ -254,9 +260,25 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_tim_session_realdata.py' -v
 
+      - name: TIM receipt-issuance pre-signing validation (GFX-TIM-GO2E-RECEIPT-ISSUE; full pre-signing validation over a real candidate — altered/removed Parquet + evidence refused, valid control accepted by the producer verifier; disposable key, synthetic candidates)
+        run: |
+          python -m unittest discover -s tests -p 'test_tim_receipt_issuance_presigning.py' -v
+
       - name: GUVFX-TIM v0.4 session timezone-evidence successor (ADR-0131; dated UTC offsets bound to the approved calendar, release spanning an offset change, wrong-transition/conflicting/placeholder rejection, production fail-closed; disposable key, synthetic data)
         run: |
           python -m unittest discover -s tests -p 'test_tim_timezone_v2.py' -v
+
+      - name: GUVFX-TIM XAUUSD (metal) instrument enablement (ADR-0141; approved-instrument registry, Live #50 identity binding, mismatched-calendar/unapproved-instrument rejection, gold session-break coverage, hidden-bar detection, signing handoff, EURUSD default preserved; disposable key, synthetic data)
+        run: |
+          python -m unittest discover -s tests -p 'test_tim_xauusd_enablement.py' -v
+
+      - name: GUVFX-TIM first XAUUSD.std M1 pilot-batch acquisition boundary (ADR-0141; exact-window gate, fake-transport account/symbol mismatch, 240 unique minutes, missing minutes, out-of-window rows, coverage staging while calendar pending, signing gate on approved pin + validation; fake transport, synthetic data)
+        run: |
+          python -m unittest discover -s tests -p 'test_tim_is6_50_xauusd_pilot.py' -v
+
+      - name: GUVFX-TIM IS6FX #50 bridge reader (ADR-0142; count-based /mt5/snapshots/* -> copy_rates_range adapter for the #734 pilot, window gate before any network call, Live #50 + XAUUSD.std binding, snapshot/page identity mismatch + conflicting overlap + page cap fail closed, staging while calendar pending, signing gate; fake in-process bridge, synthetic data)
+        run: |
+          python -m unittest discover -s tests -p 'test_tim_is6_50_bridge_reader.py' -v
 
       - name: GUVFX-TIM frozen-ledger metric parity (ADR-0136; hand-calculated equity/net-return/max-drawdown, path-independent replay from a checkpoint, pinned digest; pure Python, synthetic data)
         run: |

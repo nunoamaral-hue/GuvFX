@@ -1,0 +1,59 @@
+{
+  "lock_format_version": "1.0",
+  "purpose": "Cross-repo lock for the TIM AUTHENTICATED VALIDATION RECEIPT v1 contract (GFX-TIM-GO2E-RECEIPT-AUTH). It pins the byte-exact receipt signing-material contract so the GuvFX validator (issuer/signer) and the producer-repo batch-signer gate (verifier/consumer) cannot drift. Both repositories independently assert that receipt_signing_material_v1 over shared_test_vector has shared_material_sha256; a change in either side breaks its own test against this shared pin. Trust direction is REVERSED from tim_signing_cross_repo_lock.json: for a RELEASE signature the producer signs and TIM verifies (ADR-0070); for a VALIDATION RECEIPT the trusted validator (TIM) signs and the producer verifies before signing.",
+  "scheme": "asymmetric_ed25519_validator_signs_producer_verifies",
+  "supersedes_note": "The producer PR #28 (nunoamaral-hue/guvfx-windows-history-agent@682f7ec) ships a SYMMETRIC HMAC-SHA256 receipt whose pinned validator key is shared by issuer and verifier; that PR names this asymmetric variant (validator signs, producer verifies with the validator PUBLIC key) as the future hardening. This lock is that variant: the validator's private signing key is held only by the validator, so neither a requester nor the producer host can mint a receipt.",
+  "algorithm": "ed25519-v1",
+  "domain_separator": "GUVFX-TIM-VALIDATION-RECEIPT-v1",
+  "receipt_type": "validation",
+  "verdict": "accepted",
+  "material_join": "nul_byte",
+  "material_field_order": [
+    "domain_separator", "algorithm", "receipt_type", "release_id", "manifest_digest", "verdict",
+    "validator_identity", "signing_key_id", "public_key_fingerprint", "created_at_utc"
+  ],
+  "signature_encoding": "lowercase_hex",
+  "signature_bytes": 64,
+  "signature_hex_length": 128,
+  "key_id_derivation": "concat('ed25519-', first_32_hex_chars(public_key_fingerprint))",
+  "envelope_fields": [
+    "schema_version", "domain_separator", "receipt_type", "release_id", "manifest_digest", "verdict",
+    "validator_identity", "algorithm", "signing_key_id", "public_key_fingerprint", "signature_scheme",
+    "signature_value", "created_at_utc", "key_validity", "limitations"
+  ],
+  "public_metadata_fields": ["algorithm", "public_key", "public_key_fingerprint", "signing_key_id"],
+  "shared_test_vector": {
+    "algorithm": "ed25519-v1",
+    "release_id": "rel_fixture_m1",
+    "manifest_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "verdict": "accepted",
+    "validator_identity": "guvfx_tim_validator",
+    "signing_key_id": "ed25519-55555555555555555555555555555555",
+    "public_key_fingerprint": "5555555555555555555555555555555555555555555555555555555555555555",
+    "created_at_utc": "2026-02-01T00:00:00Z"
+  },
+  "shared_material_sha256": "d34dc6e77b850519236110026e9d141c5f49c2da0456e46b1b3098054b29c25c",
+  "validator_signer": {
+    "repository": "nunoamaral-hue/GuvFX",
+    "module": "research/market_data/tim_validation_receipt.py",
+    "builder": "receipt_signing_material_v1",
+    "issuer": "issue_validation_receipt",
+    "role": "TIM trusted validator; independently validates an unsigned candidate and issues an authenticated receipt by signing the receipt material with the validator key (held off-repo; injected, never in this repository)"
+  },
+  "producer_verifier": {
+    "repository": "nunoamaral-hue/guvfx-windows-history-agent",
+    "branch": "feat/tim-batch-signer-policy-gate",
+    "pr": 28,
+    "module": "scripts/tim_batch_signer.py",
+    "verifier": "verify_receipt (mirrors research/market_data/tim_validation_receipt.verify_receipt_detailed)",
+    "role": "GuvFX producer batch-signer gate; verifies the authenticated receipt against the PINNED validator PUBLIC key before signing a release",
+    "migration": "producer PR #28 currently verifies a symmetric HMAC receipt; adopting this asymmetric format on the producer side is a named, Sponsor-gated follow-up (pin the validator public key; switch the gate's receipt verify to this contract)"
+  },
+  "custody_binding": {
+    "validator_signer_identity": "guvfx_tim_validator",
+    "validator_private_key_in_this_repository": false,
+    "producer_validator_trust_store_pinned_keys": 0,
+    "authenticated_receipt_path_dark": true,
+    "dark_reason": "No validator public key is pinned on the producer side and no validator private signing key is provisioned; operational issuance is a separate Sponsor-gated step. Until then a producer verify fails closed with unknown_validator_key."
+  }
+}
