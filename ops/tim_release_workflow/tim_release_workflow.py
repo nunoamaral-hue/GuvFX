@@ -135,7 +135,7 @@ def stage1_validate_issue(ctx, log):
     receipt = "/home/ubuntu/guvfx_wf_test/%s.validation.receipt.json" % rid
     rc, out = ssh(NODE, "cd %s && /home/ubuntu/tim-build-venv/bin/python wf_issue.py --candidate %s "
                   "--release-id %s --calendar-store %s --out %s --created-at %s"
-                  % (NODE_WF, ctx["node_candidate"], rid, NODE_CAL, receipt, now_z()), timeout=180)
+                  % (NODE_WF, ctx["node_candidate"], rid, ctx["node_calendar"], receipt, now_z()), timeout=180)
     rec = {}
     for line in out.splitlines():
         line = line.strip()
@@ -203,7 +203,7 @@ def stage3_verify_assemble_validate(ctx, log):
     scp("%s/release.signature.json" % work, "%s:/tmp/%s.signature.json" % (NODE, rid))
     sealed = "/home/ubuntu/guvfx_wf_test/sealed/%s" % rid
     rc, out = ssh(NODE, "bash /home/ubuntu/wf_verify.sh %s /tmp/%s.signature.json %s %s"
-                  % (ctx["node_candidate"], rid, NODE_CAL, sealed), timeout=180)
+                  % (ctx["node_candidate"], rid, ctx["node_calendar"], sealed), timeout=180)
     assemble = validate = {}
     for line in out.splitlines():
         line = line.strip()
@@ -313,17 +313,18 @@ STAGES = [
 ]
 
 
-def orchestrate(release_id, workdir, lockdir):
+def orchestrate(release_id, workdir, lockdir, calendar_store=None):
     workdir = os.path.abspath(workdir)
     lockdir = os.path.abspath(lockdir)
     os.makedirs(workdir, exist_ok=True)
     statepath = "%s/%s.state.json" % (workdir, release_id)
     log = Log("%s/%s.wflog.jsonl" % (workdir, release_id))
     ctx = {"release_id": release_id, "workdir": workdir,
+           "node_calendar": calendar_store or NODE_CAL,
            "mac_calendar": "%s/calendar_store.json" % workdir}
     # ensure the approved calendar store is on the Mac for stage 4 validate
     if not os.path.isfile(ctx["mac_calendar"]):
-        scp("%s:%s" % (NODE, NODE_CAL), ctx["mac_calendar"])
+        scp("%s:%s" % (NODE, ctx["node_calendar"]), ctx["mac_calendar"])
     md = preflight(ctx)
     log("preflight", expected_manifest_digest=md, release_id=release_id)
     state = load_state(statepath)
@@ -359,5 +360,7 @@ if __name__ == "__main__":
     ap.add_argument("--release-id", required=True)
     ap.add_argument("--workdir", required=True)
     ap.add_argument("--lockdir", default=None)
+    ap.add_argument("--calendar-store", default=None,
+                    help="approved calendar pin store (node path); defaults to the built-in XAUUSD pin")
     a = ap.parse_args()
-    orchestrate(a.release_id, a.workdir, a.lockdir or a.workdir)
+    orchestrate(a.release_id, a.workdir, a.lockdir or a.workdir, calendar_store=a.calendar_store)
