@@ -2,6 +2,24 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟡 TIM validation-receipt issuance ENTRY POINT — dark, pending key provisioning (GFX-TIM-GO2E-RECEIPT-ISSUE, 2026-12-02)
+
+- **Operational path is dark by construction.** `tim_receipt_issuance.main` resolves its signer from a
+  `signer_provider`; the committed default is `custody_signer_unavailable`, which fails closed
+  (`validator_signer_custody_unavailable`) even for a valid candidate. No validator key is wired. A production
+  deployment must inject a provider that loads the validator key from out-of-band custody — a Sponsor-gated step
+  (with the producer-side public-key pin), none performed here.
+- **CLI default is now the FULL pre-signing validation (part 9).** The operator CLI validates the candidate
+  **release directory** via `pre_signing_candidate_verdict` -> `tim_session_consumer.validate_unsigned_candidate_v0_4`
+  (file + evidence digests, approved calendar, coverage, quality), not just the manifest schema. Altering or
+  removing a referenced Parquet/evidence file refuses the candidate. The signature-inclusive step
+  (`consumer_validate_v0_4`, after assembly) stays separate. `default_candidate_verdict` (schema + release id)
+  remains only as the library `issue_receipt_for_candidate` default for manifest-only callers — the CLI does not
+  use it. The full path needs duckdb + a built candidate, so its proofs run in the research CI lane.
+- **Caller cannot assert acceptance (by design).** There is no CLI flag/field/sidecar for a caller to claim
+  acceptance; the verdict is re-derived from the candidate. An injected `accepted` field breaks an otherwise-valid
+  candidate under the closed-world manifest contract.
+
 ## 🟡 TIM authenticated validation receipt — cross-repo adoption pending (GFX-TIM-GO2E-RECEIPT-AUTH, 2026-12-02)
 
 - **Format agreement is one-sided until the producer adopts it.** `tim_receipt_cross_repo_lock.json` pins the

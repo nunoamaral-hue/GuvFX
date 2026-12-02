@@ -177,6 +177,9 @@ jobs:
       - name: TIM authenticated validation-receipt tests (disposable keys, synthetic releases; standard library only)
         run: python3 -m unittest discover -s tests -p 'test_tim_validation_receipt.py' -v
 
+      - name: TIM receipt-issuance entry-point tests (disposable keys, synthetic candidates; standard library only)
+        run: python3 -m unittest discover -s tests -p 'test_tim_receipt_issuance.py' -v
+
   research-foundation:
     runs-on: ubuntu-latest
     steps:
@@ -256,6 +259,10 @@ jobs:
       - name: GUVFX-TIM v0.4 real-data builder + session quality_report successor (ADR-0130; from-Parquet build with out-of-session quotes, removed in-session bar, conflicting quality evidence; disposable key, synthetic data)
         run: |
           python -m unittest discover -s tests -p 'test_tim_session_realdata.py' -v
+
+      - name: TIM receipt-issuance pre-signing validation (GFX-TIM-GO2E-RECEIPT-ISSUE; full pre-signing validation over a real candidate — altered/removed Parquet + evidence refused, valid control accepted by the producer verifier; disposable key, synthetic candidates)
+        run: |
+          python -m unittest discover -s tests -p 'test_tim_receipt_issuance_presigning.py' -v
 
       - name: GUVFX-TIM v0.4 session timezone-evidence successor (ADR-0131; dated UTC offsets bound to the approved calendar, release spanning an offset change, wrong-transition/conflicting/placeholder rejection, production fail-closed; disposable key, synthetic data)
         run: |

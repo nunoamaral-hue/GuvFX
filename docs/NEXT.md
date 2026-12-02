@@ -1,16 +1,25 @@
 # NEXT — Priorities (keep this list short)
 
-## ★ TIM AUTHENTICATED VALIDATION RECEIPT — ASYMMETRIC HARDENING (2026-12-02; GFX-TIM-GO2E-RECEIPT-AUTH; repository + CI PR)
-Validator-side asymmetric authenticated receipt (Ed25519): the trusted validator signs a receipt after
-independently validating an unsigned candidate; the producer verifies it against the validator's pinned PUBLIC key
-before signing. Closes the requester-forgery hole PR #28 named as future hardening; removes the shared-secret
-weakness of PR #28's symmetric HMAC (there the producer host also holds the minting key). New
-`tim_validation_receipt.py` (verify-only + injected signer; no key in-repo) + `tim_receipt_cross_repo_lock.json` +
-26 tests + CI step + design doc. Off main `f715b5bd` on `feat/tim-authenticated-validation-receipt`; DARK
-(`authenticated_receipt_path_dark: true`); PR open, auto-merge OFF. **One bounded next action:** PM/Sponsor review
-of the receipt format + trust-direction decision (record as an ADR), THEN the Sponsor-gated producer-side adoption
-(pin the validator public key; switch the PR #28 gate's receipt verify from HMAC to this asymmetric contract).
-STOP before merge, validator-credential provisioning, production policy change, or operational signing.
+## ★ TIM RECEIPT-ISSUANCE ENTRY POINT — FULL PRE-SIGNING VALIDATION (2026-12-02; GFX-TIM-GO2E-RECEIPT-ISSUE; repository + CI PR)
+Packet CC (parts 8–9) §3 remaining-wiring item (2): the operator-invoked caller that independently validates an
+unsigned candidate and issues an authenticated Ed25519 receipt only if it passes, injecting a custody key into
+`issue_validation_receipt` (primitive merged dark `f5a8e0cb`). **Part 9**: the default CLI path was only schema +
+release-id; now it runs the FULL pre-signing validation over the candidate **release directory** (file + evidence
+digests, approved calendar, coverage, quality) via the shared `tim_session_consumer.validate_unsigned_candidate_v0_4`
+(factored out of `consumer_validate_v0_4`, behavior-preserving). Release-signature + READY stay post-assembly.
+CLI dir-based (`--candidate-dir`, `--calendar-store`); dark/fail-closed by default. Proven: altered/removed
+referenced Parquet or evidence file → refused, signer never called, no receipt; valid control accepted by the
+producer verifier. `tests/test_tim_receipt_issuance_presigning.py` (5 duckdb-lane) + `test_tim_receipt_issuance.py`
+(21 stdlib) + 2 CI steps + `docs/TIM_RECEIPT_ISSUANCE_ENTRYPOINT.md`. On `feat/tim-receipt-issuance-entrypoint`,
+PR #739, auto-merge OFF. **One bounded next action:** PM/Sponsor review of the entry point (and the receipt
+trust-direction ADR, if not yet recorded), THEN the Sponsor-gated provisioning — generate the validator key pair
+in custody, supply a production `signer_provider`, pin the validator PUBLIC key on the producer side. STOP before
+merge, validator-credential provisioning, deployment, or task registration.
+
+### prior — TIM authenticated validation receipt primitive (GFX-TIM-GO2E-RECEIPT-AUTH) — MERGED dark `f5a8e0cb`
+Verify-only + issuer-with-injected-signer (`tim_validation_receipt.py`) + asymmetric cross-repo lock + 26 tests.
+Still DARK (`authenticated_receipt_path_dark: true`); producer-side HMAC→asymmetric adoption remains
+Sponsor-gated (pin the validator public key; switch the PR #28 gate's receipt verify to this contract).
 
 ## ★ TIM IS6FX #50 ONE-TIME SEALED OPENING CAPTURE (2026-11-30; GFX-TIM-IS6-50-SEAL; repository + synthetic fixtures PR)
 A precautionary, read-only, one-time SEALED capture of the OPENING bars of the sealed EURUSD forward window, built
