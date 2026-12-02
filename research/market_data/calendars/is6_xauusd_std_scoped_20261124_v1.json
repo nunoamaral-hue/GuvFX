@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "calendar_id": "is6_xauusd_std_scoped_20261124_v1",
+  "source_id": "mt5_is6_live_50",
+  "iana_timezone": "IS6-server US-DST-tracked (EEST+3 / EET+2)",
+  "timeframe_seconds": 60,
+  "utc_offset_rules": [
+    {"effective_from_utc": "2026-10-01T00:00:00Z", "offset_seconds": 10800, "label": "US-summer +3 (EDT)"},
+    {"effective_from_utc": "2026-11-01T06:00:00Z", "offset_seconds": 7200, "label": "US-winter +2 (EST; first Sun Nov)"}
+  ],
+  "weekly_sessions_local": {},
+  "holidays": [],
+  "exceptional_sessions_local": {
+    "2026-11-24": [["14:00", "18:00"]]
+  }
+}

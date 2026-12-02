@@ -36,8 +36,13 @@ from research.market_data import tim_contracts as T2  # noqa: E402
 from research.market_data import tim_fixtures_v0_3 as F  # noqa: E402
 from research.market_data import tim_fixtures as F2  # noqa: E402
 from research.market_data import tim_session_calendar as CAL  # noqa: E402
+from research.market_data import tim_instrument_registry as REG  # noqa: E402
 from research.market_data.contracts import canonical_json_bytes, sha256_hex  # noqa: E402
 
+# Behaviour-preserving default. EURUSD builds (``instrument=None``) are byte-identical to the pre-ADR-0141
+# release; ``instrument="XAUUSD"`` (or any approved InstrumentSpec) activates the registry and its required
+# session-calendar binding. The module constant is kept for back-compat; the active identity is the resolved
+# ``spec``.
 SYMBOL = "EURUSD"
 _CANDLE_DDL = ('event_start_utc TIMESTAMP NOT NULL, event_end_utc TIMESTAMP NOT NULL, '
                '"open" DECIMAL(38,18) NOT NULL, high DECIMAL(38,18) NOT NULL, low DECIMAL(38,18) NOT NULL, '
@@ -72,8 +77,8 @@ def session_timezone_evidence_from_calendar(calendar, range_start_utc, range_end
     return tz
 
 
-def _cross_check_evidence(*, source_id, calendar_digest, parquet_sha, range_end, eligibility, licensing, broker,
-                          timezone_ev, mapping, watermark):
+def _cross_check_evidence(*, source_id, canonical_symbol, broker_native_symbol, calendar_digest, parquet_sha,
+                          range_end, eligibility, licensing, broker, timezone_ev, mapping, watermark):
     """All nine roles must describe ONE release identity. Deterministic bindings are enforced for every build;
     the broker<->eligibility server-identity agreement is enforced when both name one."""
     for name, rec in (("source_eligibility", eligibility), ("licensing", licensing),
@@ -81,10 +86,11 @@ def _cross_check_evidence(*, source_id, calendar_digest, parquet_sha, range_end,
                       ("watermark", watermark), ("timezone_evidence", timezone_ev)):
         if rec.get("source_id") != source_id:
             raise BuilderError("%s: source_id does not match the release source_id" % name)
-    if mapping.get("broker_native_symbol") != "EURUSD.std" or mapping.get("canonical_symbol") != SYMBOL:
-        raise BuilderError("instrument_mapping must map EURUSD.std -> %s" % SYMBOL)
-    if watermark.get("canonical_symbol") != SYMBOL:
-        raise BuilderError("watermark canonical_symbol must be %s" % SYMBOL)
+    if (mapping.get("broker_native_symbol") != broker_native_symbol
+            or mapping.get("canonical_symbol") != canonical_symbol):
+        raise BuilderError("instrument_mapping must map %s -> %s" % (broker_native_symbol, canonical_symbol))
+    if watermark.get("canonical_symbol") != canonical_symbol:
+        raise BuilderError("watermark canonical_symbol must be %s" % canonical_symbol)
     if watermark.get("last_raw_object_sha256") != parquet_sha:
         raise BuilderError("watermark last_raw_object_sha256 must bind the delivered Parquet")
     if watermark.get("watermark_event_end_utc") != range_end:
@@ -143,8 +149,8 @@ def read_parquet_rows(parquet_path: str):
     return rows, pq, sha256_hex(pq), len(pq)
 
 
-def _emit_parquet_from_rows(rel_dir, rows):
-    pq_path = os.path.join(rel_dir, "eurusd_m1.parquet")
+def _emit_parquet_from_rows(rel_dir, rows, file_stem="eurusd_m1"):
+    pq_path = os.path.join(rel_dir, file_stem + ".parquet")
     con = duckdb.connect(":memory:")
     try:
         con.execute("CREATE TABLE c (%s)" % _CANDLE_DDL)
@@ -190,14 +196,18 @@ def _defects(rows):
 
 def _assemble(base, *, calendar, rows, parquet_bytes, parquet_sha, parquet_size, range_start_m, range_end_m,
               release_id, source_id, signing_key_id, producer_identity, created_at_utc, key_validity,
-              no_tick_abs, synthetic, eligibility=None, licensing=None, broker=None, timezone_ev=None,
-              mapping=None, watermark=None):
+              no_tick_abs, synthetic, spec=None, legacy=True, eligibility=None, licensing=None, broker=None,
+              timezone_ev=None, mapping=None, watermark=None):
     CAL.validate_calendar(calendar)
+    if spec is None:
+        spec = REG.EURUSD
+    symbol, broker_native, asset_class, stem = (spec.canonical_symbol, spec.broker_native_symbol,
+                                                spec.asset_class, spec.file_stem)
     rel_dir = os.path.join(base, "staging", release_id)
     os.makedirs(rel_dir, exist_ok=True)
-    with open(os.path.join(rel_dir, "eurusd_m1.parquet"), "wb") as fh:
+    with open(os.path.join(rel_dir, stem + ".parquet"), "wb") as fh:
         fh.write(parquet_bytes)
-    raw = SMOKE._write(rel_dir, "eurusd_m1.raw.ndjson", _ndjson(rows))
+    raw = SMOKE._write(rel_dir, stem + ".raw.ndjson", _ndjson(rows))
     cal_sha = CAL.calendar_digest(calendar)
     SMOKE._write(rel_dir, "calendar.json", CAL.canonical_bytes(calendar))
     range_start, range_end = _min_iso(range_start_m), _min_iso(range_end_m)
@@ -237,21 +247,21 @@ def _assemble(base, *, calendar, rows, parquet_bytes, parquet_sha, parquet_size,
               "reason": "attested no-tick interval", "repair": None, "no_tick_evidence_ref": no_tick_ref}
              for m in sorted(verified_actual)]
     gaps.sort(key=lambda g: g["gap_start_utc"])
-    gap_set = {"schema_version": "1.0", "source_id": source_id, "canonical_symbol": SYMBOL, "timeframe": "M1",
+    gap_set = {"schema_version": "1.0", "source_id": source_id, "canonical_symbol": symbol, "timeframe": "M1",
                "calendar_id": calendar["calendar_id"], "calendar_digest": cal_sha, "gaps": gaps,
                "unexplained_count": sum(1 for g in gaps if g["gap_class"] == "UNEXPLAINED"),
                "synthetic": synthetic, "limitations": lim}
     V4.validate_gap_set_v1(gap_set)
     _r, gap_sha, gap_size = SMOKE._write(rel_dir, "gap.json", gap_set)
 
-    coverage = {"schema_version": "1.0", "release_id": release_id, "source_id": source_id, "canonical_symbol": SYMBOL,
+    coverage = {"schema_version": "1.0", "release_id": release_id, "source_id": source_id, "canonical_symbol": symbol,
                 "timeframe": "M1", "calendar_id": calendar["calendar_id"], "calendar_digest": cal_sha,
                 "range_start_utc": range_start, "range_end_utc": range_end, "range_semantics": "[start,end)",
                 "first_event_start_utc": _min_iso(min(observed)), "last_event_start_utc": _min_iso(max(observed)),
                 "expected_bar_count": expected_in_session, "observed_in_session": len(in_session_present),
                 "scheduled_closure_minutes": scheduled, "verified_no_tick_minutes": verified,
                 "unexplained_missing_minutes": unexplained,
-                "canonical_file": {"relative_path": release_id + "/eurusd_m1.parquet", "sha256": parquet_sha},
+                "canonical_file": {"relative_path": release_id + "/" + stem + ".parquet", "sha256": parquet_sha},
                 "gap_set_ref": {"relative_path": release_id + "/gap.json", "sha256": gap_sha},
                 "completeness_status": "COMPLETE" if unexplained == 0 else "DEGRADED",
                 "quality_verdict": verdict, "synthetic": synthetic, "limitations": lim}
@@ -263,7 +273,7 @@ def _assemble(base, *, calendar, rows, parquet_bytes, parquet_sha, parquet_size,
     reasons = []
     if unexplained > 0: reasons.append("unexplained_in_session_gap")
     if any(defects[k] for k in defects): reasons.append("bar_defect")
-    quality = {"schema_version": "1.0", "source_id": source_id, "canonical_symbol": SYMBOL, "timeframe": "M1",
+    quality = {"schema_version": "1.0", "source_id": source_id, "canonical_symbol": symbol, "timeframe": "M1",
                "calendar_id": calendar["calendar_id"], "calendar_digest": cal_sha, "range_start_utc": range_start,
                "range_end_utc": range_end, "range_semantics": "[start,end)",
                "expected_in_session_bars": expected_in_session, "observed_in_session_bars": len(in_session_present),
@@ -296,16 +306,21 @@ def _assemble(base, *, calendar, rows, parquet_bytes, parquet_sha, parquet_size,
     V4.validate_session_timezone_against_calendar(timezone_ev, calendar, range_start, range_end)
     licensing = required("licensing", licensing, lambda: F.licensing_evidence(source_id=source_id))
     V.validate_licensing_evidence(licensing)
-    watermark = required("watermark", watermark, lambda: {
-        **F2.positive_fixtures()["acquisition_watermark_v1"], "source_id": source_id,
-        "watermark_event_end_utc": range_end, "last_raw_object_sha256": parquet_sha})
+    watermark = required("watermark", watermark, lambda: (
+        {**F2.positive_fixtures()["acquisition_watermark_v1"], "source_id": source_id,
+         "watermark_event_end_utc": range_end, "last_raw_object_sha256": parquet_sha} if legacy else
+        REG.watermark_evidence(spec, source_id=source_id, watermark_event_end_utc=range_end,
+                               last_raw_object_sha256=parquet_sha, advanced_at_utc=created_at_utc,
+                               limitations=lim)))
     T2.validate_acquisition_watermark(watermark)
-    mapping = required("instrument_mapping", mapping,
-                       lambda: {**F2.positive_fixtures()["source_instrument_mapping_v1"], "source_id": source_id,
-                                "broker_native_symbol": "EURUSD.std"})
+    mapping = required("instrument_mapping", mapping, lambda: (
+        {**F2.positive_fixtures()["source_instrument_mapping_v1"], "source_id": source_id,
+         "broker_native_symbol": "EURUSD.std"} if legacy else
+        REG.instrument_mapping_evidence(spec, source_id=source_id, limitations=lim)))
     T2.validate_source_instrument_mapping(mapping)
-    _cross_check_evidence(source_id=source_id, calendar_digest=cal_sha, parquet_sha=parquet_sha,
-                          range_end=range_end, eligibility=eligibility, licensing=licensing, broker=broker,
+    _cross_check_evidence(source_id=source_id, canonical_symbol=symbol, broker_native_symbol=broker_native,
+                          calendar_digest=cal_sha, parquet_sha=parquet_sha, range_end=range_end,
+                          eligibility=eligibility, licensing=licensing, broker=broker,
                           timezone_ev=timezone_ev, mapping=mapping, watermark=watermark)
 
     def ev(name, obj): return SMOKE._write(rel_dir, name, obj)
@@ -321,7 +336,7 @@ def _assemble(base, *, calendar, rows, parquet_bytes, parquet_sha, parquet_size,
                 "digest": {"algorithm": "sha256", "value": sha}, "logical_role": role,
                 "schema_version": sv, "validator_version": vv, "row_count": rc}
     files = [
-        frec("eurusd_m1.parquet", "canonical_parquet", V._MEDIA_PARQUET, "1.0", "0.3.0", parquet_sha, parquet_size, len(rows)),
+        frec(stem + ".parquet", "canonical_parquet", V._MEDIA_PARQUET, "1.0", "0.3.0", parquet_sha, parquet_size, len(rows)),
         frec(raw[0], "raw_ndjson", V._MEDIA_NDJSON, "raw", "0.3.0", raw[1], raw[2], len(rows)),
         frec("quality.json", "quality_report", "application/json", "1.0", "0.4.0", q_sha, q_size, None),
         frec("gap.json", "gap_report", "application/json", "1.0", "0.4.0", gap_sha, gap_size, None),
@@ -345,7 +360,7 @@ def _assemble(base, *, calendar, rows, parquet_bytes, parquet_sha, parquet_size,
     manifest = {
         "schema_version": V4.MANIFEST_SCHEMA_V0_4, "contract_version": V4.CONTRACT_VERSION_V0_4,
         "release_id": release_id, "supersedes_release_id": None, "supersession": None, "source_id": source_id,
-        "canonical_symbol": SYMBOL, "broker_native_symbol": "EURUSD.std", "asset_class": "fx", "timeframe": "M1",
+        "canonical_symbol": symbol, "broker_native_symbol": broker_native, "asset_class": asset_class, "timeframe": "M1",
         "representation": "bid_ohlc", "price_basis": "bid", "provenance": "NATIVE", "derivation": None,
         "canonical_format": "parquet", "range_start_utc": range_start, "range_end_utc": range_end,
         "range_semantics": "[start,end)",
@@ -383,34 +398,52 @@ def _assemble(base, *, calendar, rows, parquet_bytes, parquet_sha, parquet_size,
             "parquet_sha256": parquet_sha}
 
 
+def _resolve_instrument(instrument, calendar):
+    """Resolve the effective instrument + whether this is the legacy default. ``instrument=None`` is the
+    behaviour-preserving legacy EURUSD default (no calendar-id enforcement, byte-identical output). An
+    explicit APPROVED instrument (canonical symbol or InstrumentSpec) activates the registry and binds the
+    pinned session calendar it REQUIRES — a mismatched calendar fails closed (CalendarMismatchError)."""
+    if instrument is None:
+        return REG.EURUSD, True
+    spec = REG.resolve_instrument(instrument)
+    REG.require_matching_calendar(spec, calendar)
+    return spec, False
+
+
 def build_session_release(base, *, calendar, release_id, source_id, signing_key_id, producer_identity,
                           created_at_utc, key_validity, start_utc, count, drop_minutes=(),
-                          verified_no_tick=(), synthetic=True, eligibility=None, licensing=None, broker=None,
-                          timezone_ev=None, mapping=None, watermark=None):
+                          verified_no_tick=(), synthetic=True, instrument=None, eligibility=None, licensing=None,
+                          broker=None, timezone_ev=None, mapping=None, watermark=None):
     """Fixture path: generate in-session rows, then assemble. Evidence overrides allow a REAL assembly path to
-    be exercised over generated rows; a production (synthetic=False) build requires the real records."""
+    be exercised over generated rows; a production (synthetic=False) build requires the real records.
+    ``instrument`` defaults to the legacy EURUSD path; an approved instrument (e.g. ``"XAUUSD"``) binds its
+    required session calendar and emits that instrument's canonical identity + file stem."""
+    spec, legacy = _resolve_instrument(instrument, calendar)
     rows, start_m, end_m = generate_in_session_rows(calendar, start_utc, count, drop_minutes=drop_minutes)
     if not rows:
         raise ValueError("no rows produced")
     os.makedirs(os.path.join(base, "staging", release_id), exist_ok=True)
-    pq, pq_sha, pq_size = _emit_parquet_from_rows(os.path.join(base, "staging", release_id), rows)
+    pq, pq_sha, pq_size = _emit_parquet_from_rows(os.path.join(base, "staging", release_id), rows, spec.file_stem)
     no_tick_abs = set(start_m + int(r) for r in verified_no_tick)
     return _assemble(base, calendar=calendar, rows=rows, parquet_bytes=pq, parquet_sha=pq_sha, parquet_size=pq_size,
                      range_start_m=start_m, range_end_m=end_m, release_id=release_id, source_id=source_id,
                      signing_key_id=signing_key_id, producer_identity=producer_identity, created_at_utc=created_at_utc,
-                     key_validity=key_validity, no_tick_abs=no_tick_abs, synthetic=synthetic, eligibility=eligibility,
-                     licensing=licensing, broker=broker, timezone_ev=timezone_ev, mapping=mapping, watermark=watermark)
+                     key_validity=key_validity, no_tick_abs=no_tick_abs, synthetic=synthetic, spec=spec, legacy=legacy,
+                     eligibility=eligibility, licensing=licensing, broker=broker, timezone_ev=timezone_ev,
+                     mapping=mapping, watermark=watermark)
 
 
 def build_session_release_from_parquet(base, *, parquet_path, calendar, release_id, source_id, signing_key_id,
                                        producer_identity, created_at_utc, key_validity, verified_no_tick_utc=(),
-                                       synthetic=False, eligibility=None, licensing=None, broker=None,
-                                       timezone_ev=None, mapping=None, watermark=None):
+                                       synthetic=False, instrument=None, eligibility=None, licensing=None,
+                                       broker=None, timezone_ev=None, mapping=None, watermark=None):
     """Real-data path: ingest a delivered normalized Parquet (any bars; out-of-session preserved) and assemble.
     The exact Parquet bytes are bound to the signed manifest. For a production (synthetic=False) build EVERY real
     evidence record (eligibility, licensing, broker, timezone, mapping, watermark) must be supplied; the build
     fails closed otherwise. ``timezone_ev`` is the v0.4 successor (derive it with
-    ``session_timezone_evidence_from_calendar`` from the SAME approved calendar)."""
+    ``session_timezone_evidence_from_calendar`` from the SAME approved calendar). ``instrument`` defaults to the
+    legacy EURUSD path; an approved instrument (e.g. ``"XAUUSD"``) binds its required session calendar."""
+    spec, legacy = _resolve_instrument(instrument, calendar)
     rows, pq, pq_sha, pq_size = read_parquet_rows(parquet_path)
     if not rows:
         raise ValueError("empty parquet")
@@ -420,6 +453,6 @@ def build_session_release_from_parquet(base, *, parquet_path, calendar, release_
     return _assemble(base, calendar=calendar, rows=rows, parquet_bytes=pq, parquet_sha=pq_sha, parquet_size=pq_size,
                      range_start_m=start_m, range_end_m=end_m, release_id=release_id, source_id=source_id,
                      signing_key_id=signing_key_id, producer_identity=producer_identity, created_at_utc=created_at_utc,
-                     key_validity=key_validity, no_tick_abs=no_tick_abs, synthetic=synthetic,
+                     key_validity=key_validity, no_tick_abs=no_tick_abs, synthetic=synthetic, spec=spec, legacy=legacy,
                      eligibility=eligibility, licensing=licensing, broker=broker, timezone_ev=timezone_ev,
                      mapping=mapping, watermark=watermark)

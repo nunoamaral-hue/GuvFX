@@ -1,5 +1,62 @@
 # GuvFX — Project Status
 
+> **2026-12-02 — TIM receipt-issuance entry point wired to FULL pre-signing validation (GFX-TIM-GO2E-RECEIPT-ISSUE,
+> part 9; on `feat/tim-receipt-issuance-entrypoint`, PR #739; repository + CI; migration-free; Amber; DARK/fail-closed;
+> STOP before merge, production validator-credential provisioning, deployment, or task registration).** Review found
+> #739's default CLI path validated only the manifest **schema + release id** — a schema-valid manifest with an
+> altered/missing referenced Parquet or evidence file would have passed. Fixed: the CLI now runs the **full
+> pre-signing validation** over the candidate **release directory**, reusing the single authority
+> `tim_session_consumer.validate_unsigned_candidate_v0_4` — the pre-signing subset **factored out of**
+> `consumer_validate_v0_4` (behavior-preserving; the consumer now delegates to it) so issuance and the consumer
+> cannot drift. It requires the manifest schema + the candidate's **file and evidence digests** (every referenced
+> file re-hashed) + the **approved calendar** + coverage + quality to pass; final **release-signature and READY**
+> checks stay **post-assembly** (not imported, not folded in). CLI is now dir-based: `--candidate-dir`,
+> `--calendar-store` (approved pin store); config + custody signer resolve first (dark fails closed before any
+> candidate work). New `tests/test_tim_receipt_issuance_presigning.py` (**5 duckdb-lane tests**, real built
+> candidate: valid control accepted by the producer verifier; **altering or removing a referenced Parquet or
+> evidence file → refused, signer never called, no receipt**; release-id binding) + additive research-lane CI step;
+> `test_tim_receipt_issuance.py` retargeted to the dir CLI (**21 stdlib tests**). Behavior preservation proven:
+> consumer suites (`session_aware`/`realdata`/`release_cli`/`timezone_v2`/`is6_50_pilot`) all pass. No validator key
+> wired; EURUSD forward window sealed; scheduling + trading off; PM owns lifecycle status.
+
+> **2026-12-02 — TIM validation-receipt issuance ENTRY POINT (GFX-TIM-GO2E-RECEIPT-ISSUE; off main `f5a8e0cb`
+> on `feat/tim-receipt-issuance-entrypoint`; repository + CI; migration-free; Amber; DARK/fail-closed; STOP
+> before merge, production validator-credential provisioning, deployment, or task registration).** Packet CC
+> (part 7) §3's remaining-wiring item (2): the operator-invoked caller that injects a custody key into
+> `issue_validation_receipt` for admitted candidates. New `research/market_data/tim_receipt_issuance.py`
+> (library + CLI): it **independently validates an unsigned candidate** (`strict_json_loads` → frozen
+> `validate_release_manifest` → release-id binding) and issues an authenticated Ed25519 receipt **only if that
+> passes**, reusing the primitive + shared cross-repo contract unchanged. The verdict is the validator's own —
+> there is **no flag/field/sidecar** by which a caller asserts acceptance (a closed-world manifest contract
+> rejects an injected `accepted` field). Signer is **injected**; the committed `signer_provider` is
+> `custody_signer_unavailable` → the operational path is **dark/fail-closed** (`validator_signer_custody_unavailable`),
+> even for a valid candidate. Signature-inclusive release validation is kept **separate** (not imported, not
+> folded in). `tests/test_tim_receipt_issuance.py` (**22 stdlib-only tests**, disposable keys + synthetic
+> candidates: valid→accepted-by-producer-verifier lib+CLI; failed-validation→no receipt + signer never called;
+> changed candidate→`manifest_digest_mismatch`; caller acceptance claim→refused; custody dark + no key/primitive
+> in module; signature-inclusive kept separate). Additive CI step in the `governance` job;
+> `docs/TIM_RECEIPT_ISSUANCE_ENTRYPOINT.md` (design + production custody wiring + §6 remaining provisioning /
+> §7 rollback). No validator key is wired; EURUSD forward window sealed; scheduling + trading off; PM owns
+> lifecycle status.
+
+> **2026-12-02 — TIM authenticated validation receipt (GFX-TIM-GO2E-RECEIPT-AUTH; off main `f715b5bd` on
+> `feat/tim-authenticated-validation-receipt`; repository + CI; migration-free; Amber; DARK; STOP before merge,
+> production validator-credential provisioning, production policy change, or operational signing).** Closes the
+> authenticity axis the producer PR #28 (`nunoamaral-hue/guvfx-windows-history-agent@682f7ec`) left as "future
+> hardening": a validation receipt is now a **detached Ed25519 signature by the trusted validator**, verified by
+> the producer against the validator's **pinned public key**, so a requester cannot forge an `accepted:true`
+> receipt even with the correct manifest digest. Trust direction is **reversed** from release signing (ADR-0070:
+> producer signs / TIM verifies) → here **TIM validator signs / producer verifies**, so neither the producer host
+> nor a requester can mint a receipt (unlike PR #28's symmetric HMAC, whose secret the producer host also holds).
+> New `research/market_data/tim_validation_receipt.py` (verify-only + issuer with an **injected** signer — no
+> private key, no signing primitive in-repo), cross-repo format lock
+> `research/market_data/trust_store/tim_receipt_cross_repo_lock.json` (asymmetric; both repos pinned;
+> `authenticated_receipt_path_dark: true`), `tests/test_tim_validation_receipt.py` (**26 stdlib-only tests**,
+> disposable keys + synthetic releases: the 5 proofs + credential isolation + lock agreement + a non-decorative
+> signer round-trip), additive CI step in the `governance` job, and `docs/TIM_VALIDATION_RECEIPT_DESIGN.md`
+> (threat model + §6 rollout / §7 rollback). Committed state pins **no** validator key (path dark, fail-closed
+> `unknown_validator_key`). Scheduling + trading off; evaluator idle; EURUSD forward window sealed; PM owns status.
+
 > **2026-11-30 — Sealed store owner-only hardening (GFX-TIM-IS6-50-SEAL follow-up; off main `f3f0c0c7` on
 > `fix/tim-is6-50-sealed-store-0600`; code + synthetic verification; DARK; STOP before merge).** Follow-up to the
 > merged #719: `FilesystemSealedStore` now writes sealed payload + receipt + quarantine files **owner-only `0600`
