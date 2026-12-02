@@ -1,5 +1,17 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ TIM AUTHENTICATED VALIDATION RECEIPT — ASYMMETRIC HARDENING (2026-12-02; GFX-TIM-GO2E-RECEIPT-AUTH; repository + CI PR)
+Validator-side asymmetric authenticated receipt (Ed25519): the trusted validator signs a receipt after
+independently validating an unsigned candidate; the producer verifies it against the validator's pinned PUBLIC key
+before signing. Closes the requester-forgery hole PR #28 named as future hardening; removes the shared-secret
+weakness of PR #28's symmetric HMAC (there the producer host also holds the minting key). New
+`tim_validation_receipt.py` (verify-only + injected signer; no key in-repo) + `tim_receipt_cross_repo_lock.json` +
+26 tests + CI step + design doc. Off main `f715b5bd` on `feat/tim-authenticated-validation-receipt`; DARK
+(`authenticated_receipt_path_dark: true`); PR open, auto-merge OFF. **One bounded next action:** PM/Sponsor review
+of the receipt format + trust-direction decision (record as an ADR), THEN the Sponsor-gated producer-side adoption
+(pin the validator public key; switch the PR #28 gate's receipt verify from HMAC to this asymmetric contract).
+STOP before merge, validator-credential provisioning, production policy change, or operational signing.
+
 ## ★ TIM IS6FX #50 ONE-TIME SEALED OPENING CAPTURE (2026-11-30; GFX-TIM-IS6-50-SEAL; repository + synthetic fixtures PR)
 A precautionary, read-only, one-time SEALED capture of the OPENING bars of the sealed EURUSD forward window, built
 on the EXISTING count-based `/mt5/snapshots/rates` through a bounded position adapter — SEPARATE from the post-close
