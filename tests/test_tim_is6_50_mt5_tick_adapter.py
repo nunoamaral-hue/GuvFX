@@ -203,12 +203,19 @@ class TestSameMillisecond(unittest.TestCase):
         self.assertEqual([(t["bid"], t["ask"]) for t in resp["ticks"]],
                          [(1.10000, 1.10002), (1.10004, 1.10006)])
 
-    def test_same_ms_distinct_price_fails_closed_end_to_end(self):
-        # No silent loss: through export_ticks the ms-keyed contract REFUSES a same-ms price conflict.
+    def test_same_ms_distinct_price_preserved_end_to_end(self):
+        # MT5 can return distinct same-ms ticks (its own copy_ticks_range example does): through export_ticks
+        # they are PRESERVED via intra_ms_seq, not refused, and the emitted series validates.
         same = BASE + 100 + OFFSET * 1000
-        with self.assertRaises(TX.QuoteIntegrityError):
-            export([srv(0, server_ms=same, bid=1.10000, ask=1.10002),
-                    srv(0, server_ms=same, bid=1.10009, ask=1.10011)])
+        out = export([srv(0, server_ms=same, bid=1.10000, ask=1.10002),
+                      srv(0, server_ms=same, bid=1.10009, ask=1.10011)])
+        self.assertEqual(out["status"], "OK")
+        self.assertEqual(out["provenance"]["accepted_quotes"], 2)
+        self.assertTrue(out["provenance"]["intra_ms_ordinal_used"])
+        qs = out["quote_series"]["quotes"]
+        self.assertEqual(qs[1]["intra_ms_seq"], 1)
+        self.assertEqual(qs[0]["event_time_utc"], qs[1]["event_time_utc"])   # same millisecond
+        QC.validate_quote_series(out["quote_series"])
 
     def test_same_ms_identical_tick_dedupes_end_to_end(self):
         same = BASE + 100 + OFFSET * 1000

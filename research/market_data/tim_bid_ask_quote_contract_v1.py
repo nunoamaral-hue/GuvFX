@@ -121,11 +121,17 @@ SERIES_FIELDS = (
 def validate_quote_series(series) -> dict:
     """Validate a paired bid/ask quote series and return a coverage summary.
 
+    Quotes are keyed by ``(event_time_utc, intra_ms_seq)`` where ``intra_ms_seq`` is an
+    ADDITIVE, optional within-millisecond ordinal (default 0) that PRESERVES distinct
+    ticks sharing one millisecond. A seq-less series is unchanged: every quote has seq 0,
+    so same-millisecond different-price is still a conflict.
+
     Hard violations fail closed as ``ContractError``: bad identity, a missing side,
-    a crossed quote, out-of-order timestamps, or a conflicting duplicate (same
-    timestamp, different prices). Resolvable coverage shortfalls — stale spans or
-    unexplained gaps — fail closed as ``QuarantineRequired`` (never a silent PASS).
-    Identical duplicates (same timestamp and prices) are deduped, not rejected.
+    a crossed quote, a non-negative-integer intra_ms_seq violation, out-of-order keys, or
+    a conflicting duplicate (same ``(event_time_utc, intra_ms_seq)``, different prices).
+    Resolvable coverage shortfalls — stale spans or unexplained gaps (measured on the
+    millisecond axis) — fail closed as ``QuarantineRequired`` (never a silent PASS).
+    Identical duplicates (same key and prices) are deduped, not rejected.
     """
     _no_prohibited(series, "quote_series")
     _exact_keys(series, SERIES_FIELDS, "quote_series")
@@ -143,33 +149,48 @@ def validate_quote_series(series) -> dict:
     if not quotes:
         raise ContractError("quote_series: must carry at least one quote")
 
-    prev_ts = None
-    prev_px = None
+    # Quotes are keyed by (event_time_utc, intra_ms_seq). ``intra_ms_seq`` (ADDITIVE,
+    # optional, default 0) is a within-MILLISECOND ordinal that disambiguates distinct
+    # ticks sharing one millisecond -- the MT5 Python docs' own copy_ticks_range example
+    # returns two ticks with the same time_msc and different bid. A seq-less series (every
+    # quote seq 0, e.g. a bar series) behaves EXACTLY as before: same-ms different-price is
+    # still a conflict. Coverage gaps/staleness are measured on the millisecond axis only.
+    prev_key = None     # (ts, seq) of the last accepted quote
+    prev_px = None      # (bid, ask) at prev_key
+    prev_ts = None      # ts of the last accepted quote (gap/stale axis)
     accepted = 0
     duplicates = 0
     stale_spans = 0
     unexplained_gaps = 0
     for i, q in enumerate(quotes):
         ts, bid, ask = validate_quote(q, f"quote_series.quotes[{i}]")
-        if prev_ts is not None:
-            if ts < prev_ts:
+        seq = q.get("intra_ms_seq", 0)
+        if not isinstance(seq, int) or isinstance(seq, bool) or seq < 0:
+            raise ContractError(
+                f"quote_series.quotes[{i}]: intra_ms_seq must be a non-negative integer"
+            )
+        key = (ts, seq)
+        if prev_key is not None:
+            if key < prev_key:
                 raise ContractError(
-                    f"quote_series.quotes[{i}]: out of order (ts < previous)"
+                    f"quote_series.quotes[{i}]: out of order "
+                    "((event_time_utc, intra_ms_seq) < previous)"
                 )
-            if ts == prev_ts:
+            if key == prev_key:
                 if (bid, ask) == prev_px:
                     duplicates += 1
                     continue
                 raise ContractError(
                     f"quote_series.quotes[{i}]: conflicting duplicate "
-                    "(same timestamp, different bid/ask)"
+                    "(same event_time_utc + intra_ms_seq, different bid/ask)"
                 )
-            gap = ts - prev_ts
-            if gap > max_stale:
-                stale_spans += 1
-            elif gap > step:
-                unexplained_gaps += 1
-        prev_ts, prev_px = ts, (bid, ask)
+            if ts > prev_ts:      # a new millisecond -> measure coverage on the ms axis
+                gap = ts - prev_ts
+                if gap > max_stale:
+                    stale_spans += 1
+                elif gap > step:
+                    unexplained_gaps += 1
+        prev_key, prev_px, prev_ts = key, (bid, ask), ts
         accepted += 1
 
     summary = {

@@ -217,5 +217,58 @@ class TestQualityCoverageReleaseCarryThrough(unittest.TestCase):
             Q.validate_bid_ask_release(self._release(partial_release_allowed=True))
 
 
+class TestIntraMsSeq(unittest.TestCase):
+    """ADDITIVE within-millisecond ordinal: preserves distinct same-ms ticks; a seq-less series is unchanged."""
+
+    T = "2026-10-26T08:00:00.100Z"
+
+    def _with(self, quotes, step=1, stale=60):
+        s = copy.deepcopy(_series())
+        s["expected_step_seconds"] = step
+        s["max_stale_seconds"] = stale
+        s["quotes"] = quotes
+        return s
+
+    def _q(self, bid, ask, seq=None):
+        q = {"event_time_utc": self.T, "bid": bid, "ask": ask}
+        if seq is not None:
+            q["intra_ms_seq"] = seq
+        return q
+
+    def test_seqless_same_ms_different_price_still_conflicts(self):
+        with self.assertRaises(C.ContractError):   # backward compat: no ordinal -> same-ms conflict, unchanged
+            Q.validate_quote_series(self._with([self._q(1.1, 1.2), self._q(1.3, 1.4)]))
+
+    def test_same_ms_distinct_via_seq_preserved(self):
+        summary = Q.validate_quote_series(self._with([self._q(1.1, 1.2), self._q(1.3, 1.4, seq=1)]))
+        self.assertEqual(summary["accepted_quotes"], 2)
+        self.assertEqual(summary["coverage_status"], "COMPLETE")
+
+    def test_same_key_different_price_conflicts(self):
+        with self.assertRaises(C.ContractError):
+            Q.validate_quote_series(self._with([self._q(1.1, 1.2, seq=1), self._q(1.3, 1.4, seq=1)]))
+
+    def test_same_key_same_price_deduped(self):
+        summary = Q.validate_quote_series(self._with([self._q(1.1, 1.2, seq=2), self._q(1.1, 1.2, seq=2)]))
+        self.assertEqual(summary["accepted_quotes"], 1)
+        self.assertEqual(summary["duplicate_quotes"], 1)
+
+    def test_seq_out_of_order_within_ms_rejected(self):
+        with self.assertRaises(C.ContractError):
+            Q.validate_quote_series(self._with([self._q(1.1, 1.2, seq=2), self._q(1.3, 1.4, seq=1)]))
+
+    def test_invalid_seq_rejected(self):
+        for bad in (-1, 1.5, True, "1"):
+            with self.assertRaises(C.ContractError):
+                Q.validate_quote_series(self._with([self._q(1.1, 1.2, seq=bad)]))
+
+    def test_same_ms_distinct_contributes_no_gap(self):
+        # three distinct ticks in ONE ms, step=1 stale=2 -> no stale/gap; coverage COMPLETE, accepted 3
+        quotes = [self._q(1.1, 1.2), self._q(1.3, 1.4, seq=1), self._q(1.5, 1.6, seq=2)]
+        summary = Q.validate_quote_series(self._with(quotes, step=1, stale=2))
+        self.assertEqual(summary["accepted_quotes"], 3)
+        self.assertEqual(summary["coverage_status"], "COMPLETE")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

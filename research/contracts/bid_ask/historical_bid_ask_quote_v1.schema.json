@@ -18,7 +18,8 @@
       "properties": {
         "event_time_utc": { "$ref": "#/definitions/instant_utc", "description": "UTC quote timestamp (sub-second allowed)." },
         "bid": { "$ref": "#/definitions/price", "description": "Bid side (executable sell price)." },
-        "ask": { "$ref": "#/definitions/price", "description": "Ask side (executable buy price); ask >= bid (crossed quotes rejected)." }
+        "ask": { "$ref": "#/definitions/price", "description": "Ask side (executable buy price); ask >= bid (crossed quotes rejected)." },
+        "intra_ms_seq": { "type": "integer", "minimum": 0, "description": "Additive, optional within-millisecond ordinal (default 0) that disambiguates distinct ticks sharing one millisecond; quotes are keyed by (event_time_utc, intra_ms_seq). Omit (==0) for one quote per millisecond." }
       }
     }
   },
@@ -33,7 +34,7 @@
     "fill_source": { "type": "string", "enum": ["modeled_from_quotes", "observed_broker_record"], "description": "Provenance of any fill derived from this series; modeled (quote-derived) fills are kept distinct from broker-observed fills." },
     "expected_step_seconds": { "type": "integer", "minimum": 1, "description": "Expected spacing between quotes; a larger spacing within max_stale_seconds is an unexplained gap." },
     "max_stale_seconds": { "type": "integer", "minimum": 1, "description": "A spacing beyond this is a stale span." },
-    "quotes": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/quote" }, "description": "Quotes in non-decreasing UTC order; identical duplicates are deduped, conflicting duplicates (same timestamp, different prices) are rejected." }
+    "quotes": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/quote" }, "description": "Quotes in non-decreasing (event_time_utc, intra_ms_seq) order; identical duplicates (same key and prices) are deduped, conflicting duplicates (same key, different prices) are rejected. Distinct ticks in the same millisecond are preserved via intra_ms_seq." }
   },
   "required": ["schema_version", "representation", "source_id", "canonical_symbol", "broker_native_symbol", "timeframe", "price_basis", "fill_source", "expected_step_seconds", "max_stale_seconds", "quotes"]
 }

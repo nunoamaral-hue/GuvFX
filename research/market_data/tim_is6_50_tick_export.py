@@ -14,8 +14,10 @@ Guards:
     ``[2026-11-30T00:00Z, 2026-12-19T00:00Z)`` is REFUSED (leakage barrier).
   * Identity bracket: the #50 (login, server, trade_mode) is verified BEFORE and AFTER, and the per-response echo
     must match; the raw login is compared constant-time and discarded (never persisted/logged).
-  * Legitimate ticks that share a whole-second timestamp are PRESERVED via millisecond ``event_time_utc`` precision;
-    only byte-identical ticks (same ms + same bid/ask) collapse (the contract dedupes them).
+  * Legitimate ticks that share a whole-second timestamp are PRESERVED via millisecond ``event_time_utc``; distinct
+    ticks that share a MILLISECOND are PRESERVED via an additive within-ms ordinal ``intra_ms_seq`` (the contract
+    keys quotes by ``(event_time_utc, intra_ms_seq)``). Only byte-identical ticks (same ms + same bid/ask) collapse
+    (deduped); nothing is silently dropped or refused for sharing a millisecond.
 Nothing here connects to a broker order path, places/sizes/approves any order, or reads the sealed forward window.
 """
 from __future__ import annotations
@@ -202,6 +204,7 @@ def export_ticks(transport, *, symbol: str, start_utc: str, end_utc: str, code_c
     prev_ms = None
     prev_px = None
     duplicates = 0
+    ms_seq = 0
     for i, t in enumerate(raw):
         if not isinstance(t, dict):
             raise QuoteIntegrityError(f"tick[{i}] is not an object")
@@ -219,14 +222,21 @@ def export_ticks(transport, *, symbol: str, start_utc: str, end_utc: str, code_c
         if bid > ask:
             raise QuoteIntegrityError(f"tick[{i}] is a crossed quote (bid > ask)")
         if prev_ms is not None and tms == prev_ms:
-            # legitimate distinct ticks in the same SECOND keep distinct ms, so an identical ms means either a
-            # byte-identical duplicate (deduped) or a true conflict (refused) -- never a silent collapse of data.
+            # same millisecond: a byte-identical repeat (same bid/ask as the immediately previous tick) is
+            # deduped; a DISTINCT same-ms tick is PRESERVED with an incrementing within-millisecond ordinal.
+            # MT5 CAN return distinct ticks sharing a time_msc (its own copy_ticks_range example does), so the
+            # contract keys quotes by (event_time_utc, intra_ms_seq) and nothing is silently dropped or refused.
             if (bid, ask) == prev_px:
                 duplicates += 1
                 continue
-            raise QuoteIntegrityError(f"tick[{i}] conflicts with another tick at the same millisecond")
+            ms_seq += 1
+        else:
+            ms_seq = 0
         prev_ms, prev_px = tms, (bid, ask)
-        quotes.append({"event_time_utc": _instant_ms(tms), "bid": bid, "ask": ask})
+        q = {"event_time_utc": _instant_ms(tms), "bid": bid, "ask": ask}
+        if ms_seq:                      # omit seq 0 -> a one-quote-per-ms series is byte-for-byte unchanged
+            q["intra_ms_seq"] = ms_seq
+        quotes.append(q)
 
     # -- 5. empty history -> explicit EMPTY verdict (no series; the contract requires >=1 quote) ---------------
     try:
@@ -255,7 +265,9 @@ def export_ticks(transport, *, symbol: str, start_utc: str, end_utc: str, code_c
         _ = exc  # the series is retained; coverage is a metadata verdict, not raised to the caller
     provenance = {**base_prov, "coverage_status": coverage, "accepted_quotes": len(quotes),
                   "duplicate_quotes": duplicates, "first_event_utc": quotes[0]["event_time_utc"],
-                  "last_event_utc": quotes[-1]["event_time_utc"], "identity_before": before, "identity_after": after}
+                  "last_event_utc": quotes[-1]["event_time_utc"],
+                  "intra_ms_ordinal_used": any("intra_ms_seq" in q for q in quotes),
+                  "identity_before": before, "identity_after": after}
     # status mirrors the contract's coverage verdict: OK only when coverage is COMPLETE, else INCOMPLETE,
     # so a caller never reads OK for a series that would itself QuarantineRequired on re-validation.
     status = "OK" if coverage == "COMPLETE" else "INCOMPLETE"
