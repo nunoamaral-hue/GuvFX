@@ -1,5 +1,32 @@
 # GuvFX — Project Status
 
+> **2026-12-03 — Strategy Lab HTF pullback Part 40: operator path proven end-to-end + CI greened (same REVIEW-ONLY PR #748
+> on `feat/tim-htf-native-candle-path`; DARK; NOT merged; evaluator idle; trading/scheduling off; EURUSD sealed; gold calendar
+> PENDING) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 40; ADR-0149 addendum; additive to Part 39).**
+> **(1) CI fixed on the native path.** The `market-data-foundation` job failed on `0d899741` because the governance text-scan
+> (`test_market_data_foundation.TestNoHardcodedOffset`, which forbids the literals `UTC+2`/`+02:00`/`7200` in
+> `research/market_data/*.py` so an offset is only ever read from the pinned calendar) tripped on two *prose* mentions in the
+> module docstring — the code never hard-codes the offset. Rephrased the prose (no logic change). Also wired the two new
+> ADR-0149 suites into required CI (`market-data-foundation` uses an explicit per-file `-p` allow-list that omitted them):
+> `test_tim_is6_50_xauusd_native_candles.py` + `test_tim_native_release_adapter.py` now run there; the backend end-to-end pilot
+> is already exercised by the `backend` job. **(2) Operator path named + proven.** Approved native D1/H4/M15 read method = the
+> authorised #50 operator's bounded read at the #50 terminal read surface (the app terminal-access page embedding the #50
+> RemoteApp, not Guacamole); the `:8807` bridge is already timeframe-capable but no *governed* caller drives it above M1 and
+> this packet deliberately adds none (read-surface selection is PM-owned). Exact entry point into the staging code =
+> `acquire_and_stage_pilot_native(native_by_tf, dest_root, …)`, one gated call wrapping prepare+stage; the end-to-end test now
+> drives through it. **(3) Acceptance recording + binding.** `build_native_acceptance_record(…)` assembles the three
+> operator-evidence facts (source UTC ref, broker daily-candle boundary + minute, H4/M15 native-grid ref) and round-trips the
+> admission gate; staging binds the value-blind record + its digest (`operator_acceptance` + `operator_acceptance_digest`) into
+> every manifest/request so the assertions travel through the managed signature into admission (no-acceptance staging stays
+> byte-identical — regression-guarded). Delivered: `docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md` (single operator
+> checklist + the four remaining PM/Sponsor approvals). **Verification:** research `test_tim_is6_50_xauusd_native_candles.py`
+> **42 OK** (was 31, +11); full `tim_*` discovery **795 OK** (skip 1); governance scan `test_market_data_foundation.py` **141
+> OK**; backend end-to-end **2 OK**. All additive to `tim_is6_50_xauusd_native_candles.py` + its fixtures; no shared file
+> modified. Posture held: review-only; no merge/retrieval/operational-signing/pin-write/NAS/deploy; evaluator idle; EURUSD
+> `[2026-11-30,2026-12-19)` + frozen holdout sealed; gold `is6_xauusd_std_v1` PENDING.**
+>
+> ---
+>
 > **2026-12-03 — Strategy Lab HTF pullback Part 39: scoped read-only native D1/H4/M15 candle path for the November XAUUSD pilot
 > (REVIEW-ONLY PR on `feat/tim-htf-native-candle-path`, base merged main `1d724007`; DARK; NOT merged; evaluator idle;
 > trading/scheduling off; EURUSD forward window sealed; broad gold calendar PENDING) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK,

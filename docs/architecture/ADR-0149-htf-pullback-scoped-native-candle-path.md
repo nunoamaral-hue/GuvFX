@@ -168,3 +168,63 @@ pending.
   inputs → test-key signature → adapter admission (×3) → the governed runner persists a study under the
   pilot calendar and `reproduce` yields the identical `result_digest` (one saved, reproducible pilot
   result), value-blind.
+
+## Addendum — Part 40 (operator entry point, acceptance recording, read-method naming; review-only)
+
+Part 40 keeps PR #748 review-only and changes no shipped path. It names the operator path end to end,
+collapses the two-call staging glue into one gated entry point, and binds the operator's acceptance into
+the signed manifest. All changes are additive to `tim_is6_50_xauusd_native_candles.py` and its fixtures;
+no shared file is modified.
+
+### Approved native D1/H4/M15 read method, and the exact entry point into the staging code
+
+- **Approved read method (operator-performed).** The authorised IS6 Live #50 operator performs a bounded,
+  read-only native D1/H4/M15 read at the **#50 terminal read surface** (the application's terminal-access
+  page embedding the #50 RemoteApp — not Guacamole). The deployed `:8807` signal bridge's
+  `fetch_ohlc_rates` is already timeframe-capable (`TIMEFRAME_MAP` covers M1/M15/H4/D1) and returns the
+  canonical `{time, open, high, low, close, tick_volume}` rows plus an identity echo, but **no *governed*
+  caller drives it above M1**: the M1 reader `Is6Live50BridgeReader` is M1-pinned by the registry
+  invariant. There is therefore no governed programmatic D1/H4/M15 reader today, and this packet
+  deliberately does **not** create one — selecting/relaxing the read surface is a PM-owned architecture
+  decision. For the pilot, the native rows are operator-read and supplied to the staging code **as data**.
+- **Exact entry point.** `acquire_and_stage_pilot_native(native_by_tf, dest_root, *, calendar,
+  acceptance_evidence, identity_probe, signing_key_id, contract_bundle_digest, validator_bundle_digest,
+  created_at_utc, key_validity, …)` is the single operator call. `native_by_tf` is the operator-read
+  `{"D": [...], "H4": [...], "M15": [...]}` rows. It runs the two gated steps under one fail-closed
+  boundary — `prepare_pilot_native_candles` (scope / identity / calendar / acceptance / native-alignment /
+  read-window gates) then `stage_signing_inputs` (UNSIGNED v0.4 signing inputs per timeframe, under the
+  isolated repo-external `dest_root`). It never reads a live broker, signs, admits, writes a pin, or
+  publishes. The prior two-call glue is preserved (the entry point simply wraps it); the end-to-end test
+  now drives through this one call.
+
+### How the operator records the three alignment facts, and how they bind into admission
+
+`build_native_acceptance_record(utc_axis_anchor_ref, d1_server_day_boundary_ref,
+server_day_boundary_local_min, native_grid_alignment_ref)` assembles the operator-evidence record from the
+four hand-recorded facts (three evidence references + the evidenced D1 server-day boundary minute) and
+round-trips it through `assert_native_acceptance`, so the record is guaranteed to pass the exact
+fail-closed gate admission applies — the builder cannot weaken the gate. The operator records: the
+**source UTC reference** as the `utc_axis_anchor` evidence ref (the claim that the source axis is true UTC
+is an operator assertion, never a code assumption); the **broker daily-candle boundary** as the
+`d1_server_day_boundary` ref plus `server_day_boundary_local_min` (the server-local minute-of-day the
+broker's day opens — e.g. `0` for broker-midnight under +2); and **H4/M15 alignment** as the
+`native_grid_alignment` ref. When the same `acceptance_evidence` is passed to staging, its normalised,
+value-blind form and its digest (`operator_acceptance` + `operator_acceptance_digest`,
+`sha256(canonical_json_bytes(record))`) are bound into every manifest and request, so the three assertions
+travel through the managed signature into admission. Passing no acceptance leaves the staged bytes
+byte-for-byte unchanged (the regression guard asserts this), so the unsigned-staging callers are
+unaffected.
+
+### Two facts that must not drift (from the Part-40 read-path investigation)
+
+1. **The bridge is already HTF-capable; what is missing is a *governed caller*, and its read surface is
+   PM-owned.** No change to the `:8807` bridge is needed to read native D1/H4/M15 — the capability exists.
+   This packet does not add a governed native reader or a bridge-page normaliser, because doing so would
+   require choosing/relaxing the read surface, which is an approved-decision (Amber/Red) item, not an
+   in-passing edit. The native path consumes operator-read rows instead.
+2. **Identity is proven in exactly one place on the read path, and a future native reader must reuse it.**
+   The M1 reader's `_verify_page_identity` (login / server / trade_mode / symbol / timeframe echo) is the
+   single identity-echo contract. The native path binds the same contract via `identity_probe` +
+   `_reg.verify_identity_probe` (REAL `trade_mode == 2`, source/account/server/symbol match, connected).
+   When a governed native reader is later authorised it must reuse that one identity-echo contract, not
+   fork a second — a duplicated identity path is the architecture smell this packet avoids.

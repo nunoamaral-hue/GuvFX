@@ -6,9 +6,13 @@ the warm-up and the latest variant-B entry + exit tail, the hard read cap, and t
 / operator-evidence acceptance gates. All fail-closed. No real key / NAS / broker / publication. Value-blind.
 """
 import copy
+import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO not in sys.path:
@@ -18,6 +22,16 @@ from research.market_data import tim_is6_50_xauusd_native_candles as N  # noqa: 
 from research.market_data import tim_htf_fixture_writer as FW  # noqa: E402
 from research.market_data import tim_instrument_registry as REG  # noqa: E402
 from research.market_data import tim_session_calendar as CAL  # noqa: E402
+from research.market_data.contracts import canonical_json_bytes, sha256_hex  # noqa: E402
+
+# Value-blind signing-input fixtures (labels + digests only; no real key / NAS / broker).
+_STAGE_KW = dict(
+    signing_key_id="ed25519-" + "a" * 32,
+    contract_bundle_digest=sha256_hex(b"cb"),
+    validator_bundle_digest=sha256_hex(b"vb"),
+    created_at_utc="2026-06-01T00:00:00Z",
+    key_validity={"not_before_utc": "2026-01-01T00:00:00Z", "not_after_utc": "2027-01-01T00:00:00Z"},
+)
 
 # The reviewed Part-36 pilot calendar candidate (its digest is asserted == the pinned constant below).
 CANDIDATE = {
@@ -299,6 +313,122 @@ class PilotCalendarGateTests(unittest.TestCase):
     def test_named_pilot_only(self):
         with self.assertRaises(N.NativeCandleError):
             _prep(pilot_name="some-other-pilot")
+
+
+class BuildAcceptanceRecordTests(unittest.TestCase):
+    def test_round_trips_and_matches_manual_record(self):
+        rec = N.build_native_acceptance_record(
+            utc_axis_anchor_ref="op#50/utc", d1_server_day_boundary_ref="op#50/d1",
+            server_day_boundary_local_min=0, native_grid_alignment_ref="op#50/grid")
+        # Equals the normalised form of the hand-built acceptance evidence, and passes the gate itself.
+        self.assertEqual(rec, N.assert_native_acceptance(_acceptance()))
+        self.assertEqual(rec, N.assert_native_acceptance(rec))
+
+    def test_carries_boundary_minute(self):
+        rec = N.build_native_acceptance_record(
+            utc_axis_anchor_ref="a", d1_server_day_boundary_ref="b",
+            server_day_boundary_local_min=1320, native_grid_alignment_ref="c")
+        self.assertEqual(rec["d1_server_day_boundary"]["server_day_boundary_local_min"], 1320)
+
+    def test_blank_ref_fails_closed(self):
+        with self.assertRaises(N.NativeCandleError):
+            N.build_native_acceptance_record(
+                utc_axis_anchor_ref="   ", d1_server_day_boundary_ref="b",
+                server_day_boundary_local_min=0, native_grid_alignment_ref="c")
+
+    def test_out_of_range_boundary_fails_closed(self):
+        with self.assertRaises(N.NativeCandleError):
+            N.build_native_acceptance_record(
+                utc_axis_anchor_ref="a", d1_server_day_boundary_ref="b",
+                server_day_boundary_local_min=1440, native_grid_alignment_ref="c")
+
+
+class AcquireAndStageTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="guvfx-nativestage-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+
+    def _acquire(self, **kw):
+        return N.acquire_and_stage_pilot_native(
+            kw.get("native", copy.deepcopy(GOOD)), str(self.root / "stage"),
+            calendar=kw.get("calendar", CANDIDATE),
+            acceptance_evidence=kw.get("acceptance", _acceptance()),
+            identity_probe=kw.get("probe", _probe()), **_STAGE_KW)
+
+    def test_stages_all_three_releases(self):
+        staged = self._acquire()
+        self.assertEqual(set(staged["releases"]), set(FW.TF_LABELS))
+        self.assertFalse(staged["signed"])
+        for slot, rel in staged["releases"].items():
+            self.assertEqual(rel["prepared_bars"], len(GOOD[slot]))
+            self.assertTrue(Path(rel["staging_dir"], "manifest.json").is_file())
+            self.assertTrue(Path(rel["staging_dir"], "request.fields.json").is_file())
+
+    def test_binds_operator_acceptance_into_every_manifest(self):
+        staged = self._acquire()
+        gated = N.assert_native_acceptance(_acceptance())
+        expect_dg = sha256_hex(canonical_json_bytes(gated))
+        self.assertEqual(staged["operator_acceptance_digest"], expect_dg)
+        for rel in staged["releases"].values():
+            self.assertEqual(rel["operator_acceptance_digest"], expect_dg)
+            manifest = json.loads(Path(rel["staging_dir"], "manifest.json").read_bytes())
+            # The bound record is exactly the gated acceptance; its digest is self-consistent and the
+            # record round-trips the admission gate.
+            self.assertEqual(manifest["operator_acceptance"], gated)
+            self.assertEqual(manifest["operator_acceptance_digest"],
+                             sha256_hex(canonical_json_bytes(manifest["operator_acceptance"])))
+            self.assertEqual(N.assert_native_acceptance(manifest["operator_acceptance"]), gated)
+            fields = json.loads(Path(rel["staging_dir"], "request.fields.json").read_bytes())
+            self.assertEqual(fields["operator_acceptance_digest"], expect_dg)
+
+    def test_acceptance_gate_fires_before_any_staging(self):
+        bad = _acceptance(); bad["utc_axis_anchor"]["accepted"] = False
+        with self.assertRaises(N.NativeCandleError):
+            self._acquire(acceptance=bad)
+        self.assertFalse((self.root / "stage").exists())
+
+    def test_identity_gate_fires_before_any_staging(self):
+        p = _probe(); p["trade_mode"] = 0
+        with self.assertRaises(REG.IdentityBindingError):
+            self._acquire(probe=p)
+        self.assertFalse((self.root / "stage").exists())
+
+    def test_read_window_cap_fires_before_any_staging(self):
+        late = copy.deepcopy(GOOD)
+        late["M15"] = [{"open_time": "2026-11-26T00:00:00Z", **_ohlc()}]
+        with self.assertRaises(N.NativeCandleError):
+            self._acquire(native=late)
+        self.assertFalse((self.root / "stage").exists())
+
+
+class StageAcceptanceBindingTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="guvfx-stageacc-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+
+    def _prepared(self):
+        return N.prepare_pilot_native_candles(
+            copy.deepcopy(GOOD), calendar=CANDIDATE, acceptance_evidence=_acceptance(),
+            identity_probe=_probe())
+
+    def test_no_acceptance_leaves_manifest_clean(self):
+        prepared = self._prepared()
+        res = N.stage_signing_inputs(str(self.root / "a"), prepared, calendar=CANDIDATE, **_STAGE_KW)
+        self.assertNotIn("operator_acceptance_digest", res)
+        for rel in res["releases"].values():
+            self.assertNotIn("operator_acceptance_digest", rel)
+            manifest = json.loads(Path(rel["staging_dir"], "manifest.json").read_bytes())
+            self.assertNotIn("operator_acceptance", manifest)
+            self.assertNotIn("operator_acceptance_digest", manifest)
+
+    def test_acceptance_changes_manifest_digest(self):
+        prepared = self._prepared()
+        plain = N.stage_signing_inputs(str(self.root / "a"), prepared, calendar=CANDIDATE, **_STAGE_KW)
+        bound = N.stage_signing_inputs(str(self.root / "b"), prepared, calendar=CANDIDATE,
+                                       acceptance_evidence=_acceptance(), **_STAGE_KW)
+        for slot in FW.TF_LABELS:
+            self.assertNotEqual(plain["releases"][slot]["manifest_digest"],
+                                bound["releases"][slot]["manifest_digest"])
 
 
 if __name__ == "__main__":

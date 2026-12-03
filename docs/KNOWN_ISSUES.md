@@ -2,6 +2,34 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟢 Strategy Lab HTF pullback Part 40 — native-path CI greened + operator path proven end-to-end (scoped, review-only); gold-run dependency UNCHANGED (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03; ADR-0149 addendum; SAME review-only PR #748 on `feat/tim-htf-native-candle-path`, NOT merged)
+
+Additive to Part 39 (same branch/PR). No shared application file modified; `.github/workflows/ci.yml` and the native module +
+its fixtures changed only.
+- **SHARP EDGE (recurring) — the governance text-scan forbids the literals `UTC+2`/`+02:00`/`7200` anywhere in
+  `research/market_data/*.py`, *including prose/docstrings*.** `test_market_data_foundation.TestNoHardcodedOffset` globs the
+  whole directory and asserts none contain those literals, so that an offset is only ever read from the pinned calendar's
+  `utc_offset_rules`. The Part-39 head `0d899741` failed CI purely because two docstring sentences in
+  `tim_is6_50_xauusd_native_candles.py` used the string `UTC+2` — the code never hard-codes the offset. Fixed by rephrasing
+  ("two hours ahead of UTC"); **any future edit to a `research/market_data/*.py` docstring must avoid those three literals.**
+- **SHARP EDGE (recurring) — required CI (`market-data-foundation`) uses an explicit per-file `-p` allow-list, not broad
+  discovery.** A new `test_tim_*`/`test_market_data_*` suite is NOT exercised by required CI until it is added as its own `-p`
+  step in that job. The two ADR-0149 suites were missing and have been added; **add new suites there or they run nowhere in
+  required CI.** (The backend end-to-end pilot is covered separately by the `backend` job's `manage.py test` discovery.)
+- **RESOLVED — the operator path from the #50 terminal to the runner is now named and proven.** Approved native D1/H4/M15 read
+  method = the authorised #50 operator's bounded read at the #50 terminal read surface (the app terminal-access page embedding
+  the #50 RemoteApp, **not** Guacamole). The `:8807` bridge `fetch_ohlc_rates` is timeframe-capable but no *governed* caller
+  drives it above M1, and this packet adds none (read-surface selection is PM-owned — see ADR-0149 addendum "two must-not-drift
+  facts"). Exact staging entry point = `acquire_and_stage_pilot_native(native_by_tf, dest_root, …)`, one gated call wrapping
+  prepare+stage; the end-to-end test drives through it. `build_native_acceptance_record(…)` records the three operator-evidence
+  facts (source UTC ref; broker daily-candle boundary + server-local minute; H4/M15 native-grid ref) and round-trips the
+  admission gate; the value-blind record + digest are bound into every staged manifest/request so they travel through the
+  managed signature into admission (no-acceptance staging stays byte-identical — regression-guarded). Operator run-book:
+  `docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md`.
+- **UNCHANGED dependency — the gold run is blocked on four PM/Sponsor approvals,** not on code: the bounded-read authorisation,
+  the operational-signing GO + operational public-key pin, the approved pilot-calendar pin placement (digest `e04bb1d7…`), and
+  the PR #748 merge decision. Broad gold `is6_xauusd_std_v1` PENDING; evaluator idle; EURUSD sealed; frozen holdout sealed.
+
 ## 🟢 Strategy Lab HTF pullback Part 39 — native higher-timeframe alignment + the signed→admitted bridge RESOLVED (scoped, review-only); gold-data dependency UNCHANGED (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03; ADR-0149; review-only PR on `feat/tim-htf-native-candle-path`, base merged main `1d724007`, NOT merged)
 
 Adds a narrowly-scoped, read-only native D1/H4/M15 candle path for the named November pilot. **All new files; no shared file

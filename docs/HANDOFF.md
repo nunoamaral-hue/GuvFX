@@ -1,5 +1,54 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-03 — Strategy Lab HTF pullback Part 40: operator path proven end-to-end + CI greened (SAME REVIEW-ONLY PR #748 on `feat/tim-htf-native-candle-path`, DARK, NOT merged) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 addendum; additive to Part 39; evaluator idle)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P40
+Packet ID:  GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 40)
+Status: PASS (review-only; no merge, deployment, live/broker retrieval, operational signing, approved pin-store write, NAS publication, or calendar approval this packet)
+
+Initial branch/HEAD/status: feat/tim-htf-native-candle-path @ 0d899741 (Part-39 head; PR #748 open, review-only). Part-40 work uncommitted at start.
+Convergence base: PR #748 base = main 1d724007 (unchanged; Part 40 is additive on the same branch/PR).
+Convergence branch: feat/tim-htf-native-candle-path (same branch; no new PR).
+Governance commits (this packet, on the branch; SHAs recorded in the PR + Programme Control):
+  * Task 1: fix(ci) — green market-data-foundation on the native path + wire the two ADR-0149 suites into required CI (54956f03, pushed via SSH — HTTPS lacks the workflow scope for .github/workflows/*).
+  * Task 2/3: the operator-entry-point + acceptance-binding commit (recorded in the PR + Programme Control).
+
+VERIFIED FACT (observed):
+  * CI failure on 0d899741 was the governance text-scan (test_market_data_foundation.TestNoHardcodedOffset.test_no_utc_plus_two_or_offset_constant), which forbids the literals "UTC+2"/"+02:00"/"7200" in research/market_data/*.py; two PROSE mentions in the module docstring tripped it. The code reads the offset from the pinned calendar (_offset_min_at -> _cal._offset_at); nothing in the logic hard-codes it. Fixed by rephrasing the prose; no logic change.
+  * Required CI (market-data-foundation) uses an explicit per-file `-p` allow-list; it did NOT include test_tim_is6_50_xauusd_native_candles.py or test_tim_native_release_adapter.py. Added both as `-p` steps. The backend end-to-end pilot (backtests.tests_htf_pullback_native_pilot) is already covered by the backend job's `manage.py test` discovery.
+  * The :8807 bridge fetch_ohlc_rates is timeframe-capable (TIMEFRAME_MAP M1/M15/H4/D1) but NO governed caller drives it above M1; the M1 reader is M1-pinned by the registry invariant. No governed programmatic D1/H4/M15 reader exists; this packet adds none.
+  * Local tests (exact, below) all pass on the amended head.
+ASSUMED / NOT VERIFIED:
+  * Fresh CI green on the amended head is EXPECTED but NOT yet confirmed by the agent at handoff time (single ccd_pr get_status read at the checkpoint; no CI polling/scheduling by the agent — governance).
+  * The real run's operator evidence, operational key/trust-store, and approved pin-store contents are PM/Sponsor-owned and OUT of scope; the test key + in-test pin store stand in only.
+
+Files added (this packet):
+  * docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md (single operator checklist + the four remaining PM/Sponsor approvals)
+Files modified (this packet):
+  * .github/workflows/ci.yml (two `-p` steps added to market-data-foundation; committed 54956f03)
+  * research/market_data/tim_is6_50_xauusd_native_candles.py (prose rephrase on the forbidden literals; + build_native_acceptance_record; + optional acceptance_evidence kwarg binding operator_acceptance/_digest into every manifest/request/return; + acquire_and_stage_pilot_native single entry point)
+  * tests/test_tim_is6_50_xauusd_native_candles.py (+11 tests: builder round-trip/fail-closed, acquire+stage happy/gated/binding, no-acceptance byte-identity guard)
+  * backend/backtests/tests_htf_pullback_native_pilot.py (_admit_all refactored to drive through acquire_and_stage_pilot_native + asserts the acceptance binding travels into the staged manifest)
+  * docs/architecture/ADR-0149-...md (Part-40 addendum: operator entry point, acceptance recording, read-method naming, two must-not-drift facts)
+  * docs/STATUS.md, docs/NEXT.md, docs/KNOWN_ISSUES.md, docs/HANDOFF.md (Part-40 entries)
+No shared tracked file modified beyond ci.yml (a repo workflow, not application code); the native module changes are additive (new functions + one optional kwarg with a byte-identical default); the M1 registry/reader, fixture-writer, signed-release builder/CLI and study core are UNTOUCHED.
+
+Scoped rules verification: read architecture.md (small additive change; separation preserved — operator entry point + acceptance builder live in the SAME scoped native module, no shared-writer/registry edit; no speculative infra; the deliberate non-build of a governed native reader records the read-surface choice as PM-owned, not an in-passing edit; runtime-identity invariant N/A), data.md (point-in-time correctness preserved — hard cap < 2026-11-26 + floor enforced on acquire path; raw immutability preserved — staging is additive; derived data rebuildable), research.md (no promotion; reproduce() identical-digest contract re-proven through the new entry point), evidence.md (exact commands + results below; CI-green on amended head stated as NOT-yet-confirmed), security.md (value-blind; disposable test key only; operational key/pin-store OUT of scope; CI workflow pushed via SSH), handoff.md (this block), notion.md (append evidence only; lifecycle PM-owned).
+Secret-scan result: no secrets introduced; disposable test key generated in-test, nothing committed.
+
+Exact tests run (research venv .venv, backend/.venv):
+  * .venv/bin/python -m unittest discover -s tests -p 'test_tim_is6_50_xauusd_native_candles.py'  => Ran 42, OK
+  * .venv/bin/python -m unittest discover -s tests -p 'test_tim_native_release_adapter.py'        => Ran 20, OK
+  * .venv/bin/python -m unittest discover -s tests -p 'test_market_data_foundation.py'            => Ran 141, OK
+  * .venv/bin/python -m unittest discover -s tests -p 'test_tim_*.py'                             => Ran 795, OK (skipped=1)
+  * backend/.venv/bin/python manage.py test backtests.tests_htf_pullback_native_pilot --keepdb    => Ran 2, OK
+
+One bounded next action: PM/Sponsor grants the four remaining approvals in docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md (bounded-read authorisation; operational-signing GO + public-key pin; approved calendar-pin placement; PR #748 merge decision); then the authorised #50 operator runs the checklist.
+```
+
 ## 2026-12-03 — Strategy Lab HTF pullback Part 39: scoped read-only native D1/H4/M15 candle path for the November XAUUSD pilot (REVIEW-ONLY PR on `feat/tim-htf-native-candle-path`, DARK, NOT merged) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149; additive; evaluator idle)
 
 ```

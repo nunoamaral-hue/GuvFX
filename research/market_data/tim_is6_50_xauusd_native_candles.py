@@ -141,6 +141,27 @@ def assert_native_acceptance(evidence: dict) -> dict:
     return out
 
 
+def build_native_acceptance_record(*, utc_axis_anchor_ref: str, d1_server_day_boundary_ref: str,
+                                   server_day_boundary_local_min: int,
+                                   native_grid_alignment_ref: str) -> dict:
+    """Assemble the operator-evidence acceptance record from the four facts the authorised #50 operator
+    records by hand (three evidence references plus the evidenced D1 server-day boundary minute), and
+    round-trip it through :func:`assert_native_acceptance` so the returned record is guaranteed to pass the
+    same fail-closed gate that admission applies. This is a convenience for the operator entry point — it
+    does NOT weaken the gate (any missing/blank ref or out-of-range boundary still raises here). The
+    operator supplies flat positional evidence; code never invents an acceptance. Value-blind: carries
+    evidence references and the boundary minute only."""
+    return assert_native_acceptance({
+        "utc_axis_anchor": {"accepted": True, "evidence_ref": utc_axis_anchor_ref},
+        "d1_server_day_boundary": {
+            "accepted": True,
+            "evidence_ref": d1_server_day_boundary_ref,
+            "server_day_boundary_local_min": server_day_boundary_local_min,
+        },
+        "native_grid_alignment": {"accepted": True, "evidence_ref": native_grid_alignment_ref},
+    })
+
+
 # ---- native (server-grid) alignment + read-window gates -----------------------------------------
 def _offset_min_at(calendar: dict, open_min: int) -> int:
     """The pinned calendar's UTC offset (whole minutes) in force at ``open_min`` epoch-minutes."""
@@ -272,7 +293,7 @@ def _parquet_name(timeframe: str) -> str:
 
 def stage_signing_inputs(dest_root, prepared_by_tf: dict, *, calendar: dict,
                          signing_key_id: str, contract_bundle_digest: str, validator_bundle_digest: str,
-                         created_at_utc: str, key_validity: dict,
+                         created_at_utc: str, key_validity: dict, acceptance_evidence: dict | None = None,
                          producer_identity: str = "guvfx-tim-is6-50-native") -> dict:
     """Stage, per timeframe under an isolated repo-external root, the UNSIGNED v0.4-contract signing
     inputs the managed signer consumes: ``staging/<release_id>/{<stem>.parquet, manifest.json,
@@ -285,6 +306,12 @@ def stage_signing_inputs(dest_root, prepared_by_tf: dict, *, calendar: dict,
     (eligibility / broker_server / timezone / licensing / watermark / mapping / gap / quality) is the
     operator's to assemble from real broker evidence; this scoped stager binds and carries the canonical
     parquet so the signature -> admission -> runner path can be proven.
+
+    When ``acceptance_evidence`` is supplied (the same operator-evidence record
+    :func:`prepare_pilot_native_candles` gates on), its normalised, value-blind form and its digest are
+    bound into every manifest and request so the operator's three acceptance assertions travel through the
+    signature into admission. When omitted, the staged bytes are byte-for-byte what they were before this
+    field existed (the unsigned-staging callers are unaffected).
     """
     root = _cfg.synthetic_data_root(dest_root).path
     _cal.validate_calendar(calendar)
@@ -295,6 +322,10 @@ def stage_signing_inputs(dest_root, prepared_by_tf: dict, *, calendar: dict,
         raise NativeCandleError("pilot calendar digest does not match the pinned candidate")
     if set(prepared_by_tf) != set(_fw.TF_LABELS):
         raise NativeCandleError("prepared_by_tf must have exactly the slots %r" % (sorted(_fw.TF_LABELS),))
+    # Re-gate the acceptance record here (idempotent, defensive) so the staged manifest can only ever carry
+    # an acceptance that passes the admission gate; omit the binding entirely when none is supplied.
+    accepted = assert_native_acceptance(acceptance_evidence) if acceptance_evidence is not None else None
+    acceptance_digest = _c.sha256_hex(_c.canonical_json_bytes(accepted)) if accepted is not None else None
 
     import hashlib  # noqa: WPS433 - local, only on the stage path
     from pathlib import Path  # noqa: WPS433
@@ -345,6 +376,12 @@ def stage_signing_inputs(dest_root, prepared_by_tf: dict, *, calendar: dict,
                 "UNSIGNED: the managed signer signs this out-of-band; no signature is produced here",
             ],
         }
+        if accepted is not None:
+            # Value-blind: the normalised acceptance record (evidence refs + boundary minute) and its
+            # digest. Bound here so the signed manifest self-certifies the operator's three assertions;
+            # a verifier recomputes sha256(canonical_json_bytes(operator_acceptance)) to check the digest.
+            manifest["operator_acceptance"] = accepted
+            manifest["operator_acceptance_digest"] = acceptance_digest
         manifest_bytes = _c.canonical_json_bytes(manifest)
         manifest_digest = _c.sha256_hex(manifest_bytes)
         (rel_dir / _MANIFEST_NAME).write_bytes(manifest_bytes)
@@ -359,9 +396,11 @@ def stage_signing_inputs(dest_root, prepared_by_tf: dict, *, calendar: dict,
             "key_validity": dict(key_validity),
             "limitations": list(manifest["limitations"]),
         }
+        if acceptance_digest is not None:
+            request_fields["operator_acceptance_digest"] = acceptance_digest
         (rel_dir / _REQUEST_FIELDS_NAME).write_bytes(_c.canonical_json_bytes(request_fields))
 
-        out[slot] = {
+        slot_out = {
             "release_id": release_id,
             "timeframe": timeframe,
             "staging_dir": str(rel_dir),
@@ -370,7 +409,10 @@ def stage_signing_inputs(dest_root, prepared_by_tf: dict, *, calendar: dict,
             "manifest_digest": manifest_digest,
             "bars": len(candles),
         }
-    return {
+        if acceptance_digest is not None:
+            slot_out["operator_acceptance_digest"] = acceptance_digest
+        out[slot] = slot_out
+    result = {
         "root": str(root),
         "symbol": CANONICAL_SYMBOL,
         "calendar_id": calendar["calendar_id"],
@@ -378,3 +420,40 @@ def stage_signing_inputs(dest_root, prepared_by_tf: dict, *, calendar: dict,
         "releases": out,
         "signed": False,
     }
+    if acceptance_digest is not None:
+        result["operator_acceptance_digest"] = acceptance_digest
+    return result
+
+
+# ---- the single operator entry point (acquire -> stage) -----------------------------------------
+def acquire_and_stage_pilot_native(native_by_tf: dict, dest_root, *, calendar: dict,
+                                   acceptance_evidence: dict, identity_probe: dict,
+                                   signing_key_id: str, contract_bundle_digest: str,
+                                   validator_bundle_digest: str, created_at_utc: str, key_validity: dict,
+                                   producer_identity: str = "guvfx-tim-is6-50-native",
+                                   pilot_name: str = PILOT_NAME) -> dict:
+    """THE operator entry point: the single call that takes native D1/H4/M15 source rows read at the
+    authorised #50 terminal and produces the UNSIGNED v0.4 signing inputs the managed signer consumes.
+
+    It runs the two gated steps in order under one fail-closed boundary:
+      1. :func:`prepare_pilot_native_candles` — scope / identity / calendar / **acceptance** / native
+         alignment / read-window gates, normalising the rows to the writer candle shape; then
+      2. :func:`stage_signing_inputs` — stages the canonical parquet + UNSIGNED manifest + request per
+         timeframe under the isolated, caller-supplied, repo-external ``dest_root``.
+
+    The SAME ``acceptance_evidence`` the operator asserts gates step 1 and is bound (value-blind, with its
+    digest) into every staged manifest in step 2, so the operator's three acceptance assertions travel
+    through the signature into admission. This NEVER reads a live broker, signs, admits, writes a pin, or
+    publishes — the managed signer and the admission adapter remain out-of-band, downstream steps. Returns
+    the :func:`stage_signing_inputs` summary (adds ``prepared_bars`` per slot). Value-blind throughout."""
+    prepared = prepare_pilot_native_candles(
+        native_by_tf, calendar=calendar, acceptance_evidence=acceptance_evidence,
+        identity_probe=identity_probe, pilot_name=pilot_name)
+    staged = stage_signing_inputs(
+        dest_root, prepared, calendar=calendar, signing_key_id=signing_key_id,
+        contract_bundle_digest=contract_bundle_digest, validator_bundle_digest=validator_bundle_digest,
+        created_at_utc=created_at_utc, key_validity=key_validity,
+        acceptance_evidence=acceptance_evidence, producer_identity=producer_identity)
+    for slot, candles in prepared.items():
+        staged["releases"][slot]["prepared_bars"] = len(candles)
+    return staged

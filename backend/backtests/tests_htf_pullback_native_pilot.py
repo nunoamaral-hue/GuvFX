@@ -42,7 +42,7 @@ from research.market_data import tim_instrument_registry as REG
 from research.market_data import tim_native_release_adapter as AD
 from research.market_data import tim_session_calendar as CAL
 from research.market_data import tim_trust_store as TS
-from research.market_data.contracts import sha256_hex
+from research.market_data.contracts import canonical_json_bytes, sha256_hex
 import tim_release_v3_operational_proof as P
 
 User = get_user_model()
@@ -124,19 +124,33 @@ class HtfPullbackNativePilotTests(TestCase):
         self.calendar = pilots.PILOT_XAUUSD_2026_11_CALENDAR_CANDIDATE
 
     def _admit_all(self) -> dict:
-        """Run the full native path into admitted releases; return the dataset_ref for the runner."""
-        prepared = N.prepare_pilot_native_candles(
+        """Run the full native path into admitted releases via the SINGLE operator entry point
+        (acquire_and_stage_pilot_native); return the dataset_ref for the runner."""
+        acceptance = _acceptance()
+        staged = N.acquire_and_stage_pilot_native(
             {k: [dict(r) for r in v] for k, v in NATIVE.items()},
-            calendar=self.calendar, acceptance_evidence=_acceptance(), identity_probe=_probe())
-        staged = N.stage_signing_inputs(
-            str(self.root / "stage"), prepared, calendar=self.calendar, signing_key_id=self.kid,
+            str(self.root / "stage"), calendar=self.calendar, acceptance_evidence=acceptance,
+            identity_probe=_probe(), signing_key_id=self.kid,
             contract_bundle_digest=sha256_hex(b"cb"), validator_bundle_digest=sha256_hex(b"vb"),
             created_at_utc=_CREATED, key_validity=_KV)
+        # The operator's three acceptance assertions are bound (value-blind) into every staged manifest
+        # and travel through the signature into admission.
+        gated = N.assert_native_acceptance(acceptance)
+        expect_dg = sha256_hex(canonical_json_bytes(gated))
         dest = self.root / "data"
         ref = {}
         for slot, rel in staged["releases"].items():
+            self.assertEqual(rel["prepared_bars"], len(NATIVE[slot]))
+            self.assertEqual(rel["operator_acceptance_digest"], expect_dg)
+            with open(os.path.join(rel["staging_dir"], "manifest.json"), "rb") as fh:
+                manifest = json.loads(fh.read())
+            self.assertEqual(manifest["operator_acceptance"], gated)
+            self.assertEqual(
+                manifest["operator_acceptance_digest"],
+                sha256_hex(canonical_json_bytes(manifest["operator_acceptance"])))
             with open(os.path.join(rel["staging_dir"], "request.fields.json"), encoding="utf-8") as fh:
                 fields = json.load(fh)
+            self.assertEqual(fields["operator_acceptance_digest"], expect_dg)
             env, _ = P.build_v3_envelope(self.provider, fields)
             with open(os.path.join(rel["staging_dir"], "manifest.sig.json"), "w", encoding="utf-8") as fh:
                 json.dump(env, fh, sort_keys=True)
