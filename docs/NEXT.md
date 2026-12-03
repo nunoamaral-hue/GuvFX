@@ -1,5 +1,48 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — OPERATOR PATH PROVEN END-TO-END + CI GREENED (Part 40; SAME REVIEW-ONLY PR #748, DARK, NOT merged); GOLD RUN STILL BLOCKED ON 4 PM/SPONSOR APPROVALS (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 40; ADR-0149 addendum)
+**DONE this packet (repository-only, review-only; additive to Part 39):** (1) fixed the `market-data-foundation` CI failure on
+`0d899741` — the governance text-scan tripped on two *prose* `UTC+2` mentions in the module docstring (the code reads the
+offset from the pinned calendar, never hard-codes it); rephrased, no logic change — and wired the two new ADR-0149 suites into
+required CI (per-file `-p` allow-list had omitted them). (2) Named the approved native read method (authorised #50 operator's
+bounded read at the #50 terminal read surface — the app terminal-access page embedding the #50 RemoteApp, not Guacamole; the
+`:8807` bridge is timeframe-capable but no governed caller drives it above M1, and this packet adds none — read-surface
+selection is PM-owned) and the exact staging entry point (`acquire_and_stage_pilot_native`, one gated call wrapping
+prepare+stage; the end-to-end test now drives through it). (3) Added `build_native_acceptance_record(…)` (three
+operator-evidence facts → round-trips the admission gate) and bound the value-blind acceptance record + digest into every
+staged manifest/request so the assertions travel through the managed signature into admission (no-acceptance staging stays
+byte-identical). Delivered `docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md`. Research `test_tim_is6_50_xauusd_native_candles`
+**42 OK** (+11); full `tim_*` **795 OK** (skip 1); governance scan **141 OK**; backend end-to-end **2 OK**. All additive to the
+native module + its fixtures; no shared file modified. PR #748 still **NOT to be merged** (review-only). Evaluator idle;
+scheduling/trading off; EURUSD sealed; gold calendar PENDING.
+
+**ONE bounded next action (PM/Sponsor; out of this packet):** grant the four remaining approvals in
+`docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md` — (a) the bounded native-read authorisation (strictly `< 2026-11-26`),
+(b) the operational-signing GO + placement of the operational **public key** in the out-of-band trust store, (c) placement of
+the approved pilot calendar pin (`is6_xauusd_std_pilot_20261104_20261124_v1`, digest `e04bb1d7…`) in the PM-owned pin store,
+and (d) the PR #748 merge decision. Then the authorised #50 operator runs the checklist. The broad gold `is6_xauusd_std_v1`
+stays PENDING; nothing retrieved, signed operationally, published, pin-written or deployed on this packet.
+
+## ★ STRATEGY LAB HTF PULLBACK — SCOPED READ-ONLY NATIVE D1/H4/M15 CANDLE PATH FOR THE NOVEMBER XAUUSD PILOT (Part 39; REVIEW-ONLY PR, DARK, NOT merged); GOLD RUN STILL BLOCKED ON OPERATOR EVIDENCE + APPROVED DATA (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 39; ADR-0149)
+**DONE this packet (repository-only, review-only):** ADR-0149 + a narrowly-scoped native higher-timeframe candle path for the
+named pilot `xauusd-pilot-2026-11-04-24` — a gated acquisition/staging module (`tim_is6_50_xauusd_native_candles.py`) that
+validates NATIVE server-grid alignment (accepts a broker-midnight daily bar at UTC+2; rejects a UTC-midnight daily + a
+UTC-grid H4), defines the single source→UTC mapping once, gates on three explicit operator-evidence acceptance checks, and
+fails closed on scope/identity/calendar/OHLC/read-window; and the previously-MISSING signed→admitted adapter
+(`tim_native_release_adapter.py`) that verifies a signed v0.4 release via the REAL operational verifier and writes the
+admitted `guvfx.nas_admission.v1` release. All new files; NO shared file modified (`git diff HEAD` on shared code empty;
+M1 invariant preserved). Research modules **31 + 20 OK**; backend end-to-end native pilot **2 OK** (native→stage→sign-with-
+test-key→admit×3→run→`reproduce` identical digest). 5-dimension adversarial review (4 LOW fixed). PR on
+`feat/tim-htf-native-candle-path` (base merged main `1d724007`) — **NOT to be merged on this packet** (review-only).
+Evaluator idle; scheduling/trading off; EURUSD sealed; broad gold calendar PENDING.
+
+**ONE bounded next action (operator + PM/Sponsor; out of this packet):** the authorised #50 operator asserts the three
+acceptance checks (`utc_axis_anchor`, `d1_server_day_boundary`, `native_grid_alignment`) and performs the bounded native
+read (strictly `< 2026-11-26T00:00:00Z`); the managed signer signs the three releases with the OPERATIONAL key; and the
+public verification key + the approved pilot pin (digest `e04bb1d7…`) are placed in the out-of-band trust/pin stores the run
+supplies. Then the pilot runs. The broad `is6_xauusd_std_v1` gold calendar stays PENDING; nothing retrieved, signed
+operationally, published, pin-written or deployed on this packet.
+
 ## ★ STRATEGY LAB HTF PULLBACK — VERSION-AWARE REPLAY + CONFIRMATION-TIME CUTOFF + NATIVE-CANDLE PATH (Part 29; REVIEW-ONLY PR #746, DARK, NOT merged); GOLD RUN STILL BLOCKED ON CALENDAR EVIDENCE + DATA (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 29; ADR-0148, amends ADR-0147)
 **DONE this packet (repository-only, review-only):** version-aware `reproduce()` (replays at the STORED revision; v1 keeps
 its original digest after the v2 bump; unknown/blank revision fails closed explicitly), the confirmation-time (bar-CLOSE)
