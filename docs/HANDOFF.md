@@ -1,5 +1,47 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-03 — Strategy Lab XAUUSD HTF pullback / 15-minute-confirmation study (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0144; repository + fixtures; additive; DARK)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK
+Packet ID: TIM Strategy Lab — XAUUSD higher-timeframe study (Part 22).
+Status: COMPLETE (agent scope). Branch feat/tim-htf-pullback-study; additive; DARK; fixtures only.
+  PM owns lifecycle; auto-merge OFF; no production/host/broker/live action.
+
+What was built: an ADDITIVE Strategy Lab study (the generic evaluator, bar flow, and durable queue are
+  untouched — the realised-fill study precedent, ADR-0138/0139). Core backtests/htf_pullback_study.py
+  (pure, deterministic), htf_pullback_fixtures.py, htf_pullback_study_api.py (owner-scoped submit /
+  get / reproduce), immutable model HtfPullbackStudy + migration 0013 (additive-only), ADR-0144.
+
+Frozen design (BEFORE comparing; research rule): daily-trend-context 4H pullback setup; variant A enters
+  at the next 4H open, variant B after a 15M close beyond the setup extreme; shared invalidation/exit/risk;
+  both managed on 4H to isolate the ENTRY effect; R-multiple PnL; simulated spread labelled.
+
+Verified fact (not assumption): 44 study tests + 87 backtests-app tests pass on PostgreSQL. The study on
+  the shipped fixture returns insufficient_evidence (1 opportunity vs 30/20/10 gates); determinism proven
+  (submit->replay->reopen->reproduce = identical result_digest e61da266...). A 5-dimension adversarial
+  review was run; 4 confirmed findings fixed, 2 dismissed as point-in-time-correct behaviour.
+
+Deviations: (1) the study is realised as an additive module + its own immutable record (realised-fill
+  precedent), NOT wired through the generic StrategyLabJob queue — wiring it in would modify the shared
+  verdict-owning evaluator (an Amber change) and lose the rich per-opportunity evidence; "submit/replay/
+  reopen" is demonstrated on the dedicated record. (2) A pre-existing ResearchObservation migration drift
+  was deliberately excluded from migration 0013 and flagged as a separate task (not introduced here).
+
+Tests run: cd backend && .venv/bin/python manage.py test backtests  (87 tests, OK).
+  cd backend && .venv/bin/python manage.py test backtests.tests_htf_pullback_study  (44 tests, OK).
+
+Commit/branch: branch feat/tim-htf-pullback-study off main 928e8d9e. See the PR for the commit SHA.
+
+One bounded next action: PM review of ADR-0144 and the additive-vs-queue design choice; decide whether to
+  (a) accept the dedicated-record submit/reopen as-is, or (b) commission a separate bounded packet to wire
+  the study through the generic durable queue (an evaluator-dispatch change). No live data exists for a
+  credible untouched test; the study's coverage report states the quantity needed.
+```
+
+
 ## 2026-12-02 — TIM receipt-issuance entry point wired to FULL pre-signing validation (GFX-TIM-GO2E-RECEIPT-ISSUE part 9; repository + CI; migration-free; Amber; PR #739; NOT merged)
 
 ```

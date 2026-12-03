@@ -1,5 +1,26 @@
 # GuvFX — Project Status
 
+> **2026-12-03 — Strategy Lab XAUUSD HTF pullback / 15-minute-confirmation study (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK;
+> ADR-0144; on `feat/tim-htf-pullback-study`; repository + fixtures only; additive; DARK; PM owns lifecycle).**
+> Additive Strategy Lab study — the generic evaluator, bar flow, and durable queue are untouched (realised-fill
+> precedent) — answering, on fixtures only: does waiting for a 15-minute confirmation improve ENTRY on the same
+> 4-hour XAUUSD pullback opportunities? Setup / trigger (A = next 4H open vs B = 15M-confirmed) / invalidation /
+> exit / risk were **frozen before any comparison** (research rule). Point-in-time replay (a candle is visible only
+> if complete AND closed at the decision time; incomplete/future candles never read); gold session calendar
+> `is6_xauusd_std_v1` gates entry and setup formation; both variants managed on 4H to ISOLATE the entry effect;
+> PnL in **R-multiples** (no money/lot invented); simulated spreads/fills labelled; sealed EURUSD forward window
+> refused by construction; deterministic submit→replay→reopen→reproduce (stable `result_digest`). On the shipped
+> fixture the verdict is honestly **`insufficient_evidence`** (1 opportunity vs the 30/20/10 gates; both variants
+> +1.467R, cost-sensitivity monotone); a coverage report estimates the untouched out-of-sample data needed.
+> New `htf_pullback_study.py` (pure core) + `_fixtures` + `_api` (owner-scoped submit/reopen/reproduce) + immutable
+> `HtfPullbackStudy` model + migration `0013` (additive-only; a **pre-existing** `ResearchObservation` migration
+> drift was deliberately excluded and flagged as a separate task). **44 study tests + 87 backtests-app tests green.**
+> A 5-dimension adversarial review (look-ahead · calendar · determinism · trade-math · verdict/governance, each
+> finding independently verified) was run: 4 confirmed findings fixed (calendar/reproduce consistency pinned to
+> `spec.calendar_id`; setup bars on fully-closed days excluded; sample-stderr; type-error→validation-error), 2
+> adversarially dismissed. Approved 240-minute XAUUSD release used only as a pipeline check if present (absent from
+> the repo). Scheduling + trading off, evaluator idle, EURUSD forward window sealed.
+
 > **2026-12-02 — TIM receipt-issuance entry point wired to FULL pre-signing validation (GFX-TIM-GO2E-RECEIPT-ISSUE,
 > part 9; on `feat/tim-receipt-issuance-entrypoint`, PR #739; repository + CI; migration-free; Amber; DARK/fail-closed;
 > STOP before merge, production validator-credential provisioning, deployment, or task registration).** Review found

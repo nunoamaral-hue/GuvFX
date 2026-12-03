@@ -1,5 +1,21 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB — XAUUSD HTF PULLBACK / 15-MIN CONFIRMATION STUDY (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0144; repository + fixtures)
+Additive Strategy Lab study on `feat/tim-htf-pullback-study` (generic evaluator/queue untouched; realised-fill
+precedent): does a 15-minute confirmation improve ENTRY on 4H XAUUSD pullbacks vs a 4H-confirmation entry?
+Frozen setup/trigger/invalidation/exit/risk before comparing; point-in-time replay; gold calendar
+`is6_xauusd_std_v1` gates entry; R-multiple PnL; simulated spreads labelled; sealed window refused;
+deterministic submit→replay→reopen→reproduce. On fixtures the verdict is honestly `insufficient_evidence`
+(1 opportunity vs 30/20/10 gates). Core + fixtures + owner-scoped api + immutable `HtfPullbackStudy` model +
+migration 0013 (additive-only) + ADR-0144; 44 study tests + 87 app tests green; 5-dimension adversarial review
+(4 fixed, 2 dismissed). **One bounded next action:** PM review of ADR-0144 and the additive-record-vs-generic-queue
+design choice — decide whether to accept the dedicated immutable record as the submit/reopen surface, or commission
+a separate bounded packet to wire the study through the generic `StrategyLabJob` queue (an evaluator-dispatch
+change). No live/approved XAUUSD 240-min dataset exists in the research environment for a credible untouched test;
+the study's coverage report states the quantity needed. STOP before any live data acquisition, scheduling, or
+promotion.
+
+
 ## ★ TIM RECEIPT-ISSUANCE ENTRY POINT — FULL PRE-SIGNING VALIDATION (2026-12-02; GFX-TIM-GO2E-RECEIPT-ISSUE; repository + CI PR)
 Packet CC (parts 8–9) §3 remaining-wiring item (2): the operator-invoked caller that independently validates an
 unsigned candidate and issues an authenticated Ed25519 receipt only if it passes, injecting a custody key into
