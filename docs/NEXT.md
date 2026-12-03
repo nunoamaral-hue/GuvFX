@@ -1,5 +1,23 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — LAND-READY TURNKEY, GOLD RUN BLOCKED ON 3 PM/SPONSOR DECISIONS (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 26; ADR-0144/0145/0146)
+Land-gate re-checked: **no recorded merge authority** → nothing merged/retargeted/pushed; all 3 branches preserved
+(origin #745 head `ab57cac6`; local `fb616723` + the Part-26 docs commit held/unpushed). Land-readiness verified
+**turnkey** via a local dry-run integration onto main `928e8d9e` (never pushed): additive-only; single new backtests
+migration `0013` (no collision; #744/#745 add none); only conflict = the 4 handoff docs (prepend, trivially reconciled);
+drift (ResearchObservation + index renames) proven PRE-EXISTING on main; **121 backtests tests OK**; authenticated
+fixture walkthrough green (submit 201 `insufficient_evidence`, reproduce digest-match, unauth 401). **One bounded next
+action (PM/Sponsor, in order):** (1) **record merge authority** for #743/#744/#745+ADR-0146 → land #744→#743→main,
+retarget #745 (+push `fb616723` first, reconcile the 4 docs); (2) **approve `is6_xauusd_std_v1`** (digest `65939514…`):
+needs broker trading-hours evidence (daily break + week open/close) **+ offset-rule reconciliation** (gold file EU-DST
+`Europe/Athens` autumn 2026-10-25 **contradicts** the verified IS6 #50 US-DST server clock autumn 2026-11-01 used by the
+approved EURUSD pin + scoped pilot) + metal holidays/exceptions + PM lifecycle approval; (3) **admit 3 native XAUUSD
+D1/H4/M15 releases** over [warm-up 2026-10-28·22:00Z-est … tail 2026-11-27·20:00Z-est, cap `date_to` 2026-11-28T00:00Z]
+(Sponsor-gated acquisition + the uncoded `guvfx.nas_admission.v1` writer; no M1→HTF aggregator exists). Exact bar counts
+FIRM (warm-up 2×D1+2×H4+0×M15; tail 6×H4 else UNRESOLVED); UTC timestamps are **estimates** pending broker candle
+alignment (pin at acquisition). Then run once (DARK, fail-closed), save+reproduce in Strategy Lab, keep `insufficient_evidence`.
+Direct MT5 session verification NOT available (`:8807` has no SYMBOL_SESSION route; live bridge Sponsor-gated RED).
+
 ## ★ STRATEGY LAB HTF PULLBACK — #745 CI FIXED + SMALLEST XAUUSD DATASET QUALIFIED (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 25; ADR-0146)
 On `feat/tim-htf-dataset-run` (PR #745), commits `eef79a14`→`facb0e14`. #745 backend CI was red because Part 24 used
 **pyarrow** (declared in no requirements file); rewrote the adapter reader + test writer to **DuckDB** (the repo's

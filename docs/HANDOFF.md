@@ -1,5 +1,93 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-03 — Strategy Lab HTF pullback Part 26: land-gate re-checked (STILL PM-gated), stack land-readiness TURNKEY, XAUUSD calendar evidence + exact run bounds + admission plan (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0144/0145/0146; read-only + local verification; DARK)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P26
+Packet ID: TIM Strategy Lab — land the gold study + prepare one approved historical run (Part 26).
+Status: COMPLETE (agent scope; read-only + local dry-run). Nothing merged/retargeted/pushed/deployed.
+  PM owns lifecycle; auto-merge OFF; no production/host/broker/live action.
+
+Verified fact vs assumption:
+  VERIFIED (observed): merge authority absence; clean local integration; 121 tests; authenticated
+  walkthrough; migration-0013 single/applies; drift pre-existing on main; calendar id/digest/bounds
+  (recomputed); warm-up/tail BAR COUNTS (code-read); native-candle absence; :8807 bridge route set.
+  ASSUMPTION/ESTIMATE (flagged, not code-derivable): the two warm-up/tail UTC timestamps depend on MT5
+  candle alignment (D1 server-day vs UTC-day; H4 UTC-4h vs broker-4h) and MUST be pinned at acquisition.
+
+Step 1 (land the stack, conditional on recorded merge authority) — MERGE WITHHELD (governed):
+  Re-fetched Programme Control: NO explicit repository merge authority for #743/#744/#745 + ADR-0146 is
+  recorded (page ended at Part 25; Part 24's two PM decisions still pending). The packet is conditional
+  ("land ... once authority covers them"), which grants none. Merge to shared branches/main + retarget
+  are PM-owned/irreversible (Red) -> NOT performed. All three branches preserved. origin #745 head
+  ab57cac6; local docs-only fb616723 held/unpushed so the CI-certified head stays pinned.
+  Land-readiness made TURNKEY via a LOCAL dry-run integration onto current main 928e8d9e (throwaway branch,
+  never pushed): combined diff ADDITIVE-ONLY (0 deletions); exactly one new backtests migration 0013
+  (identical blob across branches, depends on 0012, no collision; #744/#745 add none); only cross-branch
+  conflict = the 4 handoff docs (both prepend; docs-only, trivially reconciled = the "reconcile the diff"
+  step). makemigrations drift (ResearchObservation id/quality_buckets + reliability/signal_intake/
+  strategies index renames) proven PRE-EXISTING: identical on plain main 928e8d9e -> stack adds zero drift;
+  ResearchObservation stays in the maintenance backlog. Ran 121 backtests tests = OK (study 44 + views 17 +
+  dataset 17 + pre-existing), no --parallel; migration 0013 applies to the test DB. Authenticated fixture
+  walkthrough on the integrated tree (live backend :8000, JWT header auth): me 200 (owner-scoped) ->
+  fixtures 200 -> submit 201 (verdict insufficient_evidence, 1 opp/1 session) -> detail 200 -> reproduce
+  matches=true (recomputed==stored digest e61da266...) -> idempotency replay same study id -> unauth 401
+  (fail-closed). CI: #745 head ab57cac6 still 5/5 green (run 47073295411).
+
+Step 2 (calendar evidence + dataset admission plan) — PREPARED (reporting only):
+  CANDIDATE to approve: id is6_xauusd_std_v1, digest
+  65939514afd1b64ba6cd252c6969f2bdde11f01647278c91d4f081c625711888 (recomputed; matches ADR-0143),
+  schema_version 1.0, status CANDIDATE. Bounds: Europe/Athens; Mon-Fri [00:00-22:00)+[23:00-24:00) local;
+  break 22:00-23:00 local; week open Mon 00:00 / close Fri 24:00; holidays/exceptions empty; offset rules
+  EU-DST incl. the 2026-10-25 autumn change. Only APPROVED XAUUSD pin = scoped
+  is6_xauusd_std_scoped_20261124_v1 (9731aa27..., single 2026-11-24 [12:00Z,16:00Z) window) which != the
+  frozen spec.calendar_id. MISSING to approve the gold pin: (1) broker trading-hours evidence (daily break
+  + week open/close -- currently representative, NOT broker-evidenced); (2) metal holidays/date-exceptions;
+  (3) NEW FINDING -- offset reconciliation: the gold file's EU-DST model (Athens; autumn 2026-10-25)
+  CONTRADICTS the verified IS6 #50 server clock (US-DST-tracked +2/+3; autumn 2026-11-01) that is encoded in
+  the approved EURUSD pin (same source_id) and the scoped pilot; must be reconciled before the broader pin
+  (the proposed slice starts after 2026-11-01 so both agree on +2 there -- slice offset unaffected);
+  (4) PM lifecycle approval into the out-of-band pin store. Direct MT5 verification NOT available within
+  existing read-only bounds: the deployed :8807 bridge has only /mt5/snapshots/account + /mt5/snapshots/rates
+  (NO SYMBOL_SESSION/symbol_info/trading-hours route), and the live bridge is prepared-not-wired requiring a
+  real #50 account + agent token + provisioned host = Sponsor-gated RED. No live query; dealing desk not
+  contacted. Admission schema guvfx.nas_admission.v1 (per-TF admission_manifest.json + canonical parquet,
+  SHA-256 + approved-pin trust, no signature re-check at consume); 3 TF dirs under <GUVFX_DATA_ROOT>/admitted/.
+  GAPS: no in-repo WRITER of guvfx.nas_admission.v1 (only fixture + consumer); no session-aware M1->D1/H4/M15
+  aggregator; no derived-vs-native spot-check convention.
+
+Step 3 (exact run bounds for [2026-11-02T00:00Z, 2026-11-28T00:00Z)):
+  CODE-DERIVED FIRM (htf_pullback_study.py): date_from=2026-11-02 incl / date_to=2026-11-28 excl (:97-98).
+  Warm-up = 2 completed D1 (trend_lookback_days+1) + 2 completed H4 (pullback_len) + 0 M15 (forward-only);
+  binding = 2 D1. Exit tail = 6 completed H4 (max_hold_bars) else the trade is UNRESOLVED.
+  ALIGNMENT-DEPENDENT ESTIMATES (NOT code-derivable; pin at acquisition since no native XAUUSD candles exist):
+  warm-up start ~2026-10-28T22:00Z (server-day/Athens D1) or 2026-10-29T00:00Z (UTC-day); exit tail through
+  the Fri 2026-11-27 session (last in-session H4 close ~2026-11-27T20:00Z under UTC-4h; broker-4h would shift)
+  with a hard cap at date_to 2026-11-28T00:00Z; the 11-28/29 weekend + sealed [2026-11-30,2026-12-19) truncate
+  late setups to UNRESOLVED. date_from/date_to are PROVISIONING bounds (slice the releases), NOT code setup
+  gates. Coverage ~19 session-days clears min_sessions=10 but likely < min_opportunities=30 -> honest
+  insufficient_evidence PIPELINE run, not powered.
+
+Run: NOT performed (fail-closed: no approved is6_xauusd_std_v1 pin + no admitted XAUUSD D1/H4/M15 releases;
+  admitted store holds only a EURUSD M1 release).
+
+Exact tests/commands run:
+  - git merge-base checks; local throwaway integration merge of #743+#744+#745 onto 928e8d9e (docs-only conflict).
+  - backend/.venv/bin/python manage.py makemigrations --check --dry-run (integrated tree AND plain main) -> drift identical.
+  - backend/.venv/bin/python manage.py test backtests  (no --parallel) -> Ran 121 tests OK.
+  - live backend :8000 + bearer-JWT walkthrough (submit/detail/reproduce/idempotency/unauth) -> all as above.
+
+Commit/branch state: on feat/tim-htf-dataset-run; local commits fb616723 (Part-25 docs) + the Part-26 handoff
+  docs commit are AHEAD of origin and intentionally UNPUSHED (PR head pinned at CI-certified ab57cac6).
+  Throwaway integration branch deleted; launch.json dev edit discarded.
+
+One bounded next action: obtain the PM/Sponsor decisions -- (1) record merge authority for #743/#744/#745+ADR-0146,
+  (2) approve is6_xauusd_std_v1 (broker hours + offset reconciliation + metal holidays + PM approval),
+  (3) admit three native XAUUSD D1/H4/M15 releases over [warm-up..tail] -- then land the stack and run once.
+```
+
 ## 2026-12-03 — Strategy Lab HTF pullback Part 25: #745 backend-CI fix (pyarrow→DuckDB) + smallest-useful XAUUSD dataset qualification (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0146; additive; DARK)
 
 ```
