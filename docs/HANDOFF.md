@@ -1,5 +1,67 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-03 — Strategy Lab HTF pullback study: UI + dedicated DRF endpoints (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK UI follow-up; ADR-0145; repository + synthetic fixtures; additive; DARK; stacked on PR #743)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-UI
+Packet ID: TIM Strategy Lab — XAUUSD HTF study UI + endpoints (Part 23). Follow-up to ADR-0144 (Part 22).
+Status: COMPLETE (agent scope). Branch feat/tim-htf-study-lab-ui, STACKED on feat/tim-htf-pullback-study
+  (PR #743); additive; DARK; synthetic fixtures only. PM owns lifecycle; auto-merge OFF; no
+  production/host/broker/live action.
+
+What was built: the HTTP + frontend surface ADR-0144 deliberately deferred, WITHOUT touching the generic
+  evaluator, bar flow, or StrategyLabJob queue (realised-fill DRF-views precedent, ADR-0139). New
+  backtests/htf_pullback_study_views.py: owner-scoped IsAuthenticated DRF views — submit (POST, runs
+  submit_study synchronously, 201 + full study dict), reopen (GET <id>), reproduce (POST|GET
+  <id>/reproduce), fixtures (GET, whitelisted synthetic). 4 additive URL routes in backtests/urls.py. A
+  second synthetic fixture promoted into htf_pullback_fixtures.py (b_sidesteps_a_loser_via_invalidation).
+  A sibling React panel frontend/src/app/(app)/analytics/strategy-lab/HtfPullbackStudy.tsx on the existing
+  Strategy Lab page (A-vs-B table, dispositions, nested after-cost sensitivity, coverage, result id +
+  digests, "simulated fills/spread" label, EN/JA). ADR-0145.
+
+Decision recorded (the question ADR-0144 left for the PM): route-through-the-generic-queue is REJECTED —
+  worker dispatch is hard-wired (strategy_lab_services.py payload = evaluate(view); StrategyLabJob has no
+  evaluator discriminator) and the per-minute-return result shape cannot carry paired A/B per-opportunity
+  evidence; wiring it in would be an Amber change to the exact boundary ADR-0144 protects. CHOSEN:
+  dedicated parallel endpoints over the unchanged service API. submit_study runs synchronously and
+  persists, so a study is "completed" on submit — there is no job lifecycle to reuse.
+
+No new migration: ADR-0144's HtfPullbackStudy model + migration 0013 are reused UNCHANGED.
+
+Verified fact (not assumption): 17 new DRF view tests + 61 HTF tests (17 view + 44 ADR-0144 core/api) + the
+  full backtests app suite (104 tests) pass on PostgreSQL. Authenticated browser walkthrough (localhost
+  dev app, synthetic fixtures, test user) demonstrated submit -> run -> reopen -> reproduce end-to-end:
+  study #1 (both variants take; edge 0.0000R; A/B +1.4667R) and study #2 (A takes and loses -1.0300R; B
+  invalidated out -> edge +1.0300R; disposition B invalidated=1); reproduce showed stored == recomputed
+  result_digest (05eb9c29e59db60a...); reopen fetched persisted study #1 by id. Persisted result ids:
+  study #1 and study #2.
+
+Deviations: (1) the user-facing submit/run/reopen/reproduce uses dedicated endpoints, NOT the existing
+  generic Strategy Lab submission/job-status/result screens, because the generic flow is hard-wired to one
+  evaluator and its result shape is incompatible (decision above; ADR-0145). The generic queue is
+  untouched. (2) The frontend make-check gate (npm run lint -> prelint vitest) has 17 PRE-EXISTING
+  failures (localStorage.setItem jsdom issue) on clean main, unrelated to this change; eslint (0 errors on
+  new files) and next build are clean.
+
+Tests run: cd backend && .venv/bin/python manage.py test backtests  (104 tests, OK).
+  cd backend && .venv/bin/python manage.py test backtests.tests_htf_pullback_study_views
+  backtests.tests_htf_pullback_study  (61 tests, OK).
+  cd frontend && npm run lint (eslint clean on new files; prelint vitest has 17 pre-existing failures,
+  confirmed present on clean main) ; npm run build (OK).
+
+Commit/branch: branch feat/tim-htf-study-lab-ui off feat/tim-htf-pullback-study @ e1140fc3 (the ADR-0144
+  tip = PR #743 head). See the PR for the commit SHA. PR base = feat/tim-htf-pullback-study (stacked), NOT
+  main, so the two land together.
+
+One bounded next action: PM review of ADR-0145 (confirm the dedicated-endpoints decision) and merge this
+  stacked PR into PR #743's branch feat/tim-htf-pullback-study (not main); auto-merge OFF. Gold-history
+  data dependency unchanged (docs/TIM_HTF_PULLBACK_GOLD_HISTORY_REQUIREMENTS.md). STOP before live data
+  acquisition, scheduling, or promotion.
+```
+
+
 ## 2026-12-03 — Strategy Lab XAUUSD HTF pullback / 15-minute-confirmation study (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0144; repository + fixtures; additive; DARK)
 
 ```
