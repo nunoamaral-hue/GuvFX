@@ -280,6 +280,14 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_tim_is6_50_bridge_reader.py' -v
 
+      - name: GUVFX-TIM IS6FX #50 scoped native D1/H4/M15 candle path (ADR-0149; server-grid alignment via the pinned offset, operator-evidence acceptance gates, single UTC mapping, OHLC + read-window + identity/calendar fail-closed, UNSIGNED v0.4 signing-input staging; M1-only invariant preserved; synthetic data, no broker/credentials)
+        run: |
+          python -m unittest discover -s tests -p 'test_tim_is6_50_xauusd_native_candles.py' -v
+
+      - name: GUVFX-TIM signed-release -> admitted-release adapter (ADR-0149; real operational v3 signature verifier against the pinned trust store, re-hash of the signed canonical parquet, XAUUSD + D1/H4/M15 output scope, path-escape + malformed-manifest + tamper/unknown-revoked-expired-key fail-closed; disposable key, synthetic data)
+        run: |
+          python -m unittest discover -s tests -p 'test_tim_native_release_adapter.py' -v
+
       - name: GUVFX-TIM frozen-ledger metric parity (ADR-0136; hand-calculated equity/net-return/max-drawdown, path-independent replay from a checkpoint, pinned digest; pure Python, synthetic data)
         run: |
           python -m unittest discover -s tests -p 'test_market_data_metric_parity.py' -v

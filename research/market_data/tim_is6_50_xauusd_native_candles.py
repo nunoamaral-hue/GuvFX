@@ -11,8 +11,9 @@ server_identity / broker_native_symbol / canonical_symbol), never its M1 timefra
 Why a native path is needed (the correctness fact ADR-0148 left for a real run). The offline writer's
 alignment validator (``tim_htf_fixture_writer._validate_timeframe_candles``) checks ``om % tf_min == 0`` on
 the TRUE-UTC open — i.e. D1 at UTC-midnight, H4 at UTC 4-hour boundaries. That holds only for a UTC /
-offset-0 server or the synthetic UTC-aligned fixtures. The IS6 #50 server runs at UTC+2 for the whole pilot
-window (the pinned pilot calendar's only in-force rule), so its native DAILY bar opens at server-00:00 =
+offset-0 server or the synthetic UTC-aligned fixtures. The IS6 #50 server runs two hours ahead of UTC for
+the whole pilot window (the pinned pilot calendar's only in-force rule), so its native DAILY bar opens at
+server-00:00 =
 ``22:00Z`` (``1320 % 1440 != 0``) and its H4 bars at server 00/04/08/12/16/20 = 22/02/06/10/14/18Z
 (``% 240 != 0``) — both would be refused by the UTC-grid check, and re-stamping them onto the UTC grid would
 move the broker-day boundary two hours. (M15 is unaffected: a whole-hour offset leaves quarter-hours on the
@@ -183,8 +184,8 @@ def assert_native_alignment(slot: str, open_min: int, calendar: dict,
                    boundary (never assumed server-midnight).
 
     This is the general check of which the writer's UTC-grid check is the offset-0 special case; it
-    accepts a broker-midnight daily candle at UTC+2 (open 22:00Z -> local 00:00) and rejects a
-    UTC-midnight daily candle (00:00Z -> local 02:00) as not natively aligned.
+    accepts a broker-midnight daily candle under the pinned two-hour-ahead offset (open 22:00Z -> local
+    00:00) and rejects a UTC-midnight daily candle (00:00Z -> local 02:00) as not natively aligned.
     """
     if slot not in _fw.TF_LABELS:
         raise NativeCandleError("unknown bundle slot %r" % (slot,))
