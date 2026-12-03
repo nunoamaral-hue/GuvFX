@@ -39,10 +39,16 @@ PILOT_XAUUSD_2026_11_CALENDAR_ID = "is6_xauusd_std_pilot_20261104_20261124_v1"
 # CANDIDATE scoped pilot calendar (UNAPPROVED). Offset model reused verbatim from the
 # approved is6_eurusd_std_v1 pin (the evidenced IS6 #50 server clock; a server property,
 # symbol-independent): for this pilot window only the +2 rule is ever in force; the +3 Oct
-# rule is present-but-inert (never queried). Sessions encode the VERIFIED XAUUSD.std trade
-# window 01:05-23:55 local (server = UTC+2), mirroring the approved EURUSD pin's trimmed-
-# tradeable-window semantic. holidays []: the pilot ends before 2026-11-26, so Thanksgiving
-# is never queried and needs no (unverifiable) early-close entry.
+# rule is present-but-inert (never queried). Sessions use the trade-session LOWER-bound
+# convention of the approved EURUSD pin (lower bound = the trade open, past the quote open):
+# local 01:05-23:55 (server = UTC+2). Mon-Thu match the first-hand Part-34 XAUUSD.std reading
+# (quote 01:00-24:00 / trade 01:05-23:55). The FRIDAY close is set to 23:55 from that same
+# Part-34 reading; it is NOT independently evidenced in Git and does NOT mirror the EURUSD
+# pin's trimmed Friday (23:50). It is immaterial to detection -- no H4/M15 grid bar opens in
+# the 23:50-23:55 gap (see tests_htf_pullback_boundary) -- but it MUST be reconfirmed
+# first-hand before pin approval (if the true Friday trade close is 23:50, re-pin with a new
+# digest). holidays []: the pilot ends before 2026-11-26, so Thanksgiving is never queried
+# and needs no (unverifiable) early-close entry.
 #
 # Governance: this dict is a candidate for PM/Sponsor approval. It is NOT written to the
 # out-of-band approved pin store by any code here. Its content-addressed digest is pinned in

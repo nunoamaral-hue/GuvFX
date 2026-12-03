@@ -14,8 +14,12 @@ Task 1 — session rules:
     (local 01:00, the quote open, 5 min before the 01:05 trade open) is NOT a setup bar
     under the trade-window candidate, and the matching variant-A entry at that instant is
     EXPIRED (not a fabricated, untradeable fill) -- whereas a quote-session lower bound
-    (01:00) WOULD admit that pre-trade entry. This is why the candidate correctly follows
-    the APPROVED is6_eurusd_std_v1 trade-session convention (00:10-23:55) and needs no change.
+    (01:00) WOULD admit that pre-trade entry. The candidate uses that trade-session lower
+    bound like the APPROVED is6_eurusd_std_v1 pin (lower bound = the trade open, past the
+    quote open), so the lower bound needs no change. Its FRIDAY close (23:55) is NOT
+    independently evidenced in Git and does NOT match the EURUSD pin's trimmed Friday
+    (23:50); that difference is proven immaterial below (no grid bar opens in [23:50, 23:55))
+    but the true Friday trade close must be reconfirmed first-hand before pin approval.
 
 Task 2 — exact acquisition bounds, both variants:
   * warm-up counts: trend_lookback_days+1 = 2 daily candles and pullback_len-1 = 1 prior H4
@@ -181,6 +185,44 @@ class BoundarySessionRuleTests(SimpleTestCase):
         oa_q = s._variant_a(opps_q[0], h4q, quote_cal, spec)
         self.assertEqual(oa_q.disposition, s.TAKEN)       # quote window admits the pre-trade (01:00) entry
         self.assertEqual(oa_q.entry_time, next_open)
+
+    def test_friday_close_2355_vs_2350_is_immaterial_to_grid_bars(self):
+        """Part-37 governance control (closes the 'zero Friday fixture' gap). The candidate's
+        FRIDAY close (23:55) is NOT independently evidenced in Git and differs from the approved
+        is6_eurusd_std_v1 pin's trimmed Friday (23:50). This proves the difference cannot change
+        any opportunity/entry on real grid data: the two closes disagree ONLY on local
+        23:50-23:54, and no M15 (opens :00/:15/:30/:45) or H4 (4h grid; last pre-close open is
+        20:00 or 21:00) candle ever opens in that 5-minute window -- and the evaluator gates on a
+        candle's OPEN minute. (The true Friday trade close must still be reconfirmed first-hand
+        before pin approval; if it is 23:50, re-pin with a new digest.)"""
+        fri = (2026, 11, 20)  # a Friday inside the pilot window [Nov 4, Nov 24)
+        pilot = PILOT_CAL     # Friday 23:55
+        trimmed = dict(PILOT_CAL)  # hypothetical EURUSD-style trimmed Friday 23:50
+        trimmed["weekly_sessions_local"] = {
+            "1": [["01:05", "23:55"]], "2": [["01:05", "23:55"]],
+            "3": [["01:05", "23:55"]], "4": [["01:05", "23:55"]],
+            "5": [["01:05", "23:50"]],
+        }
+        # Positive control: a Friday mid-session minute is in session under the candidate.
+        self.assertTrue(CAL.is_in_session(pilot, _emin(_utc_for_local(*fri, 12, 0))))
+        # Every M15 grid open in the last session hours agrees under both Friday closes...
+        for hh, mm in [(22, 0), (22, 15), (22, 30), (22, 45), (23, 0), (23, 15), (23, 30), (23, 45)]:
+            u = _emin(_utc_for_local(*fri, hh, mm))
+            self.assertEqual(CAL.is_in_session(pilot, u), CAL.is_in_session(trimmed, u))
+        # ...and the first M15 after the close (local 00:00 Sat) is out under both.
+        sat0 = _emin(_utc_for_local(2026, 11, 21, 0, 0))
+        self.assertFalse(CAL.is_in_session(pilot, sat0))
+        self.assertFalse(CAL.is_in_session(trimmed, sat0))
+        # Every H4 grid open (both the 00:00-aligned 16/20 and the 01:00-aligned 17/21) agrees.
+        for hh in (16, 20, 17, 21):
+            u = _emin(_utc_for_local(*fri, hh, 0))
+            self.assertEqual(CAL.is_in_session(pilot, u), CAL.is_in_session(trimmed, u))
+        # The two closes differ ONLY on local 23:50-23:54, where NO M15/H4 bar opens.
+        for mm in (50, 52, 54):
+            u = _emin(_utc_for_local(*fri, 23, mm))
+            self.assertTrue(CAL.is_in_session(pilot, u))     # in under 23:55
+            self.assertFalse(CAL.is_in_session(trimmed, u))  # out under 23:50
+            self.assertNotEqual(mm % 15, 0)                  # not an M15 grid open
 
 
 # ===========================================================================
