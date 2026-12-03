@@ -2,6 +2,27 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟠 Strategy Lab HTF pullback Part 27 — the gold study stack LANDED on main, but two correctness properties are NOT code-enforced (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03)
+
+Stack merged to main (repository-only, Sponsor-approved): #744→#743-branch `dd54f500`, #743→main `505c20dd`,
+#745→main after retarget (SHA in Programme Control). DARK; evaluator idle. The Part-26 offset finding below still
+blocks the broader gold pin. Two additional sharp edges confirmed from the merged code:
+
+- **"Only in-window opportunities are evaluated" is NOT code-enforced.** Neither `htf_pullback_study.evaluate_study`
+  nor the #745 adapter `htf_pullback_dataset_api.load_approved_bundle` slices candles by `spec.date_from/date_to`;
+  `detect_opportunities` treats EVERY complete in-session H4 bar with ≥`pullback_len` H4 and ≥`trend_lookback_days+1`
+  D1 visible as a setup candidate. So the invariant holds ONLY if the admitted **H4** release begins exactly
+  `pullback_len-1` (=1) in-session H4 bar before `date_from` (that single bar is auto-skipped for lacking pullback
+  history). A release carrying extra pre-window in-session H4 bars would SILENTLY evaluate pre-window setups. Repro:
+  compose a bundle whose H4 list starts several in-session bars before `date_from` → extra opportunities appear with no
+  error. Workaround today: the admitted-release boundary must be exact; there is no guard. Robust fix (deferred, touches
+  the just-frozen study → needs ADR + re-digest): an in-window setup gate `date_from ≤ sb.open < date_to`.
+- **No in-repo NAS-admission WRITER.** Only the consumer (`htf_pullback_dataset_api.py`) and test helpers
+  (`tests_htf_pullback_dataset._write_release`/`_write_parquet`) produce `guvfx.nas_admission.v1` releases. The real
+  writer (session-aware M1→D1/H4/M15 aggregation + windowed emission honouring the boundary above + signing) is uncoded
+  and sits in the excluded broker-retrieval/NAS-publication scope. The consume path is fully fixture-proven; a real pilot
+  cannot run until the writer + real admitted releases + a corrected approved calendar exist.
+
 ## 🟠 Strategy Lab HTF pullback Part 26 — gold calendar `is6_xauusd_std_v1` offset rules CONTRADICT the verified IS6 #50 server clock (blocks the broader gold pin) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03)
 
 - **The committed gold calendar's UTC-offset model disagrees with broker reality.** `research/market_data/calendars/is6_xauusd_std_v1.json` encodes **EU-DST** rules (`iana_timezone` `Europe/Athens`; autumn +3→+2 on **2026-10-25**, EU last-Sunday-of-Oct). But the VERIFIED IS6 #50 server clock follows the EET/EEST magnitude (+2/+3) on **US-DST transition timing** — autumn +3→+2 on **2026-11-01** (first Sunday of Nov) — as recorded in ADR-0131 and encoded in the APPROVED EURUSD pin `is6_eurusd_std_v1` (same `source_id mt5_is6_live_50`) and the scoped XAUUSD pilot. `calendars/README.md` incorrectly asserts gold uses the "same broker-server UTC-offset rules as EURUSD"; the committed bytes contradict that across **2026-10-25..2026-11-01** (gold says +2, server is still +3). The timezone-evidence consumer binds a v0.4 record only when its offset rules EQUAL the approved calendar's, so a server-truthful record would be REJECTED against the gold file as written for any window spanning that seam.
@@ -52,6 +73,24 @@ List active problems with reproduction steps and workarounds.
 - **ADR-0146 approved-dataset-reference boundary is Amber, flagged for PM.** The reference shape (three admitted
   single-TF releases + an out-of-band approved calendar pin) is a new, conservative, operator-only boundary into the
   governed study; it is DARK and not self-approved.
+## 🟢 Strategy Lab HTF pullback study — UI + dedicated endpoints (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK UI follow-up, ADR-0145, 2026-12-03)
+
+- **UI submits whitelisted SYNTHETIC fixtures only — no market-data path.** The HTF panel on
+  `/analytics/strategy-lab` can submit only the two in-code fixtures the endpoint whitelists
+  (`htf_pullback_study_views._FIXTURES`); there is no field by which the UI supplies a real dataset, a
+  calendar, or a date range. This is deliberate (the study is fixtures-only until an approved untouched
+  dataset exists). The verdict is therefore always `insufficient_evidence` from the UI by design.
+- **Dedicated endpoints, NOT the generic queue (decision now recorded).** `submit → run → reopen →
+  reproduce` is served by `htf_pullback_study_views.py` over the ADR-0144 service API, parallel to the
+  generic `StrategyLabJob` flow, which is untouched. `submit_study` runs **synchronously** and persists,
+  so a submitted study is `completed` immediately — there is no job-status polling to reuse. The decision
+  (reject the generic queue, which would be an Amber change to the shared evaluator) is ADR-0145.
+- **`make check` frontend gate has 17 PRE-EXISTING vitest failures (not from this change).** `npm run
+  lint` runs a `prelint` vitest pass; on clean `main` 17 tests already fail with
+  `localStorage.setItem is not a function` (a jsdom-env issue in `dashboard/localization.test.tsx` ×13,
+  `login/page.test.tsx` ×3, `support/page.test.tsx` ×1). Confirmed pre-existing by stashing this branch's
+  edits and re-running. `eslint` (0 errors on the new files) and `next build` (succeeds) are clean. The
+  vitest failures are unrelated to the HTF panel and are a separate cleanup.
 
 ## 🟢 Strategy Lab HTF pullback study — fixtures-only; verdict is `insufficient_evidence` by design (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03)
 

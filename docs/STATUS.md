@@ -1,5 +1,36 @@
 # GuvFX — Project Status
 
+> **2026-12-03 — Strategy Lab HTF pullback Part 27: gold study stack LANDED on main (repository-only merges,
+> Sponsor-approved in chat; DARK; evaluator idle; trading/scheduling off; EURUSD forward window sealed)
+> (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 27; ADR-0144/0145/0146).**
+> **Merges — five-checks gate honoured on each EXACT head vs its INTENDED base:** #744→#743-branch merge `dd54f500`
+> (head `5cffaf0e` 5/5 vs feature base, run 47060388369); #743→main merge `505c20dd` (combined head `dd54f500` 5/5 vs
+> main, run 47083799954); #745 retargeted to main, main merged into its branch, 4 handoff docs union-resolved, re-gated
+> 5/5 vs main, then merged (merge SHA recorded in Programme Control). All 3 branches preserved
+> (`deleteBranchOnMerge=false`); main unprotected so the gate was enforced manually; CI runs on every `pull_request`
+> (checkout merges head into base) so each run tests the head against its intended base. **Re-verify on resulting main
+> (run on the byte-identical integrated tree):** migration `0013` present/applied; only the pre-existing
+> ResearchObservation drift pends (`0014`) — left BACKLOGGED per packet; **121 backtests tests OK** (12.4s); authenticated
+> bearer walkthrough GREEN — submit 201 `insufficient_evidence`, reproduce `matches=true` digest `e61da266…`, idempotent
+> replay same id, unauth 401. **Calendar reconciliation (read-only; approved evidence only):** candidate gold
+> `is6_xauusd_std_v1` encodes EU-DST (Europe/Athens, fall-back 2026-10-25T01:00Z) but the verified IS6 #50 clock is
+> US-DST (fall-back 2026-11-01T06:00Z, per approved `is6_eurusd_std_v1` + scoped pilot); the candidate's README says it
+> SHOULD match EURUSD → the file CONTRADICTS its own intent. Disagreement band [2026-10-25T01:00Z, 2026-11-01T06:00Z):
+> pilot in-window (Mon 11-02→) is +2 under BOTH (clean); warm-up D1 (Thu 10-29, Fri 10-30) fall INSIDE the band. Session
+> hours/break NOT evidenced (README: "representative"); only approved XAUUSD pin is scoped
+> `is6_xauusd_std_scoped_20261124_v1` (single 2026-11-24 14:00-18:00 window); US Thanksgiving Thu 2026-11-26 + Black
+> Friday 11-27 are IN-window and ABSENT from the candidate. Read-only `:8807` bridge exposes no session route → evidence
+> INSUFFICIENT (exact missing items + smallest operator checks in HANDOFF/KNOWN_ISSUES). **Pilot bounds (frozen study):**
+> window [2026-11-02 incl, 2026-11-28 excl); warm-up = 2 D1 (`trend_lookback_days+1`) + 1 pre-window H4
+> (`pullback_len-1`), M15 forward-only, and warm-up DOES inform the setup (`_visible`); exit tail ≤6 H4 (`max_hold_bars`),
+> full horizon required else UNRESOLVED, and the tail cannot cross the sealed window (11-30+) → late-Fri entries are
+> UNRESOLVED by construction. **"Only in-window opportunities are evaluated" is NOT code-enforced** (no `date_from/date_to`
+> slice in the study OR the #745 adapter) — it is a property of the admitted-release boundary. **NAS admission:** NO
+> in-repo WRITER (only the consumer + test helpers); the consume path is fully fixture-proven; the real writer
+> (session-aware M1→D1/H4/M15 aggregation + windowed emission + signing) is a NEW governed subsystem in the EXCLUDED
+> broker-retrieval/NAS-publication scope → NOT built this packet; contract + gaps documented, recommended as the bounded
+> next action.**
+
 > **2026-12-03 — Strategy Lab HTF pullback Part 26: land-gate re-checked (STILL PM-gated → nothing landed),
 > stack land-readiness verified TURNKEY, XAUUSD calendar evidence + exact run bounds + admission plan
 > (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 26; ADR-0144/0145/0146; read-only + local verification; DARK; PM owns
@@ -88,6 +119,31 @@
 > new migration, no API view, no UI, no scheduler, no broker authority. **104 backtests-app tests green** (17 new
 > included). Evaluator, queue, UI and `submit_study` untouched. Scheduling + trading off, prospective evaluator idle,
 > EURUSD forward window sealed.
+> **2026-12-03 — Strategy Lab HTF pullback study: UI + dedicated DRF endpoints (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK
+> UI follow-up; ADR-0145; on `feat/tim-htf-study-lab-ui`, stacked on PR #743; repository + synthetic fixtures only;
+> additive; DARK; PM owns lifecycle).** Follow-up to ADR-0144: adds the HTTP + frontend surface the core study
+> deliberately deferred, **without touching the generic evaluator, bar flow, or `StrategyLabJob` queue** (the
+> realised-fill DRF-views precedent, ADR-0139). The integration decision was explicit: routing the study through the
+> generic queue (Option B) is **rejected** — the worker dispatch is hard-wired (`strategy_lab_services.py`
+> `payload = evaluate(view)`, no evaluator discriminator) and the per-minute-return result shape cannot carry the
+> paired A/B per-opportunity evidence; wiring it in would be an **Amber** change to the exact boundary ADR-0144
+> protects. Chosen (Option A): **dedicated parallel endpoints** over the unchanged ADR-0144 service API
+> (`submit_study` runs **synchronously** and persists, so status is `completed` on submit — no job lifecycle to
+> reuse). New `htf_pullback_study_views.py` (owner-scoped, `IsAuthenticated`; submit `201` → full study dict,
+> reopen, reproduce, whitelisted-synthetic fixtures; fail-closed error map incl. `sealed_window` → 400 and a
+> defensive bad-date-range → 400 not 500), 4 additive URL routes, a second synthetic fixture promoted into
+> `htf_pullback_fixtures.py` (B invalidated out of a loser A takes), and a sibling React panel `HtfPullbackStudy.tsx`
+> on the existing `/analytics/strategy-lab` page (A-vs-B table, dispositions, nested after-cost sensitivity,
+> coverage, result id + digests, `simulated fills/spread` label, EN/JA). **No new migration** (ADR-0144's model/0013
+> reused unchanged). **17 new DRF tests + 61 HTF tests (17 view + 44 core) + full `backtests` app suite 104 tests
+> green** on PostgreSQL. **Authenticated browser walkthrough** (localhost dev, synthetic fixtures, test user)
+> demonstrated submit → run → reopen → reproduce: study **#1** (both variants take; edge `0.0000R`; A/B `+1.4667R`)
+> and study **#2** (A takes and loses `−1.0300R`; B invalidated → edge **`+1.0300R`**; disposition B `invalidated=1`);
+> reproduce showed stored == recomputed `result_digest` (`05eb9c29e59db60a…`); reopen fetched persisted study #1 by
+> id. **Persisted result ids: study #1 and study #2.** Scheduling + trading off, evaluator idle, EURUSD forward window
+> sealed; no live/approved dataset reachable from the UI (fixtures whitelisted). Gold-history data dependency
+> unchanged — `docs/TIM_HTF_PULLBACK_GOLD_HISTORY_REQUIREMENTS.md` quantifies the untouched out-of-sample coverage
+> still needed for a credible verdict.
 
 > **2026-12-03 — Strategy Lab XAUUSD HTF pullback / 15-minute-confirmation study (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK;
 > ADR-0144; on `feat/tim-htf-pullback-study`; repository + fixtures only; additive; DARK; PM owns lifecycle).**

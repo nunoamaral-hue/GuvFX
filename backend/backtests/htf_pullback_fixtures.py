@@ -69,3 +69,26 @@ def uptrend_pullback_with_trigger() -> dict:
         m15("2026-11-11T16:30:00Z", 1920, 1922, 1919, 1921),  # B entry bar (open 1920)
     ]
     return bundle(D, H4, M15)
+
+
+def b_sidesteps_a_loser_via_invalidation() -> dict:
+    """A takes a 4H-confirmed trade that STOPS; B's 15-minute invalidation keeps it
+    out (disposition ``invalidated``), so B beats A on the same opportunity and the
+    per-opportunity edge is positive. A second scenario for demonstrating a non-zero
+    disposition and a real entry-timing difference. Still one opportunity -> the
+    verdict stays ``insufficient_evidence``. (Mirrors the EdgeMechanism test.)"""
+    D = [
+        d1("2026-11-09", 1900, 1910, 1895, 1905),  # Mon (T-2)
+        d1("2026-11-10", 1905, 1925, 1902, 1920),  # Tue (T-1): UP; daily open 1905
+        d1("2026-11-11", 1918, 1940, 1908, 1935, complete=False),  # Wed incomplete
+    ]
+    H4 = [
+        h4("2026-11-11T08:00:00Z", 1922, 1924, 1915, 1916),  # down-close #1
+        h4("2026-11-11T12:00:00Z", 1917, 1920, 1910, 1912),  # setup bar: R=10, low 1910
+        h4("2026-11-11T16:00:00Z", 1912, 1915, 1900, 1904),  # A entry bar: low 1900 -> A stops
+        h4("2026-11-11T20:00:00Z", 1904, 1908, 1902, 1906),  # trails lower
+    ]
+    M15 = [
+        m15("2026-11-11T16:00:00Z", 1912, 1914, 1900, 1903),  # low 1900 < setup low 1910 -> B invalidated
+    ]
+    return bundle(D, H4, M15)

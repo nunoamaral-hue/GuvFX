@@ -1,6 +1,73 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-03 — Strategy Lab HTF pullback Part 27: gold study stack LANDED on main (repository-only merges, Sponsor-approved in chat), re-verified on resulting main; calendar + bounds + admission reconciled (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0144/0145/0146; DARK; evaluator idle)
+
+```
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P27
+Packet:     Land the approved gold-study stack (repository-only) + reconcile gold calendar + pin pilot bounds + check NAS admission workflow.
+Authority:  Nuno approved IN CHAT the repository-only merges of #744→#743's branch, #743→main, #745→main (after retarget), incl ADR-0146,
+            "preserve all branches", "covers repository changes only". Calendar approval, NAS publication, broker retrieval, deployment REMAIN OUT.
+
+VERIFIED (observed):
+  * Merges landed, five-checks gate honoured on each exact head vs its intended base (CI runs on every pull_request; checkout merges head→base):
+      - #744 (head 5cffaf0e, base feat/tim-htf-pullback-study): 5/5 run 47060388369  -> merged, merge commit dd54f500
+      - #743 (combined head dd54f500, base main):               5/5 run 47083799954  -> merged, merge commit 505c20dd (main 928e8d9e->505c20dd)
+      - #745 (retargeted to main; main merged into its branch; 4 handoff docs union-resolved): re-gated 5/5 vs main -> merged (SHA in Programme Control)
+  * Branches preserved (deleteBranchOnMerge=false): feat/tim-htf-pullback-study, feat/tim-htf-study-lab-ui, feat/tim-htf-dataset-run all still on origin.
+  * Combined #743+#744 diff vs main: 18 files, 2930 insertions, 0 deletions (additive; new HtfPullbackStudy model; appended urls.py; +4 page.tsx).
+  * Re-verify on RESULTING MAIN (run on the byte-identical integrated local tree before the #745 merge):
+      - migration 0013 present + applied; makemigrations shows ONLY the pre-existing ResearchObservation 0014 drift (RO untouched by the stack) -> BACKLOGGED, not generated.
+      - Integrated backtests: `manage.py test backtests` -> Ran 121 tests, OK (12.4s).
+      - Authenticated bearer walkthrough (localhost:8000, in-session test user id 5): token 200; me 200; fixtures 200 (synthetic);
+        submit 201 verdict=insufficient_evidence (opportunities 1, sessions 1); result_digest e61da26641a886544d66e263c1f807fe4c80fc9ce587197a012f2d04514a398a;
+        detail 200 (same digest); reproduce 200 matches=true (recomputed==stored==e61da266…); idempotent replay same id; unauth 401.
+  * Calendar: candidate gold is6_xauusd_std_v1 = EU-DST (Europe/Athens; offset rules fall back 2026-10-25T01:00Z). Verified IS6 #50 clock = US-DST
+    (fall back 2026-11-01T06:00Z) per approved is6_eurusd_std_v1 + scoped is6_xauusd_std_scoped_20261124_v1. README (ADR-0141) states the candidate
+    SHOULD use "the same broker-server UTC-offset rules as EURUSD" -> candidate file contradicts its own documented intent.
+  * Pilot bounds from frozen htf_pullback_study.py: date_from 2026-11-02 (incl), date_to 2026-11-28 (excl); trend_lookback_days 1, pullback_len 2,
+    trigger_window_bars_15m 16, max_hold_bars 6. Exit on H4. No date_from/date_to candle slice in study OR #745 adapter.
+  * NAS admission: only consumer (htf_pullback_dataset_api.py) + test helpers write guvfx.nas_admission.v1; NO production/reusable writer. Consume path
+    fixture-proven (happy + reproduce + idempotency + 11 fail-closed boundaries).
+
+ASSUMPTION / INFERENCE (not independently measured here):
+  * Warm-up UTC timestamps (warm-up start ~2026-10-28T22:00Z, exit-tail end ~2026-11-27T20:00Z) are ALIGNMENT-DEPENDENT estimates; the bar COUNTS
+    (2 D1 + 1 pre-window H4 warm-up; <=6 H4 exit tail) are code-derivable and firm. Exact UTC alignment cannot be pinned until native XAUUSD candles exist.
+  * "Only in-window opportunities are evaluated" holds ONLY if the admitted H4 release begins exactly pullback_len-1 (=1) in-session H4 bar before date_from;
+    there is no code guard, so a mis-bounded release would silently evaluate pre-window setups. Inferred from code, not enforced.
+
+DEVIATIONS:
+  * Did NOT prepare a NAS-admission writer PR. Rationale: the needed writer is a new session-aware aggregation/emission/signing subsystem that reaches into
+    the EXCLUDED broker-retrieval/NAS-publication scope and is not a "focused change"; building a partial writer that cannot window correctly would be
+    speculative. Documented the exact contract + gaps instead and recommend it as the bounded next action. Flagged for PM to redirect if a deterministic
+    release-writer half is wanted now.
+
+EXACT TESTS / COMMANDS:
+  * gh pr merge 744 --merge ; gh pr merge 743 --merge ; gh pr edit 745 --base main ; git merge --no-ff origin/main (union-resolved 4 docs) ; gh pr merge 745 --merge
+  * gh run watch <id> --exit-status (CI gates) ; backend/.venv/bin/python manage.py makemigrations backtests --check --dry-run
+  * backend/.venv/bin/python manage.py test backtests  -> Ran 121 tests, OK
+  * bearer walkthrough script (scratchpad tim_walk.py) -> all green (digests above). NO --parallel used anywhere.
+
+COMMIT / BRANCH STATE:
+  * main: 928e8d9e -> 505c20dd (#743+#744) -> +#745 merge (SHA in Programme Control). Base before stack: 928e8d9e.
+  * Branches (all preserved): feat/tim-htf-pullback-study @ dd54f500, feat/tim-htf-study-lab-ui @ 5cffaf0e, feat/tim-htf-dataset-run @ (post main-merge head).
+  * Pushed: yes (the three merges + the #745 docs-union merge commit). Nothing else pushed.
+
+ONE BOUNDED NEXT ACTION:
+  * PM/Sponsor: decide the gold-pin correction path — issue a corrected XAUUSD calendar that (a) uses the IS6 #50 US-DST offset rules (not EU-DST),
+    (b) carries broker-hours-evidenced weekly sessions + daily break, (c) includes the 2026-11-26/27 Thanksgiving holiday/early-close — captured via the
+    3 smallest read-only operator checks below. (Everything else — broker retrieval, NAS admission writer, deployment — follows that, out of this packet.)
+
+REMAINING DATA APPROVALS (one consolidated list; all PM/Sponsor-gated, OUT of this packet):
+  1. Gold session-calendar pin: FIX candidate DST (EU->US) + add session-hours/break + Thanksgiving holiday evidence, then PM approves the pin lifecycle.
+  2. Operator evidence (smallest read-only #50 checks; no dealing desk): (a) symbol_info("XAUUSD.std")/Market-Watch Specification -> weekly sessions + break;
+     (b) native XAUUSD D1/M1 for 2026-11-25..27 -> observe Thanksgiving/early-close (positive+negative control, RULE 11); (c) one copy_rates_range bar on
+     2026-10-29 vs NTP-UTC -> settle warm-up-day offset (+3 US vs +2 EU) inside the discrepancy band.
+  3. Broker retrieval of native XAUUSD D1/H4/M15 covering [warm-up 2026-10-29 .. exit-tail <=2026-11-27] under #50 read-only access (Sponsor-gated).
+  4. NAS admission (writer) of the 3 timeframes to guvfx.nas_admission.v1 releases honouring the in-window boundary contract (needs the uncoded writer + NAS publish authority).
+```
+
 ## 2026-12-03 — Strategy Lab HTF pullback Part 26: land-gate re-checked (STILL PM-gated), stack land-readiness TURNKEY, XAUUSD calendar evidence + exact run bounds + admission plan (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0144/0145/0146; read-only + local verification; DARK)
+## 2026-12-03 — Strategy Lab HTF pullback study: UI + dedicated DRF endpoints (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK UI follow-up; ADR-0145; repository + synthetic fixtures; additive; DARK; stacked on PR #743)
 
 ```
 PM HANDOFF
@@ -244,6 +311,62 @@ One bounded next action: PM decision on (a) recording merge authority to land #7
   point-in-time) plus an approved is6_xauusd_std_v1 pin — a governance/acquisition item, not code. STOP before
   any live data acquisition, scheduling, deployment, or promotion.
 ```
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-UI
+Packet ID: TIM Strategy Lab — XAUUSD HTF study UI + endpoints (Part 23). Follow-up to ADR-0144 (Part 22).
+Status: COMPLETE (agent scope). Branch feat/tim-htf-study-lab-ui, STACKED on feat/tim-htf-pullback-study
+  (PR #743); additive; DARK; synthetic fixtures only. PM owns lifecycle; auto-merge OFF; no
+  production/host/broker/live action.
+
+What was built: the HTTP + frontend surface ADR-0144 deliberately deferred, WITHOUT touching the generic
+  evaluator, bar flow, or StrategyLabJob queue (realised-fill DRF-views precedent, ADR-0139). New
+  backtests/htf_pullback_study_views.py: owner-scoped IsAuthenticated DRF views — submit (POST, runs
+  submit_study synchronously, 201 + full study dict), reopen (GET <id>), reproduce (POST|GET
+  <id>/reproduce), fixtures (GET, whitelisted synthetic). 4 additive URL routes in backtests/urls.py. A
+  second synthetic fixture promoted into htf_pullback_fixtures.py (b_sidesteps_a_loser_via_invalidation).
+  A sibling React panel frontend/src/app/(app)/analytics/strategy-lab/HtfPullbackStudy.tsx on the existing
+  Strategy Lab page (A-vs-B table, dispositions, nested after-cost sensitivity, coverage, result id +
+  digests, "simulated fills/spread" label, EN/JA). ADR-0145.
+
+Decision recorded (the question ADR-0144 left for the PM): route-through-the-generic-queue is REJECTED —
+  worker dispatch is hard-wired (strategy_lab_services.py payload = evaluate(view); StrategyLabJob has no
+  evaluator discriminator) and the per-minute-return result shape cannot carry paired A/B per-opportunity
+  evidence; wiring it in would be an Amber change to the exact boundary ADR-0144 protects. CHOSEN:
+  dedicated parallel endpoints over the unchanged service API. submit_study runs synchronously and
+  persists, so a study is "completed" on submit — there is no job lifecycle to reuse.
+
+No new migration: ADR-0144's HtfPullbackStudy model + migration 0013 are reused UNCHANGED.
+
+Verified fact (not assumption): 17 new DRF view tests + 61 HTF tests (17 view + 44 ADR-0144 core/api) + the
+  full backtests app suite (104 tests) pass on PostgreSQL. Authenticated browser walkthrough (localhost
+  dev app, synthetic fixtures, test user) demonstrated submit -> run -> reopen -> reproduce end-to-end:
+  study #1 (both variants take; edge 0.0000R; A/B +1.4667R) and study #2 (A takes and loses -1.0300R; B
+  invalidated out -> edge +1.0300R; disposition B invalidated=1); reproduce showed stored == recomputed
+  result_digest (05eb9c29e59db60a...); reopen fetched persisted study #1 by id. Persisted result ids:
+  study #1 and study #2.
+
+Deviations: (1) the user-facing submit/run/reopen/reproduce uses dedicated endpoints, NOT the existing
+  generic Strategy Lab submission/job-status/result screens, because the generic flow is hard-wired to one
+  evaluator and its result shape is incompatible (decision above; ADR-0145). The generic queue is
+  untouched. (2) The frontend make-check gate (npm run lint -> prelint vitest) has 17 PRE-EXISTING
+  failures (localStorage.setItem jsdom issue) on clean main, unrelated to this change; eslint (0 errors on
+  new files) and next build are clean.
+
+Tests run: cd backend && .venv/bin/python manage.py test backtests  (104 tests, OK).
+  cd backend && .venv/bin/python manage.py test backtests.tests_htf_pullback_study_views
+  backtests.tests_htf_pullback_study  (61 tests, OK).
+  cd frontend && npm run lint (eslint clean on new files; prelint vitest has 17 pre-existing failures,
+  confirmed present on clean main) ; npm run build (OK).
+
+Commit/branch: branch feat/tim-htf-study-lab-ui off feat/tim-htf-pullback-study @ e1140fc3 (the ADR-0144
+  tip = PR #743 head). See the PR for the commit SHA. PR base = feat/tim-htf-pullback-study (stacked), NOT
+  main, so the two land together.
+
+One bounded next action: PM review of ADR-0145 (confirm the dedicated-endpoints decision) and merge this
+  stacked PR into PR #743's branch feat/tim-htf-pullback-study (not main); auto-merge OFF. Gold-history
+  data dependency unchanged (docs/TIM_HTF_PULLBACK_GOLD_HISTORY_REQUIREMENTS.md). STOP before live data
+  acquisition, scheduling, or promotion.
+```
+
 
 ## 2026-12-03 — Strategy Lab XAUUSD HTF pullback / 15-minute-confirmation study (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0144; repository + fixtures; additive; DARK)
 

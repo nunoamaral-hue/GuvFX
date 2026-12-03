@@ -1,6 +1,27 @@
 # NEXT — Priorities (keep this list short)
 
-## ★ STRATEGY LAB HTF PULLBACK — LAND-READY TURNKEY, GOLD RUN BLOCKED ON 3 PM/SPONSOR DECISIONS (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 26; ADR-0144/0145/0146)
+## ★ STRATEGY LAB HTF PULLBACK — STACK LANDED ON MAIN (Part 27); GOLD RUN BLOCKED ON THE CORRECTED CALENDAR + DATA (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 27; ADR-0144/0145/0146)
+**LANDED (repository-only, Sponsor-approved in chat; DARK):** #744→#743-branch (`dd54f500`), #743→main (`505c20dd`),
+#745→main after retarget (merge SHA in Programme Control). Five-checks gate honoured on each exact head vs its base;
+all 3 branches preserved; migration `0013` applied; **121 backtests tests OK**; authenticated bearer walkthrough green
+(digest `e61da266…`). ResearchObservation `0014` left BACKLOGGED. Evaluator idle, scheduling/trading off, EURUSD forward
+window sealed.
+
+**ONE bounded next action (PM/Sponsor):** authorise the **gold-pin correction** — a corrected XAUUSD calendar that
+(1) uses the IS6 #50 **US-DST** offset rules (the candidate currently encodes EU-DST — wrong), (2) carries
+**broker-hours-evidenced** weekly sessions + daily break, and (3) includes the **2026-11-26/27 Thanksgiving**
+holiday/early-close. Everything downstream (broker retrieval, the NAS admission writer, deployment) follows that and
+stays out of scope until approved.
+
+**Remaining DATA approvals (all PM/Sponsor; out of this packet):** (a) corrected gold-pin + PM lifecycle approval;
+(b) 3 smallest read-only #50 operator checks — `symbol_info("XAUUSD.std")` sessions/break, native XAUUSD 11-25..27 for
+Thanksgiving, one `copy_rates_range` on 10-29 vs NTP-UTC for the warm-up-day offset (no dealing desk); (c) broker
+retrieval of native XAUUSD D1/H4/M15 for [2026-10-29 .. ≤2026-11-27]; (d) NAS admission writer (uncoded) + publish
+authority honouring the in-window boundary contract. See HANDOFF Part 27.
+
+---
+
+## ★ (superseded) STRATEGY LAB HTF PULLBACK — LAND-READY TURNKEY, GOLD RUN BLOCKED ON 3 PM/SPONSOR DECISIONS (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 26; ADR-0144/0145/0146)
 Land-gate re-checked: **no recorded merge authority** → nothing merged/retargeted/pushed; all 3 branches preserved
 (origin #745 head `ab57cac6`; local `fb616723` + the Part-26 docs commit held/unpushed). Land-readiness verified
 **turnkey** via a local dry-run integration onto main `928e8d9e` (never pushed): additive-only; single new backtests
@@ -52,6 +73,22 @@ approved-dataset boundary). The smallest data step toward a real run is admissio
 D1/H4/M15 slice (≥30 session-days, warm-up, complete, point-in-time) + an approved `is6_xauusd_std_v1` pin. STOP
 before any live acquisition, scheduling, deployment, or promotion.
 
+## ★ STRATEGY LAB — HTF PULLBACK STUDY: UI + DEDICATED ENDPOINTS (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK UI follow-up; ADR-0145; repository + synthetic fixtures)
+Follow-up to ADR-0144 on `feat/tim-htf-study-lab-ui`, **stacked on PR #743**. Adds the HTTP + frontend surface
+the core study deferred, without touching the generic evaluator / bar flow / `StrategyLabJob` queue (realised-fill
+DRF-views precedent). The integration question ADR-0144 left for the PM is now **decided and built**: route-through-
+the-generic-queue is rejected (hard-wired dispatch `payload = evaluate(view)`, no evaluator discriminator; the
+per-minute result shape can't carry paired A/B evidence; it would be an Amber change to the protected boundary) —
+chosen instead are **dedicated parallel endpoints** over the unchanged service API (submit runs synchronously and
+persists → `completed` on submit, no job lifecycle to reuse). New `htf_pullback_study_views.py` (submit/reopen/
+reproduce/fixtures, owner-scoped, fail-closed error map), 4 URL routes, a second synthetic fixture, and a sibling
+`HtfPullbackStudy.tsx` panel on `/analytics/strategy-lab`. **No new migration.** 17 DRF tests + 61 HTF tests + full
+`backtests` app (104) green; authenticated browser walkthrough proved submit→run→reopen→reproduce (persisted result
+ids **#1** both-take edge 0R, **#2** B-invalidated edge **+1.03R**; reproduce digest match `05eb9c29…`). **One bounded
+next action:** PM review of ADR-0145 (confirm the dedicated-endpoints decision) and merge the stacked PR **into PR
+#743's branch `feat/tim-htf-pullback-study`** (not main) so the two land together; auto-merge OFF. Gold-history data
+dependency unchanged (see `TIM_HTF_PULLBACK_GOLD_HISTORY_REQUIREMENTS.md`). STOP before live data acquisition,
+scheduling, or promotion.
 
 ## ★ STRATEGY LAB — XAUUSD HTF PULLBACK / 15-MIN CONFIRMATION STUDY (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0144; repository + fixtures)
 Additive Strategy Lab study on `feat/tim-htf-pullback-study` (generic evaluator/queue untouched; realised-fill
