@@ -67,13 +67,19 @@ def _validate(bundle, idempotency_key) -> None:
         raise StudyValidationError(f"bundle exceeds the maximum of {MAX_CANDLES} candles")
 
 
-def submit_study(user, *, spec, bundle, idempotency_key, calendar=None) -> HtfPullbackStudy:
+def submit_study(user, *, spec, bundle, idempotency_key, calendar=None, revision=_s.EVALUATOR_REVISION) -> HtfPullbackStudy:
     """Run the deterministic study and persist an immutable, owner-scoped record.
 
     Retry-safe per owner: a re-submission of the same ``(spec, bundle)`` under the
     same ``idempotency_key`` returns the existing study; the same key with a
     different input raises :class:`StudyConflict`. The sealed-window barrier
     (raised by the core) is NOT swallowed.
+
+    ``revision`` defaults to the current evaluator revision -- the HTTP submit path
+    always uses the current revision. It is exposed for replay / migration / tests
+    that need to record a study at a specific (supported) revision; the recorded
+    ``evaluator_revision`` and ``input_ref`` reflect the revision actually used, so a
+    later :func:`reproduce` replays faithfully.
     """
     _auth(user)
     _validate(bundle, idempotency_key)
@@ -83,7 +89,7 @@ def submit_study(user, *, spec, bundle, idempotency_key, calendar=None) -> HtfPu
     # Run the deterministic core first (validates spec + sealed window + bundle);
     # nothing is persisted if it fails. A sealed-window overlap propagates.
     try:
-        result = _s.evaluate_study(spec_obj, bundle, calendar)
+        result = _s.evaluate_study(spec_obj, bundle, calendar, revision=revision)
     except (_s.StudySpecError, _s.BundleError, TypeError) as exc:
         # StudySpecError/BundleError are ValueError subclasses; TypeError covers a
         # type-malformed spec field (a frozen dataclass does not type-check). The
@@ -119,7 +125,8 @@ def submit_study(user, *, spec, bundle, idempotency_key, calendar=None) -> HtfPu
                 data_limitations=result.data_limitations,
                 coverage_report=result.coverage_report,
                 summary_text=result.summary_text,
-                input_ref={"spec": spec_obj.canonical(), "bundle": bundle},
+                # Stamp the revision actually used so a cold reproduce replays faithfully.
+                input_ref={"spec": spec_obj.canonical(result.evaluator_revision), "bundle": bundle},
             )
     except IntegrityError:
         # Lost a race on the per-owner (owner, idempotency_key) constraint.
@@ -141,8 +148,18 @@ def get_study(user, study_id: int) -> HtfPullbackStudy:
 def reproduce(study: HtfPullbackStudy) -> "_s.HtfPullbackStudyResult":
     """Recompute a study from its retained ``input_ref`` (cold reproduction).
 
-    A faithful reload reproduces the SAME ``result_digest`` the record stores.
+    Replays at the study's STORED ``evaluator_revision`` -- NOT the current one -- so an upgrade of
+    the evaluator never changes an already-saved result: a v1 study still reproduces its original v1
+    ``result_digest`` after the build has moved to v2. A record whose stored revision this build
+    cannot reproduce raises :class:`~backtests.htf_pullback_study.UnsupportedEvaluatorRevision` (an
+    explicit outcome; the caller reports it rather than silently recomputing at current).
     """
     ref = study.input_ref or {}
     spec = _s.HtfPullbackSpec.from_canonical(ref.get("spec", {}))
-    return _s.evaluate_study(spec, ref.get("bundle", {}))
+    # Replay at the record's STORED revision verbatim. Do NOT coalesce a missing/blank revision to
+    # the current one: that would silently recompute at the current revision instead of the explicit
+    # unsupported-version outcome T1 requires. A blank/unknown revision is not replayable, so
+    # evaluate_study fails closed with UnsupportedEvaluatorRevision (every record persisted by
+    # submit_study always carries a supported revision, so this never changes a reachable result).
+    revision = study.evaluator_revision
+    return _s.evaluate_study(spec, ref.get("bundle", {}), revision=revision)

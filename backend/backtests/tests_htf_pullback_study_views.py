@@ -110,6 +110,32 @@ class HtfPullbackStudyViewTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.json()["matches"])
 
+    def test_reproduce_reports_the_replayed_revision(self):
+        # A normal reproduce surfaces the revision the record was produced at and replayed at
+        # (they agree -> the result is faithfully reproducible at its own revision).
+        submitted = self._submit(key="rev").json()
+        r = self.client.post(f"{SUBMIT}{submitted['id']}/reproduce/").json()
+        self.assertTrue(r["reproduced"])
+        self.assertEqual(r["evaluator_revision"], submitted["evaluator_revision"])
+        self.assertEqual(r["stored_evaluator_revision"], submitted["evaluator_revision"])
+        self.assertEqual(r["evaluator_revision"], "htf-pullback-study-v2")
+
+    def test_reproduce_reports_unsupported_version_explicitly(self):
+        # A record whose stored revision this build cannot reproduce (e.g. written by a NEWER build)
+        # yields an EXPLICIT unsupported-version outcome -- NOT a 500 and NOT a silent recompute at
+        # the current revision. .update() rewrites the row without the model's immutable save().
+        sid = self._submit(key="unsupported").json()["id"]
+        HtfPullbackStudy.objects.filter(pk=sid).update(evaluator_revision="htf-pullback-study-v99")
+        r = self.client.post(f"{SUBMIT}{sid}/reproduce/")
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertFalse(body["reproduced"])
+        self.assertEqual(body["reason"], "unsupported_evaluator_revision")
+        self.assertEqual(body["stored_evaluator_revision"], "htf-pullback-study-v99")
+        self.assertIn("htf-pullback-study-v2", body["supported_evaluator_revisions"])
+        # No digest was fabricated: the response carries no recomputed digest.
+        self.assertNotIn("recomputed_result_digest", body)
+
     # ---- idempotency / conflict ----
     def test_idempotent_same_key_same_study(self):
         a = self._submit(key="dup").json()

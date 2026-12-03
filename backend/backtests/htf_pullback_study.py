@@ -44,11 +44,35 @@ from research.market_data import contracts as _c
 from research.market_data import tim_instrument_registry as _reg
 from research.market_data import tim_session_calendar as _cal
 
-# Bumped whenever this study's computation changes; recorded on every result.
-EVALUATOR_REVISION = "htf-pullback-study-v1"
+# Evaluator revisions this build can reproduce. The revision is recorded on every result and hashed
+# into both spec_digest and result_digest, so each revision has its OWN digest for the same inputs.
+#   * v1 — the original study (ADR-0144): NO admissible-window gate; any complete, in-session H4 bar
+#     with enough visible history is a setup candidate.
+#   * v2 — ADR-0147 (+ Part 29 refinement): opportunity detection enforces the admissible study
+#     interval [date_from 00:00Z, date_to 00:00Z) on the SETUP bar's CONFIRMATION (close) instant --
+#     the moment the setup becomes knowable -- so a bar that opens in-window but closes at/after
+#     date_to is NOT a study opportunity. Pre-window warm-up candles still inform the trend/pullback
+#     of in-window setups via _visible; the post-window exit tail is used only for exits.
+EVALUATOR_REVISION_V1 = "htf-pullback-study-v1"
+EVALUATOR_REVISION_V2 = "htf-pullback-study-v2"
+# Current revision stamped on NEW results. A persisted study is always replayed at ITS stored
+# revision (see reproduce()), so upgrading this constant never changes an already-saved digest.
+EVALUATOR_REVISION = EVALUATOR_REVISION_V2
+# revision -> whether the in-window (confirmation-instant) gate is applied. v1 predates the gate.
+_REVISION_WINDOW_GATE = {
+    EVALUATOR_REVISION_V1: False,
+    EVALUATOR_REVISION_V2: True,
+}
+# The revisions this build can faithfully reproduce (stable, insertion order).
+SUPPORTED_EVALUATOR_REVISIONS = tuple(_REVISION_WINDOW_GATE)
 
 STUDY_ID = "htf_pullback_confirmation_v1"
 GOLD_CALENDAR_ID = "is6_xauusd_std_v1"
+
+
+def is_supported_revision(revision: str) -> bool:
+    """True iff this build can reproduce a study recorded at ``revision``."""
+    return revision in _REVISION_WINDOW_GATE
 
 # Verdict vocabulary (Strategy Lab's own; bare strings to keep this core
 # Django-free — matches how backtests.strategy_lab emits verdicts).
@@ -79,6 +103,16 @@ class BundleError(ValueError):
     """The candle bundle is malformed or internally inconsistent."""
 
 
+class UnsupportedEvaluatorRevision(ValueError):
+    """Asked to evaluate/replay at an evaluator revision this build cannot reproduce.
+
+    Raised by :func:`evaluate_study` (and therefore by a cold reproduce) when a persisted study's
+    recorded revision is not in :data:`SUPPORTED_EVALUATOR_REVISIONS` -- e.g. a record written by a
+    newer build and replayed on an older one. It is an EXPLICIT, honest outcome: the replay refuses
+    rather than silently recomputing at the current revision (which would fabricate a different,
+    non-matching digest)."""
+
+
 # ---------------------------------------------------------------------------
 # Frozen specification.
 # ---------------------------------------------------------------------------
@@ -86,8 +120,15 @@ class BundleError(ValueError):
 class HtfPullbackSpec:
     """The frozen study specification. All knobs live here and nowhere else.
 
-    ``date_from``/``date_to`` bound the admissible historical window (the sealed
-    forward window is refused). ``spread_scale`` is the cost-sensitivity
+    ``date_from``/``date_to`` bound the admissible study interval as a half-open
+    UTC range ``[date_from 00:00Z, date_to 00:00Z)``. Under EVALUATOR_REVISION v2
+    an H4 setup is EVALUATED iff its bar CONFIRMS (closes) inside this interval --
+    the cutoff is pinned at the instant the setup becomes knowable, so a bar that
+    opens in-window but closes at/after ``date_to`` is NOT a study opportunity
+    (enforced in :func:`detect_opportunities`). Pre-window warm-up candles still
+    inform the trend and pullback of in-window setups but never create
+    opportunities; the post-window exit tail is used only for exits; and the sealed
+    forward window is refused outright. ``spread_scale`` is the cost-sensitivity
     multiplier applied to ``spread_price`` for a single run (1.0 is the headline;
     the study reruns itself at 0.5/1.0/2.0).
     """
@@ -136,7 +177,10 @@ class HtfPullbackSpec:
         # Sealed-window barrier at spec build (defense in depth; re-checked in run).
         assert_window_excludes_sealed_forward(self.date_from, self.date_to)
 
-    def canonical(self) -> dict:
+    def canonical(self, revision: str = EVALUATOR_REVISION) -> dict:
+        """Canonical spec dict. ``revision`` stamps the evaluator revision (the ONLY
+        revision-dependent field); it defaults to the current revision for new runs and is the
+        STORED revision on a cold reproduce, so a v1 study's spec_digest stays reproducible."""
         return {
             "study_id": STUDY_ID,
             "symbol": self.symbol,
@@ -156,11 +200,11 @@ class HtfPullbackSpec:
             "min_trades": self.min_trades,
             "min_sessions": self.min_sessions,
             "edge_margin_R": self.edge_margin_R,
-            "evaluator_revision": EVALUATOR_REVISION,
+            "evaluator_revision": revision,
         }
 
-    def digest(self) -> str:
-        return _c.sha256_hex(_c.canonical_json_bytes(self.canonical()))
+    def digest(self, revision: str = EVALUATOR_REVISION) -> str:
+        return _c.sha256_hex(_c.canonical_json_bytes(self.canonical(revision)))
 
     @classmethod
     def from_canonical(cls, d: dict) -> "HtfPullbackSpec":
@@ -214,6 +258,21 @@ def _epoch_min(iso: str) -> int:
         raise BundleError("unparseable UTC instant: %r" % (iso,))
     if d.second != 0:
         raise BundleError("timestamp must be minute-aligned: %r" % (iso,))
+    return int(d.timestamp()) // 60
+
+
+def _date_midnight_epoch_min(date_str: str) -> int:
+    """Epoch MINUTES at 00:00:00Z of a 'YYYY-MM-DD' UTC date.
+
+    Defines a study-interval boundary. The admissible interval is the half-open
+    ``[date_from 00:00Z, date_to 00:00Z)``; under v2 an H4 setup is eligible iff its
+    CONFIRMATION (close) instant falls in this interval (see
+    :func:`detect_opportunities`).
+    """
+    try:
+        d = dt.datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=dt.timezone.utc)
+    except Exception:
+        raise StudySpecError("date must be 'YYYY-MM-DD': %r" % (date_str,)) from None
     return int(d.timestamp()) // 60
 
 
@@ -280,10 +339,28 @@ class Opportunity:
     session_local_day: int  # local day index of the setup bar open (for session counting)
 
 
-def detect_opportunities(h4: list[Candle], daily: list[Candle], cal: dict, spec: HtfPullbackSpec) -> list[Opportunity]:
+def detect_opportunities(
+    h4: list[Candle], daily: list[Candle], cal: dict, spec: HtfPullbackSpec,
+    *, revision: str = EVALUATOR_REVISION,
+) -> list[Opportunity]:
     opps: list[Opportunity] = []
+    # Admissible study interval (half-open, UTC). The gate applies only for revisions that declare
+    # it (v2+); v1 predates the gate and reproduces WITHOUT it (an unknown revision defaults to
+    # gated, but evaluate_study refuses unknown revisions upstream).
+    apply_window_gate = _REVISION_WINDOW_GATE.get(revision, True)
+    window_from_min = _date_midnight_epoch_min(spec.date_from)
+    window_to_min = _date_midnight_epoch_min(spec.date_to)
     for i, sb in enumerate(h4):
         if not sb.complete:
+            continue
+        # In-window gate (ADR-0147 + Part 29): a setup is eligible iff it becomes KNOWABLE within
+        # the study window -- i.e. its 4H bar CLOSES (confirms) inside [date_from 00:00Z,
+        # date_to 00:00Z). The cutoff is pinned at the confirmation instant, so a bar that opens
+        # in-window but closes at/after date_to is NOT an opportunity. Pre-window warm-up candles
+        # and the post-window exit tail stay visible to _visible() -- they inform the trend /
+        # pullback of in-window setups and serve as exit candles -- but never become opportunities
+        # themselves. This makes "only in-window opportunities are evaluated" a code invariant.
+        if apply_window_gate and not (window_from_min <= sb.close_min < window_to_min):
             continue
         # Setups form only during live sessions: a setup bar on a fully-closed day
         # (weekend / holiday) is not a real opportunity and must not pad the
@@ -563,9 +640,9 @@ class HtfPullbackStudyResult:
         }
 
 
-def _run_once(spec: HtfPullbackSpec, h4, daily, m15, cal) -> tuple[list, list, list]:
-    """Detect opportunities and run both variants for a single spread scale."""
-    opps = detect_opportunities(h4, daily, cal, spec)
+def _run_once(spec: HtfPullbackSpec, h4, daily, m15, cal, revision: str) -> tuple[list, list, list]:
+    """Detect opportunities and run both variants for a single spread scale, at ``revision``."""
+    opps = detect_opportunities(h4, daily, cal, spec, revision=revision)
     a = [_variant_a(o, h4, cal, spec) for o in opps]
     b = [_variant_b(o, h4, m15, cal, spec) for o in opps]
     return opps, a, b
@@ -576,12 +653,27 @@ def _bundle_digest(bundle: dict) -> str:
     return _c.sha256_hex(_c.canonical_json_bytes(bundle))
 
 
-def evaluate_study(spec: HtfPullbackSpec, bundle: dict, calendar: dict | None = None) -> HtfPullbackStudyResult:
+def evaluate_study(
+    spec: HtfPullbackSpec, bundle: dict, calendar: dict | None = None,
+    *, revision: str = EVALUATOR_REVISION,
+) -> HtfPullbackStudyResult:
     """Run the deterministic study over a candle bundle. Pure (no auth, no DB).
 
     ``bundle`` = {"symbol", "D":[...], "H4":[...], "M15":[...]} with canonical UTC
     'Z' candle times. ``calendar`` defaults to the pinned gold session calendar.
+
+    ``revision`` selects the evaluator revision: it is stamped into spec_digest and
+    result_digest and chooses the detection behaviour (see
+    :data:`_REVISION_WINDOW_GATE`). It defaults to the current revision for new runs;
+    a cold reproduce passes the study's STORED revision so an upgrade never changes an
+    already-saved digest. An unreproducible revision fails closed with
+    :class:`UnsupportedEvaluatorRevision` rather than silently recomputing at current.
     """
+    if not is_supported_revision(revision):
+        raise UnsupportedEvaluatorRevision(
+            "evaluator revision %r cannot be reproduced by this build (supported: %s)"
+            % (revision, ", ".join(SUPPORTED_EVALUATOR_REVISIONS))
+        )
     spec.validate()
     # Defense in depth: re-assert the sealed-window barrier at run time.
     assert_window_excludes_sealed_forward(spec.date_from, spec.date_to)
@@ -605,7 +697,7 @@ def evaluate_study(spec: HtfPullbackSpec, bundle: dict, calendar: dict | None = 
 
     # Headline run (spread scale 1.0) owns the verdict + counts.
     headline = replace(spec, spread_scale=1.0)
-    opps, a_out, b_out = _run_once(headline, h4, daily, m15, cal)
+    opps, a_out, b_out = _run_once(headline, h4, daily, m15, cal, revision)
     opportunities = len(opps)
     sessions_covered = len({o.session_local_day for o in opps})
 
@@ -620,7 +712,7 @@ def evaluate_study(spec: HtfPullbackSpec, bundle: dict, calendar: dict | None = 
     cost_sensitivity = {}
     for tag, scale in (("0.5x", 0.5), ("1.0x", 1.0), ("2.0x", 2.0)):
         s = replace(spec, spread_scale=scale)
-        _o, ca, cb = _run_once(s, h4, daily, m15, cal)
+        _o, ca, cb = _run_once(s, h4, daily, m15, cal, revision)
         am = _variant_metrics(ca, opportunities)
         bm = _variant_metrics(cb, opportunities)
         cost_sensitivity[tag] = {
@@ -634,7 +726,7 @@ def evaluate_study(spec: HtfPullbackSpec, bundle: dict, calendar: dict | None = 
     verdict = _verdict(spec, opportunities, sessions_covered, a_metrics, b_metrics, edge)
     coverage = _coverage_report(spec, opportunities, sessions_covered, a_metrics, b_metrics)
 
-    spec_digest = spec.digest()
+    spec_digest = spec.digest(revision)
     input_digest = _bundle_digest(bundle)
     calendar_digest = _cal.calendar_digest(cal)
 
@@ -652,7 +744,7 @@ def evaluate_study(spec: HtfPullbackSpec, bundle: dict, calendar: dict | None = 
         "spec_digest": spec_digest,
         "input_digest": input_digest,
         "calendar_digest": calendar_digest,
-        "evaluator_revision": EVALUATOR_REVISION,
+        "evaluator_revision": revision,
     }
     result_digest = _c.sha256_hex(_c.canonical_json_bytes(core))
     summary = _summary(spec, verdict, opportunities, a_metrics, b_metrics, edge)
@@ -672,7 +764,7 @@ def evaluate_study(spec: HtfPullbackSpec, bundle: dict, calendar: dict | None = 
         fill_source="simulated_from_candles",
         calendar_id=spec.calendar_id,
         calendar_digest=calendar_digest,
-        evaluator_revision=EVALUATOR_REVISION,
+        evaluator_revision=revision,
         spec_digest=spec_digest,
         input_digest=input_digest,
         result_digest=result_digest,
@@ -708,6 +800,11 @@ def _assumptions(spec: HtfPullbackSpec) -> list:
         "intra-candle (target and stop both in range) resolved pessimistically as a stop",
         "PnL reported in R-multiples; no account balance, lot size, or money figure is modelled",
         "point-in-time replay: only complete, closed candles are visible; gold session calendar gates entry",
+        f"only setups whose 4H bar CONFIRMS (closes) within [{spec.date_from} 00:00Z, {spec.date_to} "
+        "00:00Z) are evaluated; the cutoff is the instant the setup becomes knowable, so a bar that "
+        "opens in-window but closes at/after the cutoff is excluded; warm-up candles before the "
+        "window inform the setup and the post-window exit tail is used only for exits -- neither "
+        "creates an opportunity",
     ]
 
 
