@@ -1,5 +1,24 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — #745 CI FIXED + SMALLEST XAUUSD DATASET QUALIFIED (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 25; ADR-0146)
+On `feat/tim-htf-dataset-run` (PR #745), commits `eef79a14`→`facb0e14`. #745 backend CI was red because Part 24 used
+**pyarrow** (declared in no requirements file); rewrote the adapter reader + test writer to **DuckDB** (the repo's
+Parquet tool, TOCTOU-safe pattern from `tim_forward_evaluator._load_bars_from_bytes`), removed pyarrow, added
+`duckdb==1.5.4` to `backend/requirements.txt` so the Django dataset tests run in the backend job; 104 tests green,
+byte-identical equivalence preserved; a 5-agent workflow confirmed the fix. Merge gate UNCHANGED (no recorded
+authority → #743/#744/#745 not merged, not retargeted; all preserved). **Smallest useful XAUUSD dataset** (to run the
+frozen spec once): XAUUSD D1+H4+M15 over **[2026-11-02, 2026-11-28) UTC** + warm-up (≥2 D1, ≥2 H4 before 2026-11-02,
+≈ back to 2026-10-28) + tail (≥6 H4 after last setup; weekend/sealed-window truncates late setups) under an **approved**
+`is6_xauusd_std_v1` pin. That window (~19 gold sessions) clears `min_sessions=10` but likely stays below
+`min_opportunities=30` → honest pipeline run, not a powered verdict (which needs ~150–300 setups ≈ 7mo–4yr, a new
+holdout-burning spec). **One bounded next action:** PM/Sponsor to (1) record merge authority (land #744→#743→main, then
+#745→main) and (2) authorise the smallest-useful acquisition — approve `is6_xauusd_std_v1` (needs IS6 XAUUSD.std
+broker trading-hours evidence: exact daily break + week open/close, plus PM approval) and admit one padded XAUUSD
+D1/H4/M15 slice. No session-aware M1→HTF aggregator or derived-vs-native spot-check exists (two gaps), so deriving from
+the single-day gold M1 pilot is not viable here. STOP before any live acquisition, calendar approval, scheduling,
+deployment, or promotion.
+
+
 ## ★ STRATEGY LAB HTF PULLBACK — APPROVED-DATASET RUN PATH + MERGE/DATA GATES (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 24; ADR-0146; repository + fixtures)
 On `feat/tim-htf-dataset-run` off #743 head `e1140fc3`. #743 (`e1140fc3`→main) and #744 (`5cffaf0e`→#743's branch)
 are both OPEN, MERGEABLE/CLEAN, **all 5 checks green**, and merge-ready — but **NOT merged**: merging is PM-owned and

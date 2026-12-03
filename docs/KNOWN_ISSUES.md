@@ -2,6 +2,31 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟢 Strategy Lab HTF pullback Part 25 — Parquet tool is DuckDB (not pyarrow); smallest-useful XAUUSD dataset qualified (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03)
+
+- **pyarrow is NOT a repo dependency — use DuckDB for Parquet.** Part 24's dataset path used pyarrow, which is
+  declared in no requirements file; the backend CI job installs only `backend/requirements.txt` and runs
+  `manage.py test`, so `import pyarrow` in `backtests.tests_htf_pullback_dataset` broke collection (red backend CI on
+  `936fed29`). The repo convention is DuckDB (`read_parquet` / `COPY … (FORMAT PARQUET)`; `duckdb==1.5.4` pinned in
+  `requirements-research.txt`). Fixed in `eef79a14`/`facb0e14`: adapter reader + test writer rewritten to DuckDB,
+  pyarrow removed, `duckdb==1.5.4` added to `backend/requirements.txt`. **Any new backend code that reads/writes
+  Parquet must use DuckDB, not pyarrow.** These Django DB tests can run only in the backend CI job (the only job with a
+  Postgres service + Django discovery); the research/market-data jobs are Py3.14, no DB.
+- **No session-aware M1→D1/H4/M15 aggregator; no derived-vs-native spot-check (two gaps).** HTF bars are only
+  *consumed* as three admitted single-timeframe releases; there is a derived-release *validation* contract
+  (coarser-integer-multiple, `bucket_policy=left_closed_right_open`) but no bar-building code, and no codified
+  derived-vs-broker-native parity spot-check. Deriving D1/H4/M15 from an approved gold M1 source would require building
+  both — a new bounded packet.
+- **Smallest useful XAUUSD dataset (still unavailable).** To run the frozen spec once on approved gold history: XAUUSD
+  D1+H4+M15 over **[2026-11-02, 2026-11-28) UTC** + warm-up (≥2 D1, ≥2 H4 before 2026-11-02, ≈ back to 2026-10-28) +
+  tail (≥6 H4 after the last setup; the 2026-11-28/29 weekend and the 2026-11-30 sealed window truncate late setups),
+  under an **approved** `is6_xauusd_std_v1` pin, simulated costs. ~19 gold session-days → clears `min_sessions=10` but
+  likely below `min_opportunities=30` ⇒ an honest pipeline run (insufficient_evidence), not a powered verdict (which
+  needs ~150–300 setups ≈ 7mo–4yr = a new, holdout-burning spec). Approving `is6_xauusd_std_v1` needs IS6 XAUUSD.std
+  broker trading-hours evidence (exact daily break + week open/close) **plus** PM approval (awaiting the IS6FX
+  session-continuity reply). The quantitative floor/power doc `docs/TIM_HTF_PULLBACK_GOLD_HISTORY_REQUIREMENTS.md`
+  lives on #744's branch, not #743/#745's.
+
 ## 🟢 Strategy Lab HTF pullback — approved-dataset run path is DARK; no approved gold history; merge is PM-gated (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 24, 2026-12-03)
 
 - **No approved XAUUSD D1/H4/M15 history and no approved gold-calendar pin.** `GUVFX_DATA_ROOT` is set to a real

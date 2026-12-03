@@ -1,5 +1,97 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-03 — Strategy Lab HTF pullback Part 25: #745 backend-CI fix (pyarrow→DuckDB) + smallest-useful XAUUSD dataset qualification (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0146; additive; DARK)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P25
+Packet ID: TIM Strategy Lab — make the XAUUSD HTF study ready for its first approved run (Part 25).
+Status: COMPLETE (agent scope). Branch feat/tim-htf-dataset-run (PR #745); additive; DARK.
+  PM owns lifecycle; auto-merge OFF; no production/host/broker/live action.
+
+Step 1 (fix #745 backend CI) — DONE:
+  Root cause (verified): Part 24 wrote/read admitted Parquet with pyarrow, which is declared in NO
+  requirements file. The backend CI job installs only backend/requirements.txt and runs
+  `manage.py test --parallel 4`, so the top-level `import pyarrow` in
+  backtests.tests_htf_pullback_dataset raised ImportError and failed backend test collection on 936fed29.
+  The repository's Parquet tool is DuckDB: tim_session_consumer / tim_forward_evaluator read with
+  read_parquet, every tests/ Parquet test writes with COPY … (FORMAT PARQUET), and duckdb==1.5.4 is
+  pinned in requirements-research.txt.
+  Fix (follows that convention): htf_pullback_dataset_api._read_admitted_ohlc now parses the
+  digest-verified bytes with DuckDB from a private temp file written with exactly those bytes — the same
+  TOCTOU-safe pattern as tim_forward_evaluator._load_bars_from_bytes; approved-release, canonical-parquet
+  SHA-256, symbol/timeframe/read_only, calendar-pin and sealed-window checks all preserved. The test
+  writer builds synthetic releases with DuckDB, matching the canonical admitted schema in
+  tests/test_tim_xauusd_enablement._make_parquet (TIMESTAMP naive-UTC, DECIMAL(38,18) OHLC, tick_volume
+  BIGINT, quality_flags UINTEGER); a DOUBLE release covers the float path. pyarrow removed. duckdb==1.5.4
+  added to backend/requirements.txt so these Django DB tests run in the backend job (the only CI job with
+  a DB + Django discovery; research/market-data jobs are Py3.14, no DB, unittest over tests/ only).
+  Verified fact: with pyarrow import hard-blocked, adapter + test module import cleanly on DuckDB; 17
+  dataset tests + full backtests app suite = 104 green; dataset run stays byte-identical (input_digest +
+  result_digest) to the inline fixture submit. A 5-agent workflow adversarially confirmed: no residual
+  pyarrow, TOCTOU preserved, value-blind, SQL compatible with duckdb==1.5.4, discovered+run by the
+  backend job. One value-blind nit applied (wrap the COUNT query). Commits eef79a14 → facb0e14, pushed;
+  CI rerunning on #745 (GitHub Actions run 47072772829). CI conclusions: see Programme Control Part 25.
+
+Step 2 (independent core/UI merge) — MERGE WITHHELD (governed), same gate as Part 24:
+  Fresh Programme Control shows NO recorded explicit repository merge authority for #743/#744/#745, and
+  the Part 25 packet is conditional ("If … recorded"). Merging shared branches / main and retargeting
+  #745 to main are PM-owned, irreversible, and were NOT performed. #743 (e1140fc3→main) and #744
+  (5cffaf0e→#743) remain OPEN/MERGEABLE/CLEAN; #745 stays based on #743's branch. All three preserved.
+
+Step 3 (qualify the smallest useful XAUUSD dataset) — still UNAVAILABLE; exact spec returned:
+  Approved inventory (verified via a parallel read): NO approved/admitted XAUUSD candle dataset at any
+  timeframe. Only EURUSD M1 rel_is6_50_eurusd_m1_v0_4 (digest 99d9912f…; UTC bounds live out-of-repo).
+  The 240-min XAUUSD pilot (ADR-0141) produces no offline candles and needs a Sponsor-gated live bridge.
+  The gold calendar is6_xauusd_std_v1 is CANDIDATE-only (digest 65939514…), NOT approved; only the scoped
+  one-day is6_xauusd_std_scoped_20261124_v1 (digest 9731aa27…, window [2026-11-24T12:00Z,16:00Z)) is
+  approved, and it does not match the frozen spec.
+  SMALLEST USEFUL DATASET (to run the frozen spec once on approved gold history):
+    - symbol XAUUSD (broker-native XAUUSD.std); three admitted guvfx.nas_admission.v1 single-TF releases:
+      D1, H4, M15.
+    - body (frozen spec): [2026-11-02, 2026-11-28) UTC (date_from inclusive, date_to exclusive).
+    - warm-up before 2026-11-02: >=2 completed gold-session D1 and >=2 completed H4 (+ a few-bar safety),
+      i.e. D1/H4 back to ~2026-10-28 (the gold EET +2 offset rule effective 2026-10-25 covers it).
+    - per setup: up to 16 in-session M15 after the setup bar (confirmation window).
+    - tail after the last setup: >=6 completed H4 + up to 16 M15 per open trade. Caveat: 2026-11-28/29 is
+      the weekend and 2026-11-30 starts the SEALED window, so late-window setups cannot get their 6-H4
+      tail and resolve UNRESOLVED (dropped) — natural end is the Fri 2026-11-27 session close.
+    - calendar: an APPROVED is6_xauusd_std_v1 pin; costs simulated (labelled).
+  FLOOR vs POWERED (reported separately, per packet): the admissibility floor is min_opportunities=30 /
+  min_trades=20 per variant / min_sessions=10. The frozen window is ~19 gold session-days: it clears the
+  10-session floor but likely yields <30 opportunities (setup rate r unmeasured; fixtures' r=1.0 is
+  unrepresentative) → an honest pipeline/plumbing run, most likely insufficient_evidence. A credible
+  POWERED verdict needs ~150-300 independent 4H setups (paired z-test, Δ=0.10R, σ_d≈0.5-0.7R planning) ≈
+  ~7 months (optimistic r=1.0) to ~2-4 years (selective r=0.25) — beyond the frozen window, i.e. a new,
+  holdout-burning spec = a separate governance decision.
+  EVIDENCE TO APPROVE is6_xauusd_std_v1: (a) IS6 XAUUSD.std broker trading-hours evidence — the exact
+  daily break window (candidate: Athens local 22:00-23:00) and the week open/close (Mon open/Fri close);
+  the ±2/±3 offsets already match pinned EURUSD timezone evidence + the measured Live-#50 winter offset,
+  so only the SESSION HOURS await evidence (the IS6FX session-continuity reply, ADR-0143); plus (b) PM
+  approval of the calendar lifecycle. Then rebuild the operational candidate fresh (synthetic=False) and
+  add the approved pin {calendar_id, calendar_digest=sha256(canonical bytes), status:"approved", calendar}
+  to the out-of-band approved pin store (validate_calendar must pass; digest recompute-match).
+  DERIVE vs ACQUIRE: there is NO session-aware M1->D1/H4/M15 aggregator in the repo (code gap) and NO
+  derived-vs-broker-native spot-check convention (convention gap); HTF bars are only consumed as admitted
+  releases. Deriving from the only gold M1 (the single 4-hour 240-min pilot) cannot cover a ~5-week window
+  and needs the live bridge; the EURUSD M1 release is the wrong symbol. So native acquisition OR
+  acquire-gold-M1-then-build-a-session-aware-aggregator-with-a-native-spot-check — both Sponsor/PM-gated
+  and OUTSIDE this packet (new broker retrieval, calendar approval, deployment excluded).
+  (Note: docs/TIM_HTF_PULLBACK_GOLD_HISTORY_REQUIREMENTS.md, the quantitative source for the floor/power
+  figures, lives on #744's branch feat/tim-htf-study-lab-ui, not on #743/#745's branch — lands when #744 does.)
+
+Deviations: none beyond the governed merge withhold (Step 2), which the packet's own conditional allows.
+
+Commit/branch state: branch feat/tim-htf-dataset-run, commits eef79a14 (DuckDB fix) + facb0e14
+  (value-blind COUNT wrap), pushed; PR #745 base feat/tim-htf-pullback-study, auto-merge OFF. No migration.
+
+One bounded next action: PM/Sponsor to (1) record merge authority to land #744→#743→main (then #745→main),
+  and (2) authorise the smallest-useful XAUUSD acquisition path — approve is6_xauusd_std_v1 (broker-hours
+  evidence + PM) and admit one padded XAUUSD D1/H4/M15 slice over [~2026-10-28, 2026-11-28). STOP before any
+  live acquisition, calendar approval, scheduling, deployment, or promotion.
+```
+
 ## 2026-12-03 — Strategy Lab HTF pullback: approved-dataset-reference run path + merge-gate/data-gap findings (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 24; ADR-0146; repository + fixtures; additive; DARK)
 
 ```

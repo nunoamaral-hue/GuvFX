@@ -1,5 +1,39 @@
 # GuvFX — Project Status
 
+> **2026-12-03 — Strategy Lab HTF pullback Part 25: #745 backend-CI fix (pyarrow→DuckDB) + smallest-useful XAUUSD
+> dataset qualification (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 25; ADR-0146; on `feat/tim-htf-dataset-run`;
+> additive; DARK; PM owns lifecycle; auto-merge OFF).**
+> **Step 1 — #745 backend CI FIXED.** Root cause: Part 24 wrote/read admitted Parquet with **pyarrow**, declared in
+> no requirements file; the backend CI job installs only `backend/requirements.txt` and runs `manage.py test`, so the
+> top-level `import pyarrow` in `tests_htf_pullback_dataset` broke test collection (on `936fed29`). The repo's Parquet
+> tool is **DuckDB** (`read_parquet` / `COPY … (FORMAT PARQUET)` in `tim_session_consumer`/`tim_forward_evaluator` and
+> every `tests/` Parquet test; `duckdb==1.5.4` pinned in `requirements-research.txt`). Fix: rewrote the adapter reader +
+> the test writer to DuckDB (TOCTOU-safe: hash the bytes → write to a private temp → `read_parquet` it, mirroring
+> `tim_forward_evaluator._load_bars_from_bytes`), matched the canonical admitted schema (TIMESTAMP naive-UTC,
+> DECIMAL(38,18) OHLC, tick_volume BIGINT, quality_flags UINTEGER), removed pyarrow entirely, and added `duckdb==1.5.4`
+> to `backend/requirements.txt` so these Django DB tests run in the backend job (the only CI job with a DB). All
+> approved-release / canonical-parquet-SHA256 / symbol·timeframe·read_only / calendar-pin / sealed-window checks
+> preserved. Verified: with pyarrow import-blocked both modules load on DuckDB; **104/104 backtests tests green**;
+> dataset run stays byte-identical to the inline submit. A 5-agent workflow adversarially confirmed the fix (no
+> residual pyarrow, TOCTOU preserved, value-blind, 1.5.4-compatible, runs in backend CI); a value-blind nit (wrap the
+> COUNT query) was applied. Commits `eef79a14`→`facb0e14`; CI rerun on #745 (run 47072772829). **Step 2 — merge gate
+> UNCHANGED:** fresh Programme Control shows no recorded repository merge authority for #743/#744/#745 and the Part 25
+> packet is conditional, so no merge and no retarget of #745 to main; all three branches preserved and merge-ready.
+> **Step 3 — smallest-useful XAUUSD dataset QUALIFIED (still unavailable):** no approved/admitted XAUUSD candle dataset
+> at any timeframe exists (only EURUSD M1 `rel_is6_50_eurusd_m1_v0_4`; the 240-min pilot yields no offline candles; the
+> gold calendar `is6_xauusd_std_v1` is CANDIDATE-only, not approved). Smallest useful dataset to run the FROZEN spec:
+> XAUUSD D1+H4+M15 over the body **[2026-11-02, 2026-11-28) UTC** plus warm-up (≥2 completed D1 and ≥2 completed H4
+> before 2026-11-02, ≈ back to 2026-10-28) and a tail (≥6 completed H4 + ≤16 M15 per open trade after the last setup),
+> under an **approved** `is6_xauusd_std_v1` pin, costs simulated. That window (~19 gold session-days) clears
+> `min_sessions=10` but likely stays **below** `min_opportunities=30` → an honest pipeline/plumbing run, not a powered
+> verdict. A credible/powered verdict needs **~150–300 independent 4H setups** (≈7 months optimistic to ~2–4 years
+> selective) — beyond the frozen window, i.e. a new (holdout-burning) spec = a separate governance decision. Approving
+> `is6_xauusd_std_v1` needs IS6 XAUUSD.std broker trading-hours evidence (exact daily break + week open/close) **plus**
+> PM approval (awaiting the IS6FX session-continuity reply). No session-aware M1→D1/H4/M15 aggregator and no
+> derived-vs-native spot-check exist in the repo (two gaps) → deriving from the (single-day) gold M1 is not viable here;
+> native acquisition + calendar approval are Sponsor/PM-gated and outside this packet. Scheduling + trading off,
+> prospective evaluator idle, EURUSD forward window sealed.
+
 > **2026-12-03 — Strategy Lab HTF pullback: approved-dataset-reference run path + merge-gate / data-gap findings
 > (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 24; ADR-0146; on `feat/tim-htf-dataset-run` off #743 `e1140fc3`;
 > repository + fixtures; additive; DARK; PM owns lifecycle; auto-merge OFF).**
