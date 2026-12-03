@@ -1,5 +1,67 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-03 — Strategy Lab HTF pullback: approved-dataset-reference run path + merge-gate/data-gap findings (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 24; ADR-0146; repository + fixtures; additive; DARK)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P24
+Packet ID: TIM Strategy Lab — land the 4-hour XAUUSD study + one reproducible run (Part 24).
+Status: COMPLETE (agent scope). Branch feat/tim-htf-dataset-run off #743 head e1140fc3; additive; DARK.
+  PM owns lifecycle; auto-merge OFF; no production/host/broker/live action.
+
+Step 1 (review + land #743/#744) — MERGE WITHHELD, merge-ready reported:
+  Verified fact: #743 (head e1140fc3, base main) and #744 (head 5cffaf0e, base feat/tim-htf-pullback-study)
+  are both OPEN, mergeable=MERGEABLE, mergeStateStatus=CLEAN, with ALL FIVE checks green on each head
+  (backend, frontend, governance, market-data-foundation, research-foundation). #744 is correctly stacked
+  on #743's branch; #743 targets current main. Migration 0013 upgrade + 104 backtests-app tests + the
+  authenticated fixture walkthrough were run on the reviewed heads in Part 23.
+  Deviation (governed): the packet gates landing on "If merge authority is recorded." No merge authority
+  is recorded in Programme Control. Merging shared branches / main is PM-owned and irreversible, so the
+  merge was NOT performed; both branches are preserved intact. This is the one explicit gate.
+
+Step 2 (approved XAUUSD history available to the runner?) — NO (verified firsthand):
+  There is no approved XAUUSD D1/H4/M15 candle release in the research data root, and no approved
+  is6_xauusd_std_v1 gold-calendar pin. The only approved XAUUSD calendar is the scoped one-day
+  is6_xauusd_std_scoped_20261124_v1, which does NOT match the study's frozen spec.calendar_id. Therefore
+  there are 0 eligible session-days and 0 independent 4-hour setups from approved data — below the 30-session
+  intake floor. The 240-minute XAUUSD pilot (ADR-0141) is a Sponsor-gated live-bridge acquisition boundary
+  that produces no offline candles; it is a pipeline check, never verdict evidence. Step 3a (real run) is
+  blocked on data/approval, not code.
+
+Step 3b (fallback the packet names) — BUILT + fixture-proven:
+  "If the current fixture-only UI cannot submit approved history, prepare a focused PR that takes an approved
+  dataset reference and runs a bounded research job. Fixture-test that path." Done: a fail-closed governed
+  runner. backtests/htf_pullback_dataset_api.submit_study_from_dataset(user, *, dataset_ref,
+  calendar_pinstore_path, idempotency_key, spec=None, environ=None) resolves the data root fail-closed
+  (resolve_real_data_root — no default/repo fallback), composes a {symbol,D,H4,M15} bundle from three admitted
+  guvfx.nas_admission.v1 releases (symbol/timeframe/read_only/canonical-parquet-SHA256 all verified; TOCTOU-safe),
+  takes the calendar ONLY from an approved pin store pinned to the frozen spec.calendar_id, then calls the
+  UNCHANGED owner-scoped submit_study. Operator command run_htf_pullback_from_dataset (value-blind). No new
+  migration, no API view, no UI, no scheduler, no broker authority.
+
+Verified fact (not assumption): 17 new fixture tests + full backtests app suite = 104 tests green on
+  PostgreSQL at e1140fc3. A dataset run is BYTE-IDENTICAL (input_digest + result_digest) to the inline submit
+  of the same candles + calendar; reopen/reproduce match; decimal128 + float64 OHLC both read. Every trust
+  boundary fails closed (unauth; root unset/in-repo; missing-TF; traversal; wrong symbol/timeframe/access;
+  digest mismatch; unapproved calendar; sealed-window spec). Value-blind throughout (ids/digests/counts only).
+
+Governance decision flagged for PM (Amber): ADR-0146 records the SHAPE of an approved dataset reference
+  (three named admitted single-TF releases + an out-of-band approved calendar pin) as a new, conservative,
+  operator-only boundary into the governed study. Not self-approved; DARK.
+
+Commit/branch state: branch feat/tim-htf-dataset-run created from e1140fc3 (#743 head). New files only:
+  backtests/htf_pullback_dataset_api.py, backtests/management/commands/run_htf_pullback_from_dataset.py,
+  backtests/tests_htf_pullback_dataset.py, docs/architecture/ADR-0146-*.md, handoff docs. PR opened with
+  base feat/tim-htf-pullback-study (#743's branch), auto-merge OFF.
+
+One bounded next action: PM decision on (a) recording merge authority to land #744→#743→main, and (b) the
+  ADR-0146 approved-dataset-reference boundary. The smallest data step to make a real gold run possible is the
+  admission + approval of ONE bounded XAUUSD D1/H4/M15 slice (≥30 session-days, warm-up, complete candles,
+  point-in-time) plus an approved is6_xauusd_std_v1 pin — a governance/acquisition item, not code. STOP before
+  any live data acquisition, scheduling, deployment, or promotion.
+```
+
 ## 2026-12-03 — Strategy Lab XAUUSD HTF pullback / 15-minute-confirmation study (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0144; repository + fixtures; additive; DARK)
 
 ```

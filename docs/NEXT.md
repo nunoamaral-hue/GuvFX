@@ -1,5 +1,21 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — APPROVED-DATASET RUN PATH + MERGE/DATA GATES (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 24; ADR-0146; repository + fixtures)
+On `feat/tim-htf-dataset-run` off #743 head `e1140fc3`. #743 (`e1140fc3`→main) and #744 (`5cffaf0e`→#743's branch)
+are both OPEN, MERGEABLE/CLEAN, **all 5 checks green**, and merge-ready — but **NOT merged**: merging is PM-owned and
+irreversible and **no merge authority is recorded**; both branches preserved. **No approved XAUUSD D1/H4/M15 history
+and no approved `is6_xauusd_std_v1` pin exist** (only the scoped one-day `is6_xauusd_std_scoped_20261124_v1`), so the
+real gold run is blocked (0 eligible sessions vs the 30 floor) — a data/approval gap, not code. Built the packet's
+fallback: a fail-closed governed runner (`htf_pullback_dataset_api.submit_study_from_dataset` + command
+`run_htf_pullback_from_dataset`) that takes an approved dataset reference (3 admitted `guvfx.nas_admission.v1`
+releases + approved calendar pin) and runs the frozen study via the UNCHANGED `submit_study`; 17 fixture tests +
+104 app tests green; dataset run byte-identical to inline submit; ADR-0146. No migration/UI/view/scheduler.
+**One bounded next action:** PM decision to record merge authority for #744→#743→main (and to accept the ADR-0146
+approved-dataset boundary). The smallest data step toward a real run is admission + approval of ONE bounded XAUUSD
+D1/H4/M15 slice (≥30 session-days, warm-up, complete, point-in-time) + an approved `is6_xauusd_std_v1` pin. STOP
+before any live acquisition, scheduling, deployment, or promotion.
+
+
 ## ★ STRATEGY LAB — XAUUSD HTF PULLBACK / 15-MIN CONFIRMATION STUDY (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0144; repository + fixtures)
 Additive Strategy Lab study on `feat/tim-htf-pullback-study` (generic evaluator/queue untouched; realised-fill
 precedent): does a 15-minute confirmation improve ENTRY on 4H XAUUSD pullbacks vs a 4H-confirmation entry?

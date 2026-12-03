@@ -1,5 +1,26 @@
 # GuvFX — Project Status
 
+> **2026-12-03 — Strategy Lab HTF pullback: approved-dataset-reference run path + merge-gate / data-gap findings
+> (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 24; ADR-0146; on `feat/tim-htf-dataset-run` off #743 `e1140fc3`;
+> repository + fixtures; additive; DARK; PM owns lifecycle; auto-merge OFF).**
+> **Merge gate (step 1):** #743 (`e1140fc3`→main) and #744 (`5cffaf0e`→`feat/tim-htf-pullback-study`) are both
+> OPEN, MERGEABLE/CLEAN, **all 5 checks green** (backend·frontend·governance·market-data-foundation·research-foundation).
+> They are **merge-ready but NOT merged** — merging shared branches/main is the PM-owned, irreversible action and
+> **no merge authority is recorded**; both branches preserved. Migration 0013 upgrade + 104 backtests-app tests +
+> the authenticated fixture walkthrough were verified on the reviewed heads in Part 23 (study #3 both-take edge 0R +
+> reproduce-digest match; study #4 B-invalidated edge +1.03R). **Data gap (step 2):** no approved XAUUSD **D1/H4/M15**
+> candle release and no approved `is6_xauusd_std_v1` gold-calendar pin exist in the research root (`GUVFX_DATA_ROOT`
+> is set to a real root, but holds no such artefacts); the only approved XAUUSD calendar is the scoped one-day
+> `is6_xauusd_std_scoped_20261124_v1`, which does not match the frozen spec — so the real run (step 3a) is blocked and
+> no eligible/≥30-session dataset exists. **Step 3b built (fallback):** a fail-closed governed runner that takes an
+> **approved dataset reference** (three admitted `guvfx.nas_admission.v1` D1/H4/M15 releases + an approved calendar
+> pin) and runs the frozen study via the UNCHANGED owner-scoped `submit_study` — new `htf_pullback_dataset_api.py`
+> adapter + `run_htf_pullback_from_dataset` command + 17 fixture tests (synthetic admitted dataset in a temp
+> repo-external root; dataset run byte-identical to inline submit; every trust boundary fails closed) + ADR-0146. No
+> new migration, no API view, no UI, no scheduler, no broker authority. **104 backtests-app tests green** (17 new
+> included). Evaluator, queue, UI and `submit_study` untouched. Scheduling + trading off, prospective evaluator idle,
+> EURUSD forward window sealed.
+
 > **2026-12-03 — Strategy Lab XAUUSD HTF pullback / 15-minute-confirmation study (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK;
 > ADR-0144; on `feat/tim-htf-pullback-study`; repository + fixtures only; additive; DARK; PM owns lifecycle).**
 > Additive Strategy Lab study — the generic evaluator, bar flow, and durable queue are untouched (realised-fill

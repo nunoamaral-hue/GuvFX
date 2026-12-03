@@ -2,6 +2,23 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟢 Strategy Lab HTF pullback — approved-dataset run path is DARK; no approved gold history; merge is PM-gated (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 24, 2026-12-03)
+
+- **No approved XAUUSD D1/H4/M15 history and no approved gold-calendar pin.** `GUVFX_DATA_ROOT` is set to a real
+  root, but it holds no admitted `guvfx.nas_admission.v1` XAUUSD **D1/H4/M15** candle releases, and the approved
+  calendar pin store has no `is6_xauusd_std_v1` entry (only the scoped one-day `is6_xauusd_std_scoped_20261124_v1`,
+  which does NOT match the frozen `spec.calendar_id`). So the real gold run (`run_htf_pullback_from_dataset`) FAILS
+  CLOSED today — 0 eligible session-days vs the 30-session intake floor. This is a data/approval gap, not a code
+  bug. Smallest fix: admit + approve one bounded D1/H4/M15 gold slice and an `is6_xauusd_std_v1` pin.
+- **The 240-minute pilot is not candle history.** The XAUUSD 240-min pilot (ADR-0141) is a Sponsor-gated live-bridge
+  *acquisition boundary* producing no offline candles; it is a pipeline check, never verdict evidence.
+- **#743/#744 are merge-ready but NOT merged (PM gate).** Both OPEN, MERGEABLE/CLEAN, all 5 checks green; #744 stacked
+  on #743, #743 targets main. Not merged because merging shared branches/main is PM-owned + irreversible and **no
+  merge authority is recorded**. Do not merge without a recorded PM authorization.
+- **ADR-0146 approved-dataset-reference boundary is Amber, flagged for PM.** The reference shape (three admitted
+  single-TF releases + an out-of-band approved calendar pin) is a new, conservative, operator-only boundary into the
+  governed study; it is DARK and not self-approved.
+
 ## 🟢 Strategy Lab HTF pullback study — fixtures-only; verdict is `insufficient_evidence` by design (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03)
 
 - **No eligible dataset for a verdict.** The study (`backtests/htf_pullback_study.py`, ADR-0144) runs on
