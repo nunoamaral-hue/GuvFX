@@ -1,5 +1,24 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — IN-WINDOW GATE + OFFLINE FIXTURE WRITER (Part 28; REVIEW-ONLY PR, DARK, NOT merged); GOLD RUN STILL BLOCKED ON CALENDAR EVIDENCE + DATA (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 28; ADR-0147)
+**DONE this packet (repository-only, review-only):** the in-window evaluator gate (`[date_from,date_to)` on the 4H setup
+open; `EVALUATOR_REVISION v1→v2`) and the deterministic offline fixture writer (`tim_htf_fixture_writer.py`, UNSIGNED,
+isolated-root, 6 validations, governed-reader round-trip byte-identical). backtests app **129 OK** (HTF 86) + pure writer **18 OK**; finished diff adversarially reviewed (1 confirmed nit fixed: validate-all-before-write + regression test).
+PR on `feat/tim-htf-in-window-gate-and-fixture-writer` — **NOT to be merged on this packet** (review-only). Evaluator
+idle; scheduling/trading off; EURUSD sealed. Closes the two Part-27 "not code-enforced" gaps (gate; and the
+*fixture*-writer half of the NAS-writer gap).
+
+**ONE bounded next action (operator, read-only — no dealing desk):** complete the calendar-evidence handoff
+`docs/TIM_HTF_PULLBACK_CALENDAR_EVIDENCE_HANDOFF.md` — the three facts (XAUUSD.std hours/daily break; 2026-11-26/27
+Thanksgiving exceptions; the actual server offset on warm-up dates **2026-10-29 / 2026-10-30** to resolve EU-DST vs
+US-DST). The broader `is6_xauusd_std_v1` pin stays PENDING until these are verified.
+
+**Remaining for a first real run (all PM/Sponsor/data; out of this packet):** (a) corrected gold-pin from the evidence
+above + PM lifecycle approval + acceptance of the `EVALUATOR_REVISION v2` bump (ADR-0147 Amber); (b) the real
+session-aware **M1→D1/H4/M15 aggregation writer** (the offline writer stages native fixtures; it does NOT aggregate raw
+M1 — that remains uncoded, in the excluded broker-retrieval/NAS scope); (c) broker retrieval of native XAUUSD D1/H4/M15
+for `[2026-10-29 .. ≤2026-11-27]`; (d) admission + signing + NAS publication authority. See HANDOFF Part 28.
+
 ## ★ STRATEGY LAB HTF PULLBACK — STACK LANDED ON MAIN (Part 27); GOLD RUN BLOCKED ON THE CORRECTED CALENDAR + DATA (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 27; ADR-0144/0145/0146)
 **LANDED (repository-only, Sponsor-approved in chat; DARK):** #744→#743-branch (`dd54f500`), #743→main (`505c20dd`),
 #745→main after retarget (merge SHA in Programme Control). Five-checks gate honoured on each exact head vs its base;

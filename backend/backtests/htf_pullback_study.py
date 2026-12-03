@@ -45,7 +45,10 @@ from research.market_data import tim_instrument_registry as _reg
 from research.market_data import tim_session_calendar as _cal
 
 # Bumped whenever this study's computation changes; recorded on every result.
-EVALUATOR_REVISION = "htf-pullback-study-v1"
+# v2 (ADR-0147): opportunity detection now enforces the admissible study interval
+# [date_from 00:00Z, date_to 00:00Z) on the SETUP bar's open instant, so only
+# in-window opportunities are evaluated (pre-window candles still inform via _visible).
+EVALUATOR_REVISION = "htf-pullback-study-v2"
 
 STUDY_ID = "htf_pullback_confirmation_v1"
 GOLD_CALENDAR_ID = "is6_xauusd_std_v1"
@@ -86,8 +89,12 @@ class BundleError(ValueError):
 class HtfPullbackSpec:
     """The frozen study specification. All knobs live here and nowhere else.
 
-    ``date_from``/``date_to`` bound the admissible historical window (the sealed
-    forward window is refused). ``spread_scale`` is the cost-sensitivity
+    ``date_from``/``date_to`` bound the admissible study interval as a half-open
+    UTC range ``[date_from 00:00Z, date_to 00:00Z)``. An H4 setup is EVALUATED iff
+    its bar OPENS inside this interval (enforced in :func:`detect_opportunities`,
+    EVALUATOR_REVISION v2); pre-window warm-up candles still inform the trend and
+    pullback of in-window setups but never create opportunities, and the sealed
+    forward window is refused outright. ``spread_scale`` is the cost-sensitivity
     multiplier applied to ``spread_price`` for a single run (1.0 is the headline;
     the study reruns itself at 0.5/1.0/2.0).
     """
@@ -217,6 +224,20 @@ def _epoch_min(iso: str) -> int:
     return int(d.timestamp()) // 60
 
 
+def _date_midnight_epoch_min(date_str: str) -> int:
+    """Epoch MINUTES at 00:00:00Z of a 'YYYY-MM-DD' UTC date.
+
+    Defines a study-interval boundary. The admissible interval is the half-open
+    ``[date_from 00:00Z, date_to 00:00Z)``; an H4 setup is eligible iff its OPEN
+    instant falls in this interval (see :func:`detect_opportunities`).
+    """
+    try:
+        d = dt.datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=dt.timezone.utc)
+    except Exception:
+        raise StudySpecError("date must be 'YYYY-MM-DD': %r" % (date_str,)) from None
+    return int(d.timestamp()) // 60
+
+
 def _parse_candles(rows, label: str) -> list[Candle]:
     out: list[Candle] = []
     prev_open = None
@@ -282,8 +303,20 @@ class Opportunity:
 
 def detect_opportunities(h4: list[Candle], daily: list[Candle], cal: dict, spec: HtfPullbackSpec) -> list[Opportunity]:
     opps: list[Opportunity] = []
+    # Admissible study interval (half-open, UTC): a setup is eligible iff its bar
+    # OPENS at or after date_from 00:00Z and strictly before date_to 00:00Z.
+    window_from_min = _date_midnight_epoch_min(spec.date_from)
+    window_to_min = _date_midnight_epoch_min(spec.date_to)
     for i, sb in enumerate(h4):
         if not sb.complete:
+            continue
+        # In-window gate (ADR-0147): only setup bars whose OPEN instant lies within
+        # [date_from 00:00Z, date_to 00:00Z) create opportunities. Pre-window and
+        # post-window bars are still visible to _visible() so they inform the trend /
+        # pullback of in-window setups, but they never become opportunities themselves.
+        # This makes "only in-window opportunities are evaluated" a code invariant
+        # instead of a property the candle bundle's boundaries had to establish.
+        if not (window_from_min <= sb.open_min < window_to_min):
             continue
         # Setups form only during live sessions: a setup bar on a fully-closed day
         # (weekend / holiday) is not a real opportunity and must not pad the
@@ -708,6 +741,8 @@ def _assumptions(spec: HtfPullbackSpec) -> list:
         "intra-candle (target and stop both in range) resolved pessimistically as a stop",
         "PnL reported in R-multiples; no account balance, lot size, or money figure is modelled",
         "point-in-time replay: only complete, closed candles are visible; gold session calendar gates entry",
+        f"only setups whose 4H bar opens within [{spec.date_from} 00:00Z, {spec.date_to} 00:00Z) are "
+        "evaluated; warm-up candles outside that interval inform the setup but create no opportunity",
     ]
 
 

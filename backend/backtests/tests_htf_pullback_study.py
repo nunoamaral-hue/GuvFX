@@ -426,3 +426,164 @@ class DurableStudyTests(TestCase):
                     "date_from": "2026-11-02", "date_to": "2026-11-28", "stop_mult": "x"}
         with self.assertRaises(api.StudyValidationError):
             api.submit_study(self.user, spec=bad_spec, bundle=self.bundle, idempotency_key="k7")
+
+
+# ---------------------------------------------------------------------------
+# In-window gate (ADR-0147, EVALUATOR_REVISION v2).
+#
+# The evaluator admits a setup iff its 4H bar OPENS inside the half-open UTC
+# interval [date_from 00:00Z, date_to 00:00Z). Pre-window warm-up candles still
+# inform the trend / pullback of in-window setups (via point-in-time _visible)
+# but never create opportunities. These tests pin, directly per the packet:
+#   * the gate itself (same bundle, only the window boundary differs);
+#   * both boundaries -- lower inclusive (date_from), upper exclusive (date_to);
+#   * warm-up candles inform an in-window setup without being opportunities;
+#   * a window-end setup with a truncated H4 exit tail is carried UNRESOLVED
+#     through to the report (excluded from expectancy, surfaced in limitations);
+#   * the v2 revision is stamped and reproduction stays byte-stable.
+# The sealed-forward refusal and the M15-trigger / H4-exit mechanics are pinned
+# by SealedWindowTests and SetupDetection/EdgeMechanism/TradeSimulation above and
+# are not weakened here. All fixture times are in-session under the gold calendar
+# (probed: Athens +2h through November; the 20:00Z 4H bar is the daily break).
+# ---------------------------------------------------------------------------
+def _gold_cal():
+    return S.load_gold_calendar(S.GOLD_CALENDAR_ID)
+
+
+def _gate_detect(bundle, spec):
+    """detect_opportunities over a parsed bundle + the pinned gold calendar."""
+    daily = S._parse_candles(bundle["D"], "D")
+    h4 = S._parse_candles(bundle["H4"], "H4")
+    return S.detect_opportunities(h4, daily, _gold_cal(), spec)
+
+
+def _setup_open_times(opps):
+    return {o.setup_bar.open_time for o in opps}
+
+
+def _warmup_daily():
+    """Warm-up daily UP-trend shared by the gate fixtures (Fri/Mon/Tue; each
+    closes before the 4H decisions that read it). Closes ascend -> UP at every
+    decision; the last daily open is the retracement-guard reference."""
+    return [
+        F.d1("2026-11-06", 1898, 1906, 1894, 1900),  # Fri (closes 11-07T00:00Z)
+        F.d1("2026-11-09", 1902, 1912, 1899, 1910),  # Mon (closes 11-10T00:00Z): 1910 > 1900 -> UP
+        F.d1("2026-11-10", 1908, 1922, 1905, 1920),  # Tue (closes 11-11T00:00Z): 1920 > 1910 -> UP
+    ]
+
+
+def _prewindow_and_inwindow_bundle():
+    """A valid UP setup whose 4H bar OPENS pre-window (Tue 2026-11-10T12:00Z) and
+    a second valid setup IN-window (Wed 2026-11-11T08:00Z) whose 2-bar pullback run
+    REUSES the pre-window bar. Only the window boundary tells the two apart."""
+    H4 = [
+        F.h4("2026-11-10T08:00:00Z", 1922, 1924, 1915, 1916),  # pre-window pullback #1 (down)
+        F.h4("2026-11-10T12:00:00Z", 1917, 1919, 1910, 1912),  # pre-window WOULD-BE setup (down; close 1912 > open-ref 1902)
+        F.h4("2026-11-11T08:00:00Z", 1918, 1922, 1913, 1914),  # in-window setup; run = [11-10T12:00Z, this] both down
+        F.h4("2026-11-11T12:00:00Z", 1914, 1930, 1913, 1929),  # up bar (not a setup) + variant-A exit
+        F.h4("2026-11-11T16:00:00Z", 1929, 1938, 1927, 1936),  # up bar + further exit
+    ]
+    return F.bundle(_warmup_daily(), H4, [])
+
+
+class InWindowGateTests(SimpleTestCase):
+    def test_prewindow_setup_excluded_only_by_window_boundary(self):
+        b = _prewindow_and_inwindow_bundle()
+        # NARROW window = Wed 11-11 only: the pre-window Tue setup is gated out;
+        # the in-window Wed setup remains.
+        narrow = S.HtfPullbackSpec(date_from="2026-11-11", date_to="2026-11-12")
+        self.assertEqual(_setup_open_times(_gate_detect(b, narrow)), {"2026-11-11T08:00:00Z"})
+        # WIDE window = Tue+Wed: SAME bundle, only the lower bound moved, so the
+        # pre-window setup is now admitted. Proves the exclusion is the gate -- not
+        # setup invalidity and not missing history.
+        wide = S.HtfPullbackSpec(date_from="2026-11-10", date_to="2026-11-12")
+        self.assertEqual(
+            _setup_open_times(_gate_detect(b, wide)),
+            {"2026-11-10T12:00:00Z", "2026-11-11T08:00:00Z"},
+        )
+
+    def test_prewindow_candles_inform_inwindow_setup_without_being_opportunities(self):
+        b = _prewindow_and_inwindow_bundle()
+        narrow = S.HtfPullbackSpec(date_from="2026-11-11", date_to="2026-11-12")
+        # Warm-up present: the Wed setup forms (its pullback run includes the Tue
+        # 11-10T12:00Z bar) -> exactly one in-window opportunity.
+        self.assertEqual(len(_gate_detect(b, narrow)), 1)
+        # Drop ONLY the pre-window 4H warm-up (keep the warm-up daily): the Wed
+        # setup can no longer assemble a 2-bar pullback run -> zero opportunities.
+        # So the pre-window 4H bars INFORMED the in-window setup yet were never
+        # opportunities themselves.
+        stripped = F.bundle(
+            b["D"], [c for c in b["H4"] if not c["open_time"].startswith("2026-11-10")], []
+        )
+        self.assertEqual(len(_gate_detect(stripped, narrow)), 0)
+
+    def test_window_lower_bound_is_inclusive(self):
+        # A valid setup whose 4H bar opens EXACTLY at date_from 00:00Z is admitted.
+        H4 = [
+            F.h4("2026-11-10T16:00:00Z", 1922, 1924, 1915, 1916),  # pullback #1 (down)
+            F.h4("2026-11-11T00:00:00Z", 1917, 1919, 1911, 1913),  # setup opens AT date_from 00:00Z (down)
+            F.h4("2026-11-11T04:00:00Z", 1913, 1930, 1912, 1929),  # up exit bar (not a setup)
+        ]
+        b = F.bundle(_warmup_daily(), H4, [])
+        incl = S.HtfPullbackSpec(date_from="2026-11-11", date_to="2026-11-12")
+        self.assertEqual(_setup_open_times(_gate_detect(b, incl)), {"2026-11-11T00:00:00Z"})
+        # Move the lower bound forward one day: the same bar is now pre-window and
+        # drops out -> the admitted boundary is exactly date_from 00:00Z, inclusive.
+        after = S.HtfPullbackSpec(date_from="2026-11-12", date_to="2026-11-13")
+        self.assertEqual(_gate_detect(b, after), [])
+
+    def test_window_upper_bound_is_exclusive(self):
+        # A valid setup whose 4H bar opens EXACTLY at date_to 00:00Z is refused.
+        D = [
+            F.d1("2026-11-09", 1902, 1912, 1899, 1910),
+            F.d1("2026-11-10", 1908, 1922, 1905, 1920),  # closes 11-11T00:00Z
+            F.d1("2026-11-11", 1912, 1930, 1909, 1928),  # closes 11-12T00:00Z: 1928 > 1920 -> UP
+        ]
+        H4 = [
+            F.h4("2026-11-11T16:00:00Z", 1922, 1924, 1915, 1916),  # pullback #1 (down)
+            F.h4("2026-11-12T00:00:00Z", 1917, 1919, 1911, 1913),  # setup opens AT date_to 00:00Z (down)
+        ]
+        b = F.bundle(D, H4, [])
+        excl = S.HtfPullbackSpec(date_from="2026-11-11", date_to="2026-11-12")
+        self.assertEqual(_gate_detect(b, excl), [])  # 11-12T00:00Z == date_to -> excluded
+        # Extend date_to past it: the same bar is admitted -> the upper bound is the
+        # exclusive date_to 00:00Z boundary.
+        past = S.HtfPullbackSpec(date_from="2026-11-11", date_to="2026-11-13")
+        self.assertEqual(_setup_open_times(_gate_detect(b, past)), {"2026-11-12T00:00:00Z"})
+
+    def test_window_end_setup_unresolved_carried_to_report(self):
+        # A setup near the window end whose H4 exit tail is truncated (fewer than
+        # max_hold_bars 4H candles after entry) is carried as UNRESOLVED: excluded
+        # from expectancy (never scored win/loss) and surfaced in data_limitations.
+        H4 = [
+            F.h4("2026-11-10T16:00:00Z", 1922, 1924, 1915, 1916),  # pullback #1 (down)
+            F.h4("2026-11-11T00:00:00Z", 1917, 1919, 1911, 1913),  # in-window setup (down)
+            F.h4("2026-11-11T04:00:00Z", 1913, 1916, 1912, 1915),  # the ONLY exit candle (<6) -> UNRESOLVED
+        ]
+        b = F.bundle(_warmup_daily(), H4, [])
+        spec = S.HtfPullbackSpec(date_from="2026-11-11", date_to="2026-11-12")
+        res = S.evaluate_study(spec, b)
+        self.assertEqual(res.opportunities, 1)
+        self.assertEqual(res.variant_a["unresolved"], 1)
+        self.assertEqual(res.variant_a["trades_taken"], 0)  # unresolved -> not scored
+        self.assertTrue(
+            any("ran out of exit candles" in str(x) for x in res.data_limitations),
+            res.data_limitations,
+        )
+
+    def test_evaluator_revision_v2_stamped_and_reproducible(self):
+        b = _prewindow_and_inwindow_bundle()
+        spec = S.HtfPullbackSpec(date_from="2026-11-11", date_to="2026-11-12")
+        r1 = S.evaluate_study(spec, b)
+        r2 = S.evaluate_study(spec, b)
+        self.assertEqual(r1.evaluator_revision, "htf-pullback-study-v2")
+        self.assertEqual(r1.evaluator_revision, S.EVALUATOR_REVISION)
+        # The revision is hashed into the result core, so a stable revision keeps
+        # reproduction byte-identical across runs.
+        self.assertEqual(r1.result_digest, r2.result_digest)
+        # The admissible interval is stated, with the spec's own bounds, in the
+        # recorded assumptions -> the window gate is auditable from the result.
+        self.assertTrue(
+            any("[2026-11-11 00:00Z, 2026-11-12 00:00Z)" in str(x) for x in r1.tested_assumptions),
+            r1.tested_assumptions,
+        )

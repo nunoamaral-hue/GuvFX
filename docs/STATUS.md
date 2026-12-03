@@ -1,5 +1,28 @@
 # GuvFX — Project Status
 
+> **2026-12-03 — Strategy Lab HTF pullback Part 28: in-window evaluator gate + deterministic offline fixture writer
+> (REVIEW-ONLY PR on `feat/tim-htf-in-window-gate-and-fixture-writer`; DARK; NOT merged; evaluator idle; trading/
+> scheduling off; EURUSD forward window sealed) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 28; ADR-0147).**
+> Closes the two correctness gaps the Part-27 handoff flagged. **(1) In-window gate:** `detect_opportunities` now admits
+> a setup IFF its 4H setup bar OPENS in `[date_from 00:00Z, date_to 00:00Z)` (lower incl / upper excl); warm-up candles
+> outside the interval still inform trend/pullback via `_visible` but create no opportunity; window-end truncated-tail
+> setups stay `UNRESOLVED` and surface in `data_limitations`. `EVALUATOR_REVISION` bumped `v1→v2` (hashed into
+> `result_digest`); shipped in-window fixtures are a gate NO-OP (counts/metrics unchanged, only the revision stamp →
+> digests move; no test asserts a hard-coded digest). **(2) Offline writer** (`research/market_data/tim_htf_fixture_writer.py`,
+> pure, no-DB): stages per-TF `guvfx.nas_admission.v1` admitted releases under an isolated `synthetic_data_root` only,
+> runs the six admission validations fail-closed (symbol, timeframe label+duration, session alignment, calendar digest,
+> coverage, file hashes), and emits UNSIGNED signing inputs (per-release `manifest_digest` + a CANDIDATE pin) — NO
+> signature/receipt/publication. The governed reader reproduces the inline study BYTE-IDENTICALLY from writer-staged
+> releases (`input_digest`+`result_digest`), proven in a Django round-trip. **Tests:** backtests HTF modules **86 OK**
+> (+6 gate, +2 round-trip; full `backtests` app 129 OK); pure writer **18 OK**. The finished diff was adversarially
+> reviewed (5 dimensions → adversarial verify); the one confirmed finding (an overstated fail-closed/atomicity docstring)
+> is fixed — the writer now validates every slot BEFORE any write (+ a regression test). **STILL fail-closed for real
+> gold:** the broader `is6_xauusd_std_v1`
+> pin stays PENDING on the read-only operator calendar-evidence handoff (XAUUSD.std hours/break; 26–27 Nov exceptions;
+> warm-up-date 10-29/10-30 server offset resolving EU-DST vs US-DST) — `docs/TIM_HTF_PULLBACK_CALENDAR_EVIDENCE_HANDOFF.md`.
+> The real session-aware M1→D1/H4/M15 *aggregation* writer + broker retrieval + admission/signing/NAS remain OUT of scope.
+> No merge, no deployment this packet.**
+
 > **2026-12-03 — Strategy Lab HTF pullback Part 27: gold study stack LANDED on main (repository-only merges,
 > Sponsor-approved in chat; DARK; evaluator idle; trading/scheduling off; EURUSD forward window sealed)
 > (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 27; ADR-0144/0145/0146).**

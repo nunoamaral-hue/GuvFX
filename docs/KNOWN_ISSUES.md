@@ -2,11 +2,26 @@
 
 List active problems with reproduction steps and workarounds.
 
-## 🟠 Strategy Lab HTF pullback Part 27 — the gold study stack LANDED on main, but two correctness properties are NOT code-enforced (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03)
+## 🟢 Strategy Lab HTF pullback Part 28 — the in-window gate is RESOLVED; the NAS-writer gap is PARTIALLY closed (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03; ADR-0147; review-only, NOT merged)
+
+Addresses the Part-27 section immediately below. On the review-only branch
+`feat/tim-htf-in-window-gate-and-fixture-writer` (NOT merged this packet):
+- **RESOLVED — in-window gate.** `detect_opportunities` now enforces `date_from ≤ sb.open < date_to` on the 4H setup
+  bar's open; pre-window setups can no longer be silently evaluated. `EVALUATOR_REVISION v1→v2` (re-digests results).
+  Boundaries + warm-up-informs + window-end UNRESOLVED pinned by `InWindowGateTests` (6 tests).
+- **PARTIAL — NAS writer.** A deterministic offline *fixture* writer now exists
+  (`research/market_data/tim_htf_fixture_writer.py`): it stages native D1/H4/M15 `guvfx.nas_admission.v1` releases the
+  governed reader reproduces byte-identically, runs the six admission validations, and emits UNSIGNED signing inputs. It
+  does **NOT** aggregate raw M1→D1/H4/M15, sign, admit, or publish — the real session-aware aggregation writer + signing
+  + NAS publication remain uncoded and in the excluded broker-retrieval/NAS scope. See the two bullets below for the
+  residual gap.
+
+## 🟠 Strategy Lab HTF pullback Part 27 — the gold study stack LANDED on main, but two correctness properties are NOT code-enforced (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03) — SEE Part-28 RESOLUTION ABOVE
 
 Stack merged to main (repository-only, Sponsor-approved): #744→#743-branch `dd54f500`, #743→main `505c20dd`,
 #745→main after retarget (SHA in Programme Control). DARK; evaluator idle. The Part-26 offset finding below still
-blocks the broader gold pin. Two additional sharp edges confirmed from the merged code:
+blocks the broader gold pin. Two additional sharp edges confirmed from the merged code (the FIRST is now resolved on
+the Part-28 review branch; the SECOND is only partially closed — see above):
 
 - **"Only in-window opportunities are evaluated" is NOT code-enforced.** Neither `htf_pullback_study.evaluate_study`
   nor the #745 adapter `htf_pullback_dataset_api.load_approved_bundle` slices candles by `spec.date_from/date_to`;

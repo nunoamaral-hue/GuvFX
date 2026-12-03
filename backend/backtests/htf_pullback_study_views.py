@@ -32,7 +32,7 @@ from backtests.htf_pullback_study_api import (
     submit_study,
 )
 
-# Invariants of the dedicated evaluator (htf-pullback-study-v1): every fill is
+# Invariants of the dedicated evaluator (htf-pullback-study-v2): every fill is
 # modelled from candles and carries a simulated half-spread. Surfaced on every
 # response so a reader can never mistake a simulated result for an observed one.
 _FILL_SOURCE = "simulated_from_candles"

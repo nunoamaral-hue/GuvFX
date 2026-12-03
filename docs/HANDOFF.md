@@ -1,5 +1,71 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-03 — Strategy Lab HTF pullback Part 28: in-window evaluator gate + deterministic offline fixture writer (REVIEW-ONLY PR, DARK, NOT merged) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0147; evaluator idle)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P28
+Packet ID:  GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 28)
+Status: PASS (review-only; no merge, no deployment, no signing/admission/publication this packet)
+
+Initial branch/HEAD/status: feat/tim-htf-in-window-gate-and-fixture-writer @ main 22d3a3e2 (clean base); work uncommitted at start.
+Convergence base: main 22d3a3e2 (Part-27 landed gold stack).
+Convergence branch: feat/tim-htf-in-window-gate-and-fixture-writer.
+Preservation cherry-pick commit: None (new branch; no history rewrite).
+Governance commit: the single Part-28 commit on the branch (SHA recorded in the PR + Programme Control).
+Files added:
+  * research/market_data/tim_htf_fixture_writer.py  (deterministic offline fixture writer)
+  * tests/test_tim_htf_fixture_writer.py            (17 pure no-DB tests)
+  * docs/architecture/ADR-0147-htf-pullback-in-window-gate-and-fixture-writer.md
+  * docs/TIM_HTF_PULLBACK_CALENDAR_EVIDENCE_HANDOFF.md (read-only operator evidence request)
+Files modified:
+  * backend/backtests/htf_pullback_study.py          (in-window gate + EVALUATOR_REVISION v1->v2 + docstring/assumption)
+  * backend/backtests/htf_pullback_study_views.py     (stale 'v1' comment label -> 'v2'; no behaviour change)
+  * backend/backtests/tests_htf_pullback_study.py     (+InWindowGateTests, 6 tests)
+  * backend/backtests/tests_htf_pullback_dataset.py   (+HtfPullbackFixtureWriterRoundTripTests, 2 tests + writer import)
+  * docs/STATUS.md, docs/NEXT.md, docs/KNOWN_ISSUES.md (Part-28 entries)
+Exact ignored local .claude files: None touched.
+Original draft hash verification: N/A (no convergence/draft import this packet).
+Scoped rules verification: read architecture.md (frozen-study edit via ADR + re-digest; writer is a new module, additive, no infra), data.md (fixtures only; synthetic_data_root isolated; raw immutability N/A), research.md (no promotion; reproducibility preserved), evidence.md (exact commands + results below), security.md (value-blind; no secrets), handoff.md (this block), notion.md (append evidence only; lifecycle PM-owned).
+Secret-scan result: no secrets added; all emitted records value-blind (ids/digests/counts/timeframe labels only).
+Unit-test result:
+  * backend: `backtests.tests_htf_pullback_study backtests.tests_htf_pullback_study_views backtests.tests_htf_pullback_dataset` -> 86 OK (6.1s) [+6 gate, +2 round-trip]; full `backtests` app -> 129 OK (12.5s).
+  * pure:    `tests/test_tim_htf_fixture_writer.py` -> 18 OK [+1 validation-atomicity regression after review].
+Adversarial review: 5-dimension workflow + adversarial verify over the finished diff; 1 CONFIRMED finding (nit: overstated fail-closed/atomicity docstring) -> FIXED (validate every slot before any write; regression test added). Other 4 dimensions clean.
+Make governance-check result: N/A (no governance-check target invoked; scoped rules read manually, above).
+Make check result: FAILED with 4 failures — ALL pre-existing and PROVEN unrelated to this packet via a negative control (RULE 11): with the Part-28 tracked changes stashed, the identical 4 failures reproduced. (1) core.tests_adr_governance.test_no_new_duplicate_adr_numbers — driven by untracked duplicate ADR files in the working tree (`ADR-00xx .. N.md`), none of them ADR-0147 (which is unique); (2) trade_copier.emitter.tests_bundle — untracked `deploy/copier-emitter/oneshot_attest_task_template 2.xml` duplicate; (3+4) hosted_workspace.tests_observer_attach CIM controls — macOS platform artifact (CIM/WMI enumeration returns set() not None off-Windows). None touch the backtests/research code this packet changes. The authoritative checks for this change are green: full `backtests` app 129 OK; pure writer 18 OK. The untracked duplicates were NOT deleted (out of scope; not this packet's files; no silent deletions).
+Evidence/privacy validation: value-blind asserted by tests (no raw price in manifests, signing inputs, provenance, or operator output).
+Commit identity/message validation: conventional commit; Co-Authored-By trailer; branch feat/<slug>.
+Final branch/HEAD/status: feat/tim-htf-in-window-gate-and-fixture-writer (SHA in PR + Programme Control); NOT merged.
+Flow A ref unchanged: Yes (main untouched).
+Branch pushed: Yes (for the review-only PR).
+
+Commands executed:
+  * cd backend && .venv/bin/python manage.py test backtests.tests_htf_pullback_study[.InWindowGateTests] backtests.tests_htf_pullback_study_views backtests.tests_htf_pullback_dataset[.HtfPullbackFixtureWriterRoundTripTests]
+  * backend/.venv/bin/python tests/test_tim_htf_fixture_writer.py
+  * read-only probes of is_in_session / utc_offset_rules on the gold + EURUSD candidate calendars (no mutation).
+
+Verified facts:
+  * In-window gate admits a setup IFF its 4H bar opens in [date_from 00:00Z, date_to 00:00Z) (lower incl, upper excl); warm-up candles outside inform but create no opportunity; window-end truncated-tail setup -> UNRESOLVED in data_limitations. (InWindowGateTests, 6/6.)
+  * EVALUATOR_REVISION v1->v2; shipped in-window fixtures unchanged in counts/metrics (gate no-op) — only the revision stamp -> result_digest moves; no test asserts a hard-coded digest.
+  * Offline writer stages per-TF guvfx.nas_admission.v1 releases under synthetic_data_root ONLY; six validations fail-closed; UNSIGNED signing inputs + CANDIDATE pin; value-blind; deterministic. (17/17.)
+  * Governed reader reproduces the inline study BYTE-IDENTICALLY (input_digest+result_digest) from writer-staged releases; two independent stagings reproduce each other. (round-trip 2/2.)
+  * Calendar offset discrepancy confirmed from committed bytes: candidate gold is6_xauusd_std_v1 = EU-DST fall-back 2026-10-25T01:00Z; IS6 #50 (is6_eurusd_std_v1) = US-DST fall-back 2026-11-01T06:00Z; band [2026-10-25T01:00Z, 2026-11-01T06:00Z); pilot entries +2 under both; warm-up 2026-10-29/30 inside the band.
+
+Assumptions made:
+  * The signer binds manifest_digest = sha256(canonical admission-manifest bytes); the writer emits exactly those bytes + that digest (UNSIGNED). The full v3 release-manifest/signing envelope and the M1->D1/H4/M15 bridge are out of scope and NOT fabricated.
+  * native_xauusd_study_fixture() mirrors the shipped uptrend fixture geometry (all-complete); the round-trip feeds identical candles to inline + dataset paths so equality is a true reproduction proof.
+
+Deviations from packet: None. (One in-scope consequential edit: the stale 'v1' label comment in htf_pullback_study_views.py updated to 'v2' — called out above, no behaviour change.)
+Amber decisions proposed: EVALUATOR_REVISION v1->v2 is a frozen-study version bump that re-digests every HTF result — recorded in ADR-0147 for an explicit PM decision; not self-approved.
+Red decisions requiring Nuno: none actioned. No merge, no calendar approval, no broker retrieval, no signing, no admission receipt, no NAS publication, no deployment (all explicitly out of scope / require approval).
+Risks discovered: the offline writer stages native fixtures but does NOT aggregate raw M1 -> the real session-aware aggregation writer remains uncoded (residual NAS-writer gap, KNOWN_ISSUES). DuckDB parquet bytes are not asserted stable cross-process; determinism is anchored on the content_digest + manifest_digest, not raw parquet bytes.
+Out-of-scope access performed: No.
+Rollback/recovery: review-only branch; main untouched; nothing deployed. Reverting = delete the branch / close the PR unmerged.
+Recommended next packet: complete the read-only operator calendar-evidence handoff (XAUUSD.std hours/break; 26-27 Nov exceptions; 2026-10-29/30 server offset) to unblock the corrected gold pin; everything downstream (aggregation writer, retrieval, admission/signing/NAS) follows PM approval.
+```
+
 ## 2026-12-03 — Strategy Lab HTF pullback Part 27: gold study stack LANDED on main (repository-only merges, Sponsor-approved in chat), re-verified on resulting main; calendar + bounds + admission reconciled (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0144/0145/0146; DARK; evaluator idle)
 
 ```

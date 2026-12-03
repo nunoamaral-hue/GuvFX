@@ -35,6 +35,7 @@ from backtests.htf_pullback_fixtures import uptrend_pullback_with_trigger
 from backtests.models import HtfPullbackStudy
 from backtests.strategy_lab import SealedWindowError
 from research.market_data import config as cfg
+from research.market_data import tim_htf_fixture_writer as writer
 from research.market_data import tim_session_calendar as CAL
 
 User = get_user_model()
@@ -368,3 +369,83 @@ class HtfPullbackDatasetTests(TestCase):
         # Value-blind: no raw price appears in operator output.
         for c in self.bundle["H4"]:
             self.assertNotIn(str(c["high"]), text)
+
+
+class HtfPullbackFixtureWriterRoundTripTests(TestCase):
+    """The deterministic offline writer (ADR-0147) stages admitted releases the GOVERNED reader
+    reproduces the inline study from, once the (writer-staged) calendar pin is admitted. This is the
+    Django half of the writer's proof; the pure writer validations live in
+    ``tests/test_tim_htf_fixture_writer.py``. Review-only: the writer signs nothing, publishes
+    nothing, and the pin it emits is a CANDIDATE — the APPROVED pin here is the admission step the
+    test performs to prove reproduction."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            username="fw-owner", email="fw-owner@localhost.test", password="x"
+        )
+        cls.gold = s.load_gold_calendar(s.GOLD_CALENDAR_ID)
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="guvfx-fw-root-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        # Native XAUUSD fixture staged by the writer (all-complete, in the default window).
+        self.fixture = writer.native_xauusd_study_fixture()
+        self.candles_by_tf = {k: self.fixture[k] for k in ("D", "H4", "M15")}
+
+    def _env(self) -> dict:
+        return {cfg.ENV_DATA_ROOT: str(self.root)}
+
+    def test_writer_releases_reproduce_the_inline_study(self):
+        out = writer.write_fixture_release_set(
+            self.root, calendar=self.gold, candles_by_tf=self.candles_by_tf, symbol="XAUUSD"
+        )
+        # Admission step (out of the writer's scope): approve the writer's candidate calendar pin.
+        pinstore = self.root / "approved.pinstore.json"
+        _write_pinstore(pinstore, self.gold)
+
+        inline = api.submit_study(
+            self.user, spec=s.HtfPullbackSpec(), bundle=self.fixture,
+            idempotency_key="fw-inline", calendar=self.gold,
+        )
+        study, prov = ds.submit_study_from_dataset(
+            self.user, dataset_ref=out["dataset_ref"], calendar_pinstore_path=pinstore,
+            idempotency_key="fw-dataset", environ=self._env(),
+        )
+        # Same candles + same calendar, read back through the governed reader -> identical study.
+        self.assertEqual(study.input_digest, inline.input_digest)
+        self.assertEqual(study.result_digest, inline.result_digest)
+        self.assertEqual(study.verdict, s.VERDICT_INSUFFICIENT)
+        self.assertEqual(study.calendar_id, s.GOLD_CALENDAR_ID)
+        self.assertEqual(study.calendar_digest, out["calendar_digest"])
+        self.assertEqual(study.owner_id, self.user.id)
+        # The reader consumed exactly the writer's dataset_ref.
+        self.assertEqual(prov["releases"], out["dataset_ref"])
+        # Value-blind end to end: no raw price in provenance.
+        blob = json.dumps(prov)
+        for c in self.candles_by_tf["H4"]:
+            self.assertNotIn(str(c["open"]), blob)
+
+    def test_writer_releases_reproduce_each_other(self):
+        # Determinism across the full governed path: two independently staged release sets yield
+        # the same study (same content -> same input_digest / result_digest).
+        out1 = writer.write_fixture_release_set(
+            self.root, calendar=self.gold, candles_by_tf=self.candles_by_tf
+        )
+        root2 = Path(tempfile.mkdtemp(prefix="guvfx-fw-root2-"))
+        self.addCleanup(shutil.rmtree, root2, ignore_errors=True)
+        out2 = writer.write_fixture_release_set(
+            root2, calendar=self.gold, candles_by_tf=self.candles_by_tf
+        )
+        pin = self.root / "p.json"
+        _write_pinstore(pin, self.gold)
+        a, _ = ds.submit_study_from_dataset(
+            self.user, dataset_ref=out1["dataset_ref"], calendar_pinstore_path=pin,
+            idempotency_key="fw-det-a", environ={cfg.ENV_DATA_ROOT: str(self.root)},
+        )
+        b, _ = ds.submit_study_from_dataset(
+            self.user, dataset_ref=out2["dataset_ref"], calendar_pinstore_path=pin,
+            idempotency_key="fw-det-b", environ={cfg.ENV_DATA_ROOT: str(root2)},
+        )
+        self.assertEqual(a.input_digest, b.input_digest)
+        self.assertEqual(a.result_digest, b.result_digest)
