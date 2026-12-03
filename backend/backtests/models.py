@@ -1142,3 +1142,67 @@ class RealisedFillStudy(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("RealisedFillStudy records are immutable and cannot be deleted.")
+
+
+class HtfPullbackStudy(models.Model):
+    """Durable, owner-scoped XAUUSD HTF-pullback study (GuvFX-TIM, ADR-0144).
+
+    Immutable record of one run of the frozen "does a 15-minute confirmation
+    improve entry on 4-hour XAUUSD pullback opportunities?" study. Stores the
+    frozen spec digest, the candle-bundle input digest, the result digest and
+    verdict, both entry variants' metrics, the paired per-opportunity edge, cost
+    sensitivity, the coverage report, and the EXACT ``input_ref`` preimage
+    ({spec, bundle}) retained verbatim so a cold reader can REPRODUCE the run
+    (recompute, not merely copy-verify). Retry-safe per owner via
+    (owner, idempotency_key): the same request returns the same study; the same
+    key with a DIFFERENT input is a conflict (enforced in the service). PnL is in
+    R-multiples; simulated spreads/fills are labelled in the stored metrics.
+    """
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="htf_pullback_studies"
+    )
+    idempotency_key = models.CharField(max_length=128)
+    symbol = models.CharField(max_length=32, default="XAUUSD")
+
+    verdict = models.CharField(max_length=32, choices=LabVerdict.choices)
+    spec_digest = models.CharField(max_length=64)
+    input_digest = models.CharField(max_length=64, help_text="sha256 of the canonical candle bundle (immutable ref).")
+    result_digest = models.CharField(max_length=64)
+    calendar_id = models.CharField(max_length=64, default="")
+    calendar_digest = models.CharField(max_length=64, default="")
+    evaluator_revision = models.CharField(max_length=64, blank=True, default="")
+
+    opportunities = models.IntegerField(default=0)
+    sessions_covered = models.IntegerField(default=0)
+    edge_per_opportunity_R = models.FloatField(default=0.0)
+
+    variant_a = models.JSONField(default=dict, blank=True)
+    variant_b = models.JSONField(default=dict, blank=True)
+    cost_sensitivity = models.JSONField(default=dict, blank=True)
+    tested_assumptions = models.JSONField(default=list, blank=True)
+    data_limitations = models.JSONField(default=list, blank=True)
+    coverage_report = models.JSONField(default=dict, blank=True)
+    summary_text = models.TextField(blank=True, default="")
+
+    # The exact digest preimage ({spec, bundle}) the input_digest is taken over,
+    # retained verbatim so the study can be REPRODUCED (recomputed) from a cold read.
+    input_ref = models.JSONField(default=dict, blank=True, help_text="Exact {spec, bundle} preimage; resolves the immutable input reference.")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "idempotency_key"], name="hps_owner_idem_uniq"),
+        ]
+        indexes = [models.Index(fields=["owner", "created_at"], name="hps_owner_created_idx")]
+
+    def __str__(self) -> str:
+        return f"HtfPullbackStudy #{self.pk} | owner={self.owner_id} | {self.verdict}"
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("HtfPullbackStudy records are immutable and cannot be updated.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("HtfPullbackStudy records are immutable and cannot be deleted.")

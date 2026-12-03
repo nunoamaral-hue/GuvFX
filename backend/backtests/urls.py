@@ -3,6 +3,12 @@ from rest_framework.routers import DefaultRouter
 
 from . import strategy_lab_views as lab
 from .realised_fill_study_views import RealisedFillStudyDetailView, RealisedFillStudySubmitView
+from .htf_pullback_study_views import (
+    HtfPullbackStudyDetailView,
+    HtfPullbackStudyFixturesView,
+    HtfPullbackStudyReproduceView,
+    HtfPullbackStudySubmitView,
+)
 from .views import (
     BacktestConfigViewSet,
     BacktestJobArtifactsView,
@@ -191,6 +197,27 @@ urlpatterns = [
         "realised-fill-studies/<int:study_id>/",
         RealisedFillStudyDetailView.as_view(),
         name="realised-fill-study-detail",
+    ),
+    # Durable HTF-pullback Study API (GuvFX-TIM, ADR-0144 follow-up).
+    path(
+        "htf-pullback-studies/",
+        HtfPullbackStudySubmitView.as_view(),
+        name="htf-pullback-study-submit",
+    ),
+    path(
+        "htf-pullback-studies/fixtures/",
+        HtfPullbackStudyFixturesView.as_view(),
+        name="htf-pullback-study-fixtures",
+    ),
+    path(
+        "htf-pullback-studies/<int:study_id>/",
+        HtfPullbackStudyDetailView.as_view(),
+        name="htf-pullback-study-detail",
+    ),
+    path(
+        "htf-pullback-studies/<int:study_id>/reproduce/",
+        HtfPullbackStudyReproduceView.as_view(),
+        name="htf-pullback-study-reproduce",
     ),
 ]
 

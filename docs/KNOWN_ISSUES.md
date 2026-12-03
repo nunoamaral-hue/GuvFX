@@ -2,6 +2,42 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟢 Strategy Lab HTF pullback study — UI + dedicated endpoints (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK UI follow-up, ADR-0145, 2026-12-03)
+
+- **UI submits whitelisted SYNTHETIC fixtures only — no market-data path.** The HTF panel on
+  `/analytics/strategy-lab` can submit only the two in-code fixtures the endpoint whitelists
+  (`htf_pullback_study_views._FIXTURES`); there is no field by which the UI supplies a real dataset, a
+  calendar, or a date range. This is deliberate (the study is fixtures-only until an approved untouched
+  dataset exists). The verdict is therefore always `insufficient_evidence` from the UI by design.
+- **Dedicated endpoints, NOT the generic queue (decision now recorded).** `submit → run → reopen →
+  reproduce` is served by `htf_pullback_study_views.py` over the ADR-0144 service API, parallel to the
+  generic `StrategyLabJob` flow, which is untouched. `submit_study` runs **synchronously** and persists,
+  so a submitted study is `completed` immediately — there is no job-status polling to reuse. The decision
+  (reject the generic queue, which would be an Amber change to the shared evaluator) is ADR-0145.
+- **`make check` frontend gate has 17 PRE-EXISTING vitest failures (not from this change).** `npm run
+  lint` runs a `prelint` vitest pass; on clean `main` 17 tests already fail with
+  `localStorage.setItem is not a function` (a jsdom-env issue in `dashboard/localization.test.tsx` ×13,
+  `login/page.test.tsx` ×3, `support/page.test.tsx` ×1). Confirmed pre-existing by stashing this branch's
+  edits and re-running. `eslint` (0 errors on the new files) and `next build` (succeeds) are clean. The
+  vitest failures are unrelated to the HTF panel and are a separate cleanup.
+
+## 🟢 Strategy Lab HTF pullback study — fixtures-only; verdict is `insufficient_evidence` by design (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03)
+
+- **No eligible dataset for a verdict.** The study (`backtests/htf_pullback_study.py`, ADR-0144) runs on
+  deterministic in-code fixtures only. The approved 240-minute XAUUSD release is NOT present in the repository
+  (data lives outside Git; `GUVFX_DATA_ROOT` is unset and the real path fails closed), so it is used only as a
+  pipeline check when present. The study therefore returns `insufficient_evidence` (the shipped fixture has 1
+  opportunity vs the 30 opportunities / 20 trades / 10 sessions gates). This is the intended honest outcome, not
+  a bug; the study's `coverage_report` estimates the untouched out-of-sample coverage needed for a credible test.
+- **Additive record, not the generic queue (design choice).** `submit → replay → reopen → reproduce` is realised
+  on a dedicated immutable `HtfPullbackStudy` record (realised-fill precedent), NOT through the generic
+  `StrategyLabJob` queue — wiring it through the queue would modify the shared, verdict-owning evaluator (Amber)
+  and lose the per-opportunity evidence. PM decision pending (see NEXT.md).
+- **Pre-existing migration drift (NOT introduced here).** `python manage.py makemigrations backtests --check`
+  reports two un-captured `AlterField` ops on `ResearchObservation` (`id` BigAutoField; `quality_buckets`
+  help_text) on clean `main`. They were deliberately excluded from migration `0013_htf_pullback_study` (which
+  creates only the new model) and flagged as a separate task. Migration 0013 is additive-only.
+
 ## 🟡 TIM validation-receipt issuance ENTRY POINT — dark, pending key provisioning (GFX-TIM-GO2E-RECEIPT-ISSUE, 2026-12-02)
 
 - **Operational path is dark by construction.** `tim_receipt_issuance.main` resolves its signer from a

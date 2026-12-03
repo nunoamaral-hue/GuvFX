@@ -1,5 +1,52 @@
 # GuvFX — Project Status
 
+> **2026-12-03 — Strategy Lab HTF pullback study: UI + dedicated DRF endpoints (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK
+> UI follow-up; ADR-0145; on `feat/tim-htf-study-lab-ui`, stacked on PR #743; repository + synthetic fixtures only;
+> additive; DARK; PM owns lifecycle).** Follow-up to ADR-0144: adds the HTTP + frontend surface the core study
+> deliberately deferred, **without touching the generic evaluator, bar flow, or `StrategyLabJob` queue** (the
+> realised-fill DRF-views precedent, ADR-0139). The integration decision was explicit: routing the study through the
+> generic queue (Option B) is **rejected** — the worker dispatch is hard-wired (`strategy_lab_services.py`
+> `payload = evaluate(view)`, no evaluator discriminator) and the per-minute-return result shape cannot carry the
+> paired A/B per-opportunity evidence; wiring it in would be an **Amber** change to the exact boundary ADR-0144
+> protects. Chosen (Option A): **dedicated parallel endpoints** over the unchanged ADR-0144 service API
+> (`submit_study` runs **synchronously** and persists, so status is `completed` on submit — no job lifecycle to
+> reuse). New `htf_pullback_study_views.py` (owner-scoped, `IsAuthenticated`; submit `201` → full study dict,
+> reopen, reproduce, whitelisted-synthetic fixtures; fail-closed error map incl. `sealed_window` → 400 and a
+> defensive bad-date-range → 400 not 500), 4 additive URL routes, a second synthetic fixture promoted into
+> `htf_pullback_fixtures.py` (B invalidated out of a loser A takes), and a sibling React panel `HtfPullbackStudy.tsx`
+> on the existing `/analytics/strategy-lab` page (A-vs-B table, dispositions, nested after-cost sensitivity,
+> coverage, result id + digests, `simulated fills/spread` label, EN/JA). **No new migration** (ADR-0144's model/0013
+> reused unchanged). **17 new DRF tests + 61 HTF tests (17 view + 44 core) + full `backtests` app suite 104 tests
+> green** on PostgreSQL. **Authenticated browser walkthrough** (localhost dev, synthetic fixtures, test user)
+> demonstrated submit → run → reopen → reproduce: study **#1** (both variants take; edge `0.0000R`; A/B `+1.4667R`)
+> and study **#2** (A takes and loses `−1.0300R`; B invalidated → edge **`+1.0300R`**; disposition B `invalidated=1`);
+> reproduce showed stored == recomputed `result_digest` (`05eb9c29e59db60a…`); reopen fetched persisted study #1 by
+> id. **Persisted result ids: study #1 and study #2.** Scheduling + trading off, evaluator idle, EURUSD forward window
+> sealed; no live/approved dataset reachable from the UI (fixtures whitelisted). Gold-history data dependency
+> unchanged — `docs/TIM_HTF_PULLBACK_GOLD_HISTORY_REQUIREMENTS.md` quantifies the untouched out-of-sample coverage
+> still needed for a credible verdict.
+
+> **2026-12-03 — Strategy Lab XAUUSD HTF pullback / 15-minute-confirmation study (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK;
+> ADR-0144; on `feat/tim-htf-pullback-study`; repository + fixtures only; additive; DARK; PM owns lifecycle).**
+> Additive Strategy Lab study — the generic evaluator, bar flow, and durable queue are untouched (realised-fill
+> precedent) — answering, on fixtures only: does waiting for a 15-minute confirmation improve ENTRY on the same
+> 4-hour XAUUSD pullback opportunities? Setup / trigger (A = next 4H open vs B = 15M-confirmed) / invalidation /
+> exit / risk were **frozen before any comparison** (research rule). Point-in-time replay (a candle is visible only
+> if complete AND closed at the decision time; incomplete/future candles never read); gold session calendar
+> `is6_xauusd_std_v1` gates entry and setup formation; both variants managed on 4H to ISOLATE the entry effect;
+> PnL in **R-multiples** (no money/lot invented); simulated spreads/fills labelled; sealed EURUSD forward window
+> refused by construction; deterministic submit→replay→reopen→reproduce (stable `result_digest`). On the shipped
+> fixture the verdict is honestly **`insufficient_evidence`** (1 opportunity vs the 30/20/10 gates; both variants
+> +1.467R, cost-sensitivity monotone); a coverage report estimates the untouched out-of-sample data needed.
+> New `htf_pullback_study.py` (pure core) + `_fixtures` + `_api` (owner-scoped submit/reopen/reproduce) + immutable
+> `HtfPullbackStudy` model + migration `0013` (additive-only; a **pre-existing** `ResearchObservation` migration
+> drift was deliberately excluded and flagged as a separate task). **44 study tests + 87 backtests-app tests green.**
+> A 5-dimension adversarial review (look-ahead · calendar · determinism · trade-math · verdict/governance, each
+> finding independently verified) was run: 4 confirmed findings fixed (calendar/reproduce consistency pinned to
+> `spec.calendar_id`; setup bars on fully-closed days excluded; sample-stderr; type-error→validation-error), 2
+> adversarially dismissed. Approved 240-minute XAUUSD release used only as a pipeline check if present (absent from
+> the repo). Scheduling + trading off, evaluator idle, EURUSD forward window sealed.
+
 > **2026-12-02 — TIM receipt-issuance entry point wired to FULL pre-signing validation (GFX-TIM-GO2E-RECEIPT-ISSUE,
 > part 9; on `feat/tim-receipt-issuance-entrypoint`, PR #739; repository + CI; migration-free; Amber; DARK/fail-closed;
 > STOP before merge, production validator-credential provisioning, deployment, or task registration).** Review found
