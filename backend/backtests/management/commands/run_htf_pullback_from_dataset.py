@@ -17,6 +17,12 @@ Example (operator)::
         --idempotency-key xauusd-gold-2026Q4-run1 \
         --dataset-d  rel_xauusd_d1_...  --dataset-h4 rel_xauusd_h4_...  --dataset-m15 rel_xauusd_m15_... \
         --calendar-pinstore /abs/path/approved_calendars/is6_xauusd_std_v1.pinstore.json
+
+To run a named PILOT window instead of the frozen study, add ``--spec <name>`` and point
+``--calendar-pinstore`` at a store where the pilot's calendar is an approved pin, e.g.::
+
+    python manage.py run_htf_pullback_from_dataset ... --spec xauusd-pilot-2026-11-04-24 \
+        --calendar-pinstore /abs/path/approved_calendars/is6_xauusd_std_pilot_20261104_20261124_v1.pinstore.json
 """
 from __future__ import annotations
 
@@ -25,6 +31,7 @@ from django.core.exceptions import PermissionDenied
 from django.core.management.base import BaseCommand, CommandError
 
 from backtests import htf_pullback_dataset_api as _ds
+from backtests import htf_pullback_pilots as _pilots
 from backtests import htf_pullback_study_api as _api
 
 
@@ -42,6 +49,16 @@ class Command(BaseCommand):
             required=True,
             help="Absolute path to the approved calendar pin store (JSON).",
         )
+        parser.add_argument(
+            "--spec",
+            default=_pilots.FROZEN_SPEC_NAME,
+            help=(
+                "Named study specification to run. '%s' (default) runs the frozen study; a "
+                "pilot name runs a separate frozen+window-only pilot. Choices: %s. The pilot's "
+                "calendar must be an approved pin in --calendar-pinstore or the run fails closed."
+                % (_pilots.FROZEN_SPEC_NAME, ", ".join(_pilots.spec_names()))
+            ),
+        )
 
     def _resolve_owner(self, owner: str):
         User = get_user_model()
@@ -54,6 +71,12 @@ class Command(BaseCommand):
 
     def handle(self, *args, **opts):
         user = self._resolve_owner(opts["owner"])
+        try:
+            spec = _pilots.resolve_spec(opts["spec"])
+        except _pilots.UnknownPilotSpec:
+            raise CommandError(
+                "unknown --spec %r (choices: %s)" % (opts["spec"], ", ".join(_pilots.spec_names()))
+            ) from None
         dataset_ref = {
             "D": opts["dataset_d"],
             "H4": opts["dataset_h4"],
@@ -65,6 +88,7 @@ class Command(BaseCommand):
                 dataset_ref=dataset_ref,
                 calendar_pinstore_path=opts["calendar_pinstore"],
                 idempotency_key=opts["idempotency_key"],
+                spec=spec,
             )
         except PermissionDenied as exc:
             raise CommandError(f"authorisation refused: {exc}") from None
@@ -77,6 +101,7 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.SUCCESS("HTF-pullback study persisted (approved dataset)."))
         for line in (
+            f"  spec                {opts['spec']}",
             f"  study_id            {study.pk}",
             f"  owner_id            {study.owner_id}",
             f"  verdict             {study.verdict}",
