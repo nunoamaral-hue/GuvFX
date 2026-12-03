@@ -169,7 +169,10 @@ def _read_admitted_ohlc(release_dir: Path, *, symbol: str, timeframe: str) -> li
         required = {_T_OPEN, _T_CLOSE, *_OHLC}
         if not required.issubset(names):
             raise DatasetIntegrityError("parquet is not an OHLC candle table")
-        (count,) = con.execute("SELECT COUNT(*) FROM read_parquet(?)", [tmp]).fetchone()
+        try:
+            (count,) = con.execute("SELECT COUNT(*) FROM read_parquet(?)", [tmp]).fetchone()
+        except Exception:  # noqa: BLE001 - value-blind: never echo file bytes
+            raise DatasetIntegrityError("admitted canonical parquet is not readable") from None
         if count > MAX_CANDLES:
             raise DatasetUnavailable("admitted release exceeds the candle bound")
         try:
