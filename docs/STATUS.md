@@ -16,7 +16,10 @@
 > preserved. Verified: with pyarrow import-blocked both modules load on DuckDB; **104/104 backtests tests green**;
 > dataset run stays byte-identical to the inline submit. A 5-agent workflow adversarially confirmed the fix (no
 > residual pyarrow, TOCTOU preserved, value-blind, 1.5.4-compatible, runs in backend CI); a value-blind nit (wrap the
-> COUNT query) was applied. Commits `eef79a14`→`facb0e14`; CI rerun on #745 (run 47072772829). **Step 2 — merge gate
+> COUNT query) was applied. Commits `eef79a14`→`facb0e14`→`ab57cac6` (docs). **CI CONFIRMED GREEN** on #745 head
+> `ab57cac6` (run 47073295411, completed 2026-12-03): backend PASS (10m07s — ran the new `tests_htf_pullback_dataset`
+> module with `duckdb==1.5.4` installed), frontend PASS, governance PASS, market-data-foundation PASS,
+> research-foundation PASS → **5/5**. **Step 2 — merge gate
 > UNCHANGED:** fresh Programme Control shows no recorded repository merge authority for #743/#744/#745 and the Part 25
 > packet is conditional, so no merge and no retarget of #745 to main; all three branches preserved and merge-ready.
 > **Step 3 — smallest-useful XAUUSD dataset QUALIFIED (still unavailable):** no approved/admitted XAUUSD candle dataset

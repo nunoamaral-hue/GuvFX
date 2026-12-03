@@ -31,8 +31,11 @@ Step 1 (fix #745 backend CI) — DONE:
   dataset tests + full backtests app suite = 104 green; dataset run stays byte-identical (input_digest +
   result_digest) to the inline fixture submit. A 5-agent workflow adversarially confirmed: no residual
   pyarrow, TOCTOU preserved, value-blind, SQL compatible with duckdb==1.5.4, discovered+run by the
-  backend job. One value-blind nit applied (wrap the COUNT query). Commits eef79a14 → facb0e14, pushed;
-  CI rerunning on #745 (GitHub Actions run 47072772829). CI conclusions: see Programme Control Part 25.
+  backend job. One value-blind nit applied (wrap the COUNT query). Commits eef79a14 → facb0e14 →
+  ab57cac6 (docs), pushed. CI CONFIRMED GREEN on #745 head ab57cac6 (GitHub Actions run 47073295411,
+  completed 2026-12-03) — five conclusions: backend PASS (10m07s; ran the new dataset module with
+  duckdb installed), frontend PASS, governance PASS, market-data-foundation PASS, research-foundation
+  PASS = 5/5. (The earlier run 47072772829 on facb0e14 was superseded by the ab57cac6 push.)
 
 Step 2 (independent core/UI merge) — MERGE WITHHELD (governed), same gate as Part 24:
   Fresh Programme Control shows NO recorded explicit repository merge authority for #743/#744/#745, and
