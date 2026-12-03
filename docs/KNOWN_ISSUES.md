@@ -2,6 +2,77 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟠 Strategy Lab HTF pullback Part 27 — the gold study stack LANDED on main, but two correctness properties are NOT code-enforced (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03)
+
+Stack merged to main (repository-only, Sponsor-approved): #744→#743-branch `dd54f500`, #743→main `505c20dd`,
+#745→main after retarget (SHA in Programme Control). DARK; evaluator idle. The Part-26 offset finding below still
+blocks the broader gold pin. Two additional sharp edges confirmed from the merged code:
+
+- **"Only in-window opportunities are evaluated" is NOT code-enforced.** Neither `htf_pullback_study.evaluate_study`
+  nor the #745 adapter `htf_pullback_dataset_api.load_approved_bundle` slices candles by `spec.date_from/date_to`;
+  `detect_opportunities` treats EVERY complete in-session H4 bar with ≥`pullback_len` H4 and ≥`trend_lookback_days+1`
+  D1 visible as a setup candidate. So the invariant holds ONLY if the admitted **H4** release begins exactly
+  `pullback_len-1` (=1) in-session H4 bar before `date_from` (that single bar is auto-skipped for lacking pullback
+  history). A release carrying extra pre-window in-session H4 bars would SILENTLY evaluate pre-window setups. Repro:
+  compose a bundle whose H4 list starts several in-session bars before `date_from` → extra opportunities appear with no
+  error. Workaround today: the admitted-release boundary must be exact; there is no guard. Robust fix (deferred, touches
+  the just-frozen study → needs ADR + re-digest): an in-window setup gate `date_from ≤ sb.open < date_to`.
+- **No in-repo NAS-admission WRITER.** Only the consumer (`htf_pullback_dataset_api.py`) and test helpers
+  (`tests_htf_pullback_dataset._write_release`/`_write_parquet`) produce `guvfx.nas_admission.v1` releases. The real
+  writer (session-aware M1→D1/H4/M15 aggregation + windowed emission honouring the boundary above + signing) is uncoded
+  and sits in the excluded broker-retrieval/NAS-publication scope. The consume path is fully fixture-proven; a real pilot
+  cannot run until the writer + real admitted releases + a corrected approved calendar exist.
+
+## 🟠 Strategy Lab HTF pullback Part 26 — gold calendar `is6_xauusd_std_v1` offset rules CONTRADICT the verified IS6 #50 server clock (blocks the broader gold pin) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03)
+
+- **The committed gold calendar's UTC-offset model disagrees with broker reality.** `research/market_data/calendars/is6_xauusd_std_v1.json` encodes **EU-DST** rules (`iana_timezone` `Europe/Athens`; autumn +3→+2 on **2026-10-25**, EU last-Sunday-of-Oct). But the VERIFIED IS6 #50 server clock follows the EET/EEST magnitude (+2/+3) on **US-DST transition timing** — autumn +3→+2 on **2026-11-01** (first Sunday of Nov) — as recorded in ADR-0131 and encoded in the APPROVED EURUSD pin `is6_eurusd_std_v1` (same `source_id mt5_is6_live_50`) and the scoped XAUUSD pilot. `calendars/README.md` incorrectly asserts gold uses the "same broker-server UTC-offset rules as EURUSD"; the committed bytes contradict that across **2026-10-25..2026-11-01** (gold says +2, server is still +3). The timezone-evidence consumer binds a v0.4 record only when its offset rules EQUAL the approved calendar's, so a server-truthful record would be REJECTED against the gold file as written for any window spanning that seam.
+- **Impact:** blocks approval of the broader `is6_xauusd_std_v1` pin until the offset rules are reconciled to the server-truthful (US-DST-tracked) model. **Does NOT affect the proposed slice** `[2026-11-02, 2026-11-28)` — it starts after 2026-11-01, so both models agree on +2 inside it.
+- **Also still missing to approve the gold pin:** broker trading-hours evidence (the daily break 22:00–23:00 local + week open/close are *representative*, NOT broker-evidenced), metal holidays/date-exceptions (empty placeholders), and PM lifecycle approval into the out-of-band pin store. Direct MT5 verification is unavailable: the `:8807` bridge has no `SYMBOL_SESSION`/`symbol_info` route and the live bridge is Sponsor-gated (RED).
+- **Candidate for approval (exact):** id `is6_xauusd_std_v1`, digest `65939514afd1b64ba6cd252c6969f2bdde11f01647278c91d4f081c625711888`, schema_version 1.0, status CANDIDATE. Only approved XAUUSD pin today = scoped `is6_xauusd_std_scoped_20261124_v1` (`9731aa27…`, single 2026-11-24 window) which ≠ the frozen `spec.calendar_id`.
+- **Exact run bounds (Part 26):** bar counts are code-derived and FIRM (warm-up 2×D1 + 2×H4 + 0×M15, binding 2×D1; tail 6×H4 else UNRESOLVED; spec `[2026-11-02,2026-11-28)`); the warm-up-start / tail-end UTC timestamps (≈ 2026-10-28T22:00Z / 2026-11-27T20:00Z) are **ALIGNMENT-DEPENDENT ESTIMATES** — they depend on MT5 candle alignment (D1 server-day vs UTC-day; H4 UTC-4h vs broker-4h) which cannot be pinned until native XAUUSD candles are acquired. Fix alignment at acquisition/admission before any retrieval.
+- **Admission gaps:** no in-repo WRITER of `guvfx.nas_admission.v1` (only the test fixture + the consumer); no session-aware M1→D1/H4/M15 aggregator; no derived-vs-native spot-check convention.
+
+## 🟢 Strategy Lab HTF pullback Part 25 — Parquet tool is DuckDB (not pyarrow); smallest-useful XAUUSD dataset qualified (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03)
+
+- **pyarrow is NOT a repo dependency — use DuckDB for Parquet.** Part 24's dataset path used pyarrow, which is
+  declared in no requirements file; the backend CI job installs only `backend/requirements.txt` and runs
+  `manage.py test`, so `import pyarrow` in `backtests.tests_htf_pullback_dataset` broke collection (red backend CI on
+  `936fed29`). The repo convention is DuckDB (`read_parquet` / `COPY … (FORMAT PARQUET)`; `duckdb==1.5.4` pinned in
+  `requirements-research.txt`). Fixed in `eef79a14`/`facb0e14`: adapter reader + test writer rewritten to DuckDB,
+  pyarrow removed, `duckdb==1.5.4` added to `backend/requirements.txt`. **Any new backend code that reads/writes
+  Parquet must use DuckDB, not pyarrow.** These Django DB tests can run only in the backend CI job (the only job with a
+  Postgres service + Django discovery); the research/market-data jobs are Py3.14, no DB.
+- **No session-aware M1→D1/H4/M15 aggregator; no derived-vs-native spot-check (two gaps).** HTF bars are only
+  *consumed* as three admitted single-timeframe releases; there is a derived-release *validation* contract
+  (coarser-integer-multiple, `bucket_policy=left_closed_right_open`) but no bar-building code, and no codified
+  derived-vs-broker-native parity spot-check. Deriving D1/H4/M15 from an approved gold M1 source would require building
+  both — a new bounded packet.
+- **Smallest useful XAUUSD dataset (still unavailable).** To run the frozen spec once on approved gold history: XAUUSD
+  D1+H4+M15 over **[2026-11-02, 2026-11-28) UTC** + warm-up (≥2 D1, ≥2 H4 before 2026-11-02, ≈ back to 2026-10-28) +
+  tail (≥6 H4 after the last setup; the 2026-11-28/29 weekend and the 2026-11-30 sealed window truncate late setups),
+  under an **approved** `is6_xauusd_std_v1` pin, simulated costs. ~19 gold session-days → clears `min_sessions=10` but
+  likely below `min_opportunities=30` ⇒ an honest pipeline run (insufficient_evidence), not a powered verdict (which
+  needs ~150–300 setups ≈ 7mo–4yr = a new, holdout-burning spec). Approving `is6_xauusd_std_v1` needs IS6 XAUUSD.std
+  broker trading-hours evidence (exact daily break + week open/close) **plus** PM approval (awaiting the IS6FX
+  session-continuity reply). The quantitative floor/power doc `docs/TIM_HTF_PULLBACK_GOLD_HISTORY_REQUIREMENTS.md`
+  lives on #744's branch, not #743/#745's.
+
+## 🟢 Strategy Lab HTF pullback — approved-dataset run path is DARK; no approved gold history; merge is PM-gated (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 24, 2026-12-03)
+
+- **No approved XAUUSD D1/H4/M15 history and no approved gold-calendar pin.** `GUVFX_DATA_ROOT` is set to a real
+  root, but it holds no admitted `guvfx.nas_admission.v1` XAUUSD **D1/H4/M15** candle releases, and the approved
+  calendar pin store has no `is6_xauusd_std_v1` entry (only the scoped one-day `is6_xauusd_std_scoped_20261124_v1`,
+  which does NOT match the frozen `spec.calendar_id`). So the real gold run (`run_htf_pullback_from_dataset`) FAILS
+  CLOSED today — 0 eligible session-days vs the 30-session intake floor. This is a data/approval gap, not a code
+  bug. Smallest fix: admit + approve one bounded D1/H4/M15 gold slice and an `is6_xauusd_std_v1` pin.
+- **The 240-minute pilot is not candle history.** The XAUUSD 240-min pilot (ADR-0141) is a Sponsor-gated live-bridge
+  *acquisition boundary* producing no offline candles; it is a pipeline check, never verdict evidence.
+- **#743/#744 are merge-ready but NOT merged (PM gate).** Both OPEN, MERGEABLE/CLEAN, all 5 checks green; #744 stacked
+  on #743, #743 targets main. Not merged because merging shared branches/main is PM-owned + irreversible and **no
+  merge authority is recorded**. Do not merge without a recorded PM authorization.
+- **ADR-0146 approved-dataset-reference boundary is Amber, flagged for PM.** The reference shape (three admitted
+  single-TF releases + an out-of-band approved calendar pin) is a new, conservative, operator-only boundary into the
+  governed study; it is DARK and not self-approved.
 ## 🟢 Strategy Lab HTF pullback study — UI + dedicated endpoints (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK UI follow-up, ADR-0145, 2026-12-03)
 
 - **UI submits whitelisted SYNTHETIC fixtures only — no market-data path.** The HTF panel on
