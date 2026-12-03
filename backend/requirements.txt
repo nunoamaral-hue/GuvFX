@@ -28,3 +28,4 @@ cryptography>=42.0.0
 pyotp>=2.9.0
 Pillow>=10.1  # trade-result card PNG rendering (intelligence/results_card.py)
 tblib>=3.0  # picklable tracebacks: lets the `manage.py test --parallel` runner serialize a worker's exception traceback back to the parent instead of failing to pickle it and hanging the backend CI job indefinitely (GFX-WITHDRAWAL-CI-HYGIENE-051)
+duckdb==1.5.4  # Parquet reader for the approved-dataset HTF run path (backtests/htf_pullback_dataset_api.py); same pinned version as requirements-research.txt. Required so backtests.tests_htf_pullback_dataset runs in the backend CI job (GuvFX-TIM, ADR-0146)

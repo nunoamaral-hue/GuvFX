@@ -4,6 +4,10 @@ No real market data: a SYNTHETIC approved dataset (three admitted OHLC parquet r
 approved calendar pin) is built in a temporary, repo-external data root. The tests prove the
 governed path runs end-to-end and persists the same immutable study as the inline fixture path,
 and that every trust boundary fails closed.
+
+Parquet is written with DuckDB — the repository's Parquet tool (pinned in requirements-research.txt
+and backend/requirements.txt), matching the admitted-release schema in
+``tests/test_tim_xauusd_enablement.py``. No pyarrow dependency.
 """
 from __future__ import annotations
 
@@ -22,8 +26,7 @@ from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
 from django.test import TestCase
 
-import pyarrow as pa
-import pyarrow.parquet as pq
+import duckdb
 
 from backtests import htf_pullback_dataset_api as ds
 from backtests import htf_pullback_study as s
@@ -36,31 +39,44 @@ from research.market_data import tim_session_calendar as CAL
 
 User = get_user_model()
 
-_DEC18 = Decimal("1E-18")
-
 
 def _ts(iso: str) -> dt.datetime:
-    return dt.datetime.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc)
+    # Naive UTC wall-clock, matching the admitted canonical-parquet TIMESTAMP convention
+    # (see tests/test_tim_xauusd_enablement.py._make_parquet).
+    return dt.datetime.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S")
 
 
-def _write_parquet(path: Path, candles: list[dict], *, ohlc_cols=("open", "high", "low", "close")) -> None:
-    """Write candles as an admitted-style OHLC parquet (timestamp times, decimal128 OHLC)."""
-    fields = [
-        pa.field("event_start_utc", pa.timestamp("us", tz="UTC")),
-        pa.field("event_end_utc", pa.timestamp("us", tz="UTC")),
-    ]
-    for col in ohlc_cols:
-        fields.append(pa.field(col, pa.decimal128(38, 18)))
-    arrays = [
-        pa.array([_ts(c["open_time"]) for c in candles], pa.timestamp("us", tz="UTC")),
-        pa.array([_ts(c["close_time"]) for c in candles], pa.timestamp("us", tz="UTC")),
-    ]
-    key_for = dict(zip(ohlc_cols, ("open", "high", "low", "close")))
-    for col in ohlc_cols:
-        arrays.append(
-            pa.array([Decimal(str(c[key_for[col]])).quantize(_DEC18) for c in candles], pa.decimal128(38, 18))
+def _write_parquet(path: Path, candles: list[dict], *, numeric_sql: str = "DECIMAL(38,18)") -> None:
+    """Write candles as an admitted-style OHLC parquet via DuckDB (the repo's Parquet writer).
+
+    Schema mirrors the canonical admitted release: event_start_utc / event_end_utc TIMESTAMP,
+    OHLC ``numeric_sql`` (DECIMAL(38,18) by default; pass DOUBLE for the float path),
+    tick_volume BIGINT, quality_flags UINTEGER.
+    """
+    con = duckdb.connect(":memory:")
+    try:
+        con.execute(
+            "CREATE TABLE c ("
+            "event_start_utc TIMESTAMP NOT NULL, event_end_utc TIMESTAMP NOT NULL, "
+            f'"open" {numeric_sql} NOT NULL, high {numeric_sql} NOT NULL, '
+            f'low {numeric_sql} NOT NULL, "close" {numeric_sql} NOT NULL, '
+            "tick_volume BIGINT NOT NULL, quality_flags UINTEGER NOT NULL)"
         )
-    pq.write_table(pa.table(arrays, schema=pa.schema(fields)), str(path))
+        rows = [
+            (
+                _ts(c["open_time"]), _ts(c["close_time"]),
+                Decimal(str(c["open"])), Decimal(str(c["high"])),
+                Decimal(str(c["low"])), Decimal(str(c["close"])),
+                10 + i % 7, 0,
+            )
+            for i, c in enumerate(candles)
+        ]
+        con.executemany("INSERT INTO c VALUES (?,?,?,?,?,?,?,?)", rows)
+        con.execute(
+            "COPY (SELECT * FROM c ORDER BY event_start_utc) TO '%s' (FORMAT PARQUET)" % str(path)
+        )
+    finally:
+        con.close()
 
 
 def _write_release(
@@ -72,12 +88,12 @@ def _write_release(
     candles: list[dict],
     access: str = "read_only",
     corrupt_digest: bool = False,
-    ohlc_cols=("open", "high", "low", "close"),
+    numeric_sql: str = "DECIMAL(38,18)",
 ) -> str:
     rel_dir = root / "admitted" / name
     rel_dir.mkdir(parents=True, exist_ok=True)
     pq_path = rel_dir / "bars.parquet"
-    _write_parquet(pq_path, candles, ohlc_cols=ohlc_cols)
+    _write_parquet(pq_path, candles, numeric_sql=numeric_sql)
     sha = hashlib.sha256(pq_path.read_bytes()).hexdigest()
     if corrupt_digest:
         sha = "0" * 64
@@ -201,35 +217,13 @@ class HtfPullbackDatasetTests(TestCase):
         self.assertEqual(HtfPullbackStudy.objects.filter(owner=self.user).count(), 1)
 
     def test_decimal_and_float_ohlc_both_read(self):
-        # float64 OHLC release reads identically to the decimal128 default.
+        # A DOUBLE (float) OHLC release reads identically to the DECIMAL(38,18) default,
+        # exercising both numeric branches of _num. _write_release(exist_ok) overwrites D.
         self._seed_releases()
-        # Re-seed D as float64 to exercise the non-decimal branch of _num.
-        shutil.rmtree(self.root / "admitted" / "xau-d1")
-        rel_dir = self.root / "admitted" / "xau-d1"
-        rel_dir.mkdir(parents=True)
-        pqp = rel_dir / "bars.parquet"
-        fields = [
-            pa.field("event_start_utc", pa.timestamp("us", tz="UTC")),
-            pa.field("event_end_utc", pa.timestamp("us", tz="UTC")),
-            pa.field("open", pa.float64()), pa.field("high", pa.float64()),
-            pa.field("low", pa.float64()), pa.field("close", pa.float64()),
-        ]
-        cd = self.bundle["D"]
-        arrs = [
-            pa.array([_ts(c["open_time"]) for c in cd], pa.timestamp("us", tz="UTC")),
-            pa.array([_ts(c["close_time"]) for c in cd], pa.timestamp("us", tz="UTC")),
-            pa.array([float(c["open"]) for c in cd], pa.float64()),
-            pa.array([float(c["high"]) for c in cd], pa.float64()),
-            pa.array([float(c["low"]) for c in cd], pa.float64()),
-            pa.array([float(c["close"]) for c in cd], pa.float64()),
-        ]
-        pq.write_table(pa.table(arrs, schema=pa.schema(fields)), str(pqp))
-        sha = hashlib.sha256(pqp.read_bytes()).hexdigest()
-        (rel_dir / "admission_manifest.json").write_text(json.dumps({
-            "schema_id": "guvfx.nas_admission.v1", "access": "read_only",
-            "canonical_symbol": "XAUUSD", "timeframe": "D1",
-            "canonical_parquet": {"relative_path": "bars.parquet", "sha256": sha},
-        }), encoding="utf-8")
+        _write_release(
+            self.root, "xau-d1", symbol="XAUUSD", timeframe="D1",
+            candles=self.bundle["D"], numeric_sql="DOUBLE",
+        )
         study, _ = ds.submit_study_from_dataset(
             self.user, dataset_ref={"D": "xau-d1", "H4": "xau-h4", "M15": "xau-m15"},
             calendar_pinstore_path=self.pinstore, idempotency_key="mixed", environ=self._env(),

@@ -111,11 +111,14 @@ def _read_admitted_ohlc(release_dir: Path, *, symbol: str, timeframe: str) -> li
     parquet digest mismatch, or a non-OHLC schema. The parquet is hashed and parsed from the
     SAME in-memory bytes (no re-read between check and use).
     """
-    # Local imports: pyarrow is only needed on the dataset path, not for the fixture study.
-    import pyarrow as pa  # noqa: WPS433
-    import pyarrow.parquet as pq  # noqa: WPS433
-
+    # Local imports: these are only needed on the dataset path, not for the fixture study.
+    # DuckDB is the repository's Parquet tool (research venv / market-data CI; pinned in
+    # requirements-research.txt and backend/requirements.txt) — no pyarrow dependency.
     import json  # noqa: WPS433
+    import os  # noqa: WPS433
+    import tempfile  # noqa: WPS433
+
+    import duckdb  # noqa: WPS433
 
     manifest_path = _resolve_under(release_dir, ADMISSION_MANIFEST_NAME)
     if not manifest_path.is_file():
@@ -148,31 +151,53 @@ def _read_admitted_ohlc(release_dir: Path, *, symbol: str, timeframe: str) -> li
     if hashlib.sha256(data).hexdigest() != str(cp["sha256"]):
         raise DatasetIntegrityError("canonical parquet digest does not match the manifest")
 
-    table = pq.read_table(pa.BufferReader(data))
-    names = set(table.column_names)
-    required = {_T_OPEN, _T_CLOSE, *_OHLC}
-    if not required.issubset(names):
-        raise DatasetIntegrityError("parquet is not an OHLC candle table")
-    if table.num_rows > MAX_CANDLES:
-        raise DatasetUnavailable("admitted release exceeds the candle bound")
-
-    opens = table.column(_T_OPEN).to_pylist()
-    closes = table.column(_T_CLOSE).to_pylist()
-    o = table.column("open").to_pylist()
-    h = table.column("high").to_pylist()
-    low = table.column("low").to_pylist()
-    c = table.column("close").to_pylist()
+    # Parse the VERIFIED bytes via DuckDB from a private temp file we write with exactly
+    # those bytes (never the caller's path again) — the same TOCTOU-safe pattern as
+    # research.market_data.tim_forward_evaluator._load_bars_from_bytes, so the parsed
+    # candles derive from the digest-pinned bytes.
+    fd, tmp = tempfile.mkstemp(suffix=".parquet")
+    con = None
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        con = duckdb.connect(":memory:")
+        try:
+            described = con.execute("SELECT * FROM read_parquet(?) LIMIT 0", [tmp]).description
+        except Exception:  # noqa: BLE001 - value-blind: never echo file bytes
+            raise DatasetIntegrityError("admitted canonical parquet is not readable") from None
+        names = {str(d[0]) for d in (described or [])}
+        required = {_T_OPEN, _T_CLOSE, *_OHLC}
+        if not required.issubset(names):
+            raise DatasetIntegrityError("parquet is not an OHLC candle table")
+        (count,) = con.execute("SELECT COUNT(*) FROM read_parquet(?)", [tmp]).fetchone()
+        if count > MAX_CANDLES:
+            raise DatasetUnavailable("admitted release exceeds the candle bound")
+        try:
+            rows = con.execute(
+                'SELECT event_start_utc, event_end_utc, "open", high, low, "close" '
+                "FROM read_parquet(?) ORDER BY event_start_utc",
+                [tmp],
+            ).fetchall()
+        except Exception:  # noqa: BLE001 - value-blind
+            raise DatasetIntegrityError("admitted canonical parquet is not readable") from None
+    finally:
+        if con is not None:
+            con.close()
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
 
     candles: list[dict] = []
-    for i in range(table.num_rows):
+    for start_v, end_v, o_v, h_v, low_v, c_v in rows:
         candles.append(
             {
-                "open_time": _ts_to_iso_z(opens[i]),
-                "close_time": _ts_to_iso_z(closes[i]),
-                "open": _num(o[i]),
-                "high": _num(h[i]),
-                "low": _num(low[i]),
-                "close": _num(c[i]),
+                "open_time": _ts_to_iso_z(start_v),
+                "close_time": _ts_to_iso_z(end_v),
+                "open": _num(o_v),
+                "high": _num(h_v),
+                "low": _num(low_v),
+                "close": _num(c_v),
                 # Admitted bars are closed/complete by construction (admission requires it).
                 "complete": True,
             }

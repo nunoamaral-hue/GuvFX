@@ -54,7 +54,7 @@ spec, then calls the existing owner-scoped `submit_study` unchanged.
      (`D1`/`H4`/`M15`), `access` must be `read_only`, and the canonical parquet's SHA-256 must match the
      manifest. Digest-check and parse read the **same in-memory bytes** (TOCTOU-safe). Columns required:
      `event_start_utc`, `event_end_utc`, `open`, `high`, `low`, `close`; admitted bars are complete by
-     construction. OHLC is read as `decimal128` or `float64`.
+     construction. OHLC is read via DuckDB (the repository's Parquet tool) as `DECIMAL(38,18)` or `DOUBLE`.
    - **The calendar comes ONLY from the approved pin store** (digest-verified by the store on load) and MUST
      match `spec.calendar_id`. A release cannot supply its own calendar; an unapproved/absent id is refused
      with `DatasetNotApproved`.
@@ -102,10 +102,10 @@ fixture-proven here.
 ## Verification
 
 `backend/backtests/tests_htf_pullback_dataset.py` (17 tests): a synthetic approved dataset (three admitted
-OHLC parquet releases written via pyarrow + an approved pin store carrying `is6_xauusd_std_v1`) is built in
+OHLC parquet releases written via DuckDB + an approved pin store carrying `is6_xauusd_std_v1`) is built in
 a temporary, repo-external data root. Proven: the governed run persists an owner-scoped study and is
 **byte-identical** (`input_digest` + `result_digest`) to the inline fixture submit of the same candles and
-calendar; reopen/reproduce match; idempotency; decimal128 and float64 OHLC both read. Fail-closed:
+calendar; reopen/reproduce match; idempotency; DECIMAL(38,18) and DOUBLE OHLC both read. Fail-closed:
 unauthenticated → `PermissionDenied`; data root unset / in-repo → `DataRootError`; missing timeframe
 release, path traversal → `DatasetUnavailable`; wrong symbol / wrong timeframe / non-`read_only` access /
 canonical-parquet digest mismatch → `DatasetIntegrityError`; unapproved or absent calendar → `DatasetNotApproved`;

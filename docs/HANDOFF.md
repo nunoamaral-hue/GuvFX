@@ -42,7 +42,7 @@ Step 3b (fallback the packet names) — BUILT + fixture-proven:
 
 Verified fact (not assumption): 17 new fixture tests + full backtests app suite = 104 tests green on
   PostgreSQL at e1140fc3. A dataset run is BYTE-IDENTICAL (input_digest + result_digest) to the inline submit
-  of the same candles + calendar; reopen/reproduce match; decimal128 + float64 OHLC both read. Every trust
+  of the same candles + calendar; reopen/reproduce match; DECIMAL(38,18) + DOUBLE OHLC both read. Every trust
   boundary fails closed (unauth; root unset/in-repo; missing-TF; traversal; wrong symbol/timeframe/access;
   digest mismatch; unapproved calendar; sealed-window spec). Value-blind throughout (ids/digests/counts only).
 
