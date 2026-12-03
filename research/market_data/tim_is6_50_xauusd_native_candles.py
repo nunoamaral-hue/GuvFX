@@ -1,0 +1,379 @@
+"""Scoped, read-only NATIVE D1/H4/M15 candle path for the November XAUUSD pipeline pilot
+(GuvFX-TIM, ADR-0149). DARK / review-only.
+
+This is the narrowly-scoped acquisition + normalisation + signing-input staging boundary that lets a
+*real* IS6 Live #50 XAUUSD pilot feed the existing release -> signature-verification -> admission ->
+Strategy Lab runner path with NATIVE higher-timeframe candles — WITHOUT relaxing the M1-only instrument
+registry, the M1 bridge reader, or any of their callers. The native timeframe is a concept of THIS module
+only; it reuses the approved XAUUSD registry entry's *identity* fields (source_id / account_scope /
+server_identity / broker_native_symbol / canonical_symbol), never its M1 timeframe.
+
+Why a native path is needed (the correctness fact ADR-0148 left for a real run). The offline writer's
+alignment validator (``tim_htf_fixture_writer._validate_timeframe_candles``) checks ``om % tf_min == 0`` on
+the TRUE-UTC open — i.e. D1 at UTC-midnight, H4 at UTC 4-hour boundaries. That holds only for a UTC /
+offset-0 server or the synthetic UTC-aligned fixtures. The IS6 #50 server runs at UTC+2 for the whole pilot
+window (the pinned pilot calendar's only in-force rule), so its native DAILY bar opens at server-00:00 =
+``22:00Z`` (``1320 % 1440 != 0``) and its H4 bars at server 00/04/08/12/16/20 = 22/02/06/10/14/18Z
+(``% 240 != 0``) — both would be refused by the UTC-grid check, and re-stamping them onto the UTC grid would
+move the broker-day boundary two hours. (M15 is unaffected: a whole-hour offset leaves quarter-hours on the
+grid.) So this module validates NATIVE (server-grid) alignment — "aligned iff, projected to the broker's
+server-local clock via the pinned offset, the open sits on the broker's native grid" — which admits native
+H4/D1 with their boundaries intact. The governed reader and the evaluator impose no grid at all
+(``is_in_session``: ``local = UTC + offset``), so these off-UTC-grid opens flow through them correctly.
+
+Scope boundaries (packet Part 39 — review-only, additive, DARK):
+  * reachable ONLY for the named pilot ``xauusd-pilot-2026-11-04-24``, ``XAUUSD`` / ``XAUUSD.std``, source
+    ``mt5_is6_live_50``, the pilot calendar (id AND pinned digest), and the pilot's bounded dates;
+  * every read must be strictly before the hard cap ``2026-11-26T00:00:00Z`` and not before the
+    acquisition floor ``2026-11-01T00:00:00Z``;
+  * NO live broker read, NO signing, NO admission, NO approved-pin write, NO NAS publication, NO
+    deployment happen here. ``stage_signing_inputs`` stages UNSIGNED v0.4 signing inputs the managed
+    signer consumes, into an isolated, caller-supplied, repo-external root;
+  * value-blind: every emitted record carries ids, digests, timeframe labels, minute offsets and counts
+    only — never a raw price.
+"""
+from __future__ import annotations
+
+import hmac
+
+from . import config as _cfg
+from . import contracts as _c
+from . import tim_htf_fixture_writer as _fw
+from . import tim_instrument_registry as _reg
+from . import tim_session_calendar as _cal
+
+# ---- the pilot scope (fail-closed constants) ----------------------------------------------------
+PILOT_NAME = "xauusd-pilot-2026-11-04-24"
+PILOT_CALENDAR_ID = "is6_xauusd_std_pilot_20261104_20261124_v1"
+# sha256 of tim_session_calendar.canonical_bytes(PILOT_XAUUSD_2026_11_CALENDAR_CANDIDATE); pinned so the
+# bound calendar cannot drift from the reviewed Part-36 candidate (mirrors htf_pullback_pilots).
+PILOT_CALENDAR_DIGEST = "e04bb1d7ef622ab8ef4b46fa172cbb1eec18fadb74189f5d54fe7784f7926e7a"
+
+CANONICAL_SYMBOL = "XAUUSD"
+BROKER_NATIVE_SYMBOL = "XAUUSD.std"
+SOURCE_ID = _reg.SOURCE_ID  # "mt5_is6_live_50"
+
+# Admitted timeframe labels this scoped path may produce (D1/H4/M15 — never M1 here).
+ALLOWED_TIMEFRAMES = ("D1", "H4", "M15")
+
+# Hard read window: open strictly before the cap, close at or before it; and not before the floor.
+HARD_READ_CAP_UTC = "2026-11-26T00:00:00Z"
+ACQUISITION_FLOOR_UTC = "2026-11-01T00:00:00Z"
+
+# The operator-evidence acceptance checks that MUST be positively asserted before admission.
+NATIVE_ACCEPTANCE_CHECKS = ("utc_axis_anchor", "d1_server_day_boundary", "native_grid_alignment")
+
+
+class NativeCandleError(RuntimeError):
+    """A native pilot candle (or its gating context) failed validation. Fail-closed and value-blind:
+    the message names the defect class / field / timeframe / minute only, never a raw price."""
+
+
+# ---- the single UTC mapping (defined in exactly one place) --------------------------------------
+def map_source_open_to_event_start_utc(source_open_iso: str) -> str:
+    """THE one definition of how a native source bar's open timestamp maps to the canonical
+    ``event_start_utc`` axis. It is the IDENTITY map (canonical 'Z' normalisation only): the IS6 #50
+    bridge reports each bar's open on its reported time axis and — exactly as the existing M1 reader
+    (:mod:`tim_is6_50_bridge_reader`) already does — that reported instant IS our ``event_start_utc``.
+    Applied here and only here; every downstream instant derives from it.
+
+    The claim that the reported axis is TRUE UTC (not server-local-as-epoch) is NOT proven in code: it is
+    the ``utc_axis_anchor`` acceptance check. The mapping is identity either way; the acceptance check
+    governs whether that identity is correct for this source.
+    """
+    return _fw._iso_from_min(_fw._epoch_min(source_open_iso))
+
+
+# ---- the pilot identity / calendar / acceptance gates -------------------------------------------
+def pilot_instrument() -> _reg.InstrumentSpec:
+    """The approved XAUUSD registry entry. Its M1 timeframe is irrelevant here — only its IDENTITY
+    fields are reused; the native timeframe never enters ``InstrumentSpec`` (the M1-only invariant and
+    every existing caller are preserved)."""
+    return _reg.resolve_instrument(CANONICAL_SYMBOL)
+
+
+def bind_pilot_identity(probe: dict) -> None:
+    """Bind a live-account identity/health probe to the pinned XAUUSD #50 identity (fail-closed,
+    value-blind), delegating to the registry's own ``verify_identity_probe`` (so a native read binds
+    exactly as the M1 engine does: source/account/server/symbol match + connected + ``trade_mode == 2``)."""
+    _reg.verify_identity_probe(probe, pilot_instrument(), phase="read")
+
+
+def bind_pilot_calendar(calendar: dict) -> None:
+    """Fail-closed: the calendar must be the NAMED pilot calendar by id AND pinned digest."""
+    _cal.validate_calendar(calendar)
+    if calendar.get("calendar_id") != PILOT_CALENDAR_ID:
+        raise NativeCandleError("calendar is not the named pilot calendar")
+    dg = _cal.calendar_digest(calendar)
+    if not hmac.compare_digest(dg, PILOT_CALENDAR_DIGEST):
+        raise NativeCandleError("pilot calendar digest does not match the pinned candidate")
+
+
+def assert_native_acceptance(evidence: dict) -> dict:
+    """Operator-evidence gate: native alignment facts that code cannot prove must be positively asserted
+    by the authorised #50 operator BEFORE admission. Fail-closed — every check in
+    :data:`NATIVE_ACCEPTANCE_CHECKS` must be present, ``accepted: true`` and carry a non-empty
+    ``evidence_ref``; ``d1_server_day_boundary`` must additionally carry a
+    ``server_day_boundary_local_min`` in ``[0, 1440)``. Returns the normalised accepted evidence
+    (including the D1 boundary minute). Value-blind."""
+    if not isinstance(evidence, dict):
+        raise NativeCandleError("acceptance evidence must be an object")
+    if set(evidence) != set(NATIVE_ACCEPTANCE_CHECKS):
+        raise NativeCandleError(
+            "acceptance evidence must have exactly the checks %r" % (sorted(NATIVE_ACCEPTANCE_CHECKS),))
+    out: dict = {}
+    for name in NATIVE_ACCEPTANCE_CHECKS:
+        rec = evidence[name]
+        if not isinstance(rec, dict):
+            raise NativeCandleError("acceptance check %r must be an object" % name)
+        if rec.get("accepted") is not True:
+            raise NativeCandleError("acceptance check %r is not accepted" % name)
+        ref = rec.get("evidence_ref")
+        if not (isinstance(ref, str) and ref.strip()):
+            raise NativeCandleError("acceptance check %r is missing an evidence reference" % name)
+        out[name] = {"accepted": True, "evidence_ref": ref}
+    boundary = evidence["d1_server_day_boundary"].get("server_day_boundary_local_min")
+    if not (isinstance(boundary, int) and not isinstance(boundary, bool) and 0 <= boundary < 1440):
+        raise NativeCandleError(
+            "d1_server_day_boundary.server_day_boundary_local_min must be an int in [0, 1440)")
+    out["d1_server_day_boundary"]["server_day_boundary_local_min"] = boundary
+    return out
+
+
+# ---- native (server-grid) alignment + read-window gates -----------------------------------------
+def _offset_min_at(calendar: dict, open_min: int) -> int:
+    """The pinned calendar's UTC offset (whole minutes) in force at ``open_min`` epoch-minutes."""
+    return _cal._offset_at(calendar["utc_offset_rules"], open_min) // 60
+
+
+def assert_read_window(slot: str, open_min: int) -> None:
+    """Fail-closed on any read before the acquisition floor or at/after the hard cap. The bar's open must
+    be strictly before the cap AND its close must not extend past it."""
+    floor = _fw._epoch_min(ACQUISITION_FLOOR_UTC)
+    cap = _fw._epoch_min(HARD_READ_CAP_UTC)
+    close_min = open_min + _fw.TF_MINUTES[slot]
+    if open_min < floor:
+        raise NativeCandleError(
+            "%s: bar at %s precedes the pilot acquisition floor %s"
+            % (slot, _fw._iso_from_min(open_min), ACQUISITION_FLOOR_UTC))
+    if open_min >= cap or close_min > cap:
+        raise NativeCandleError(
+            "%s: bar at %s reads at/after the %s hard cap"
+            % (slot, _fw._iso_from_min(open_min), HARD_READ_CAP_UTC))
+
+
+def assert_ohlc_consistent(slot: str, candle: dict) -> None:
+    """Data-integrity invariant (same rule the offline writer's ``_validate_timeframe_candles`` enforces):
+    ``high >= max(open, close)``, ``low <= min(open, close)``, ``high >= low``. The native path reuses
+    ``_native_row_to_candle`` (which only coerces the OHLC to float) and deliberately does NOT call the
+    writer's UTC-grid alignment validator, so this check is applied here explicitly rather than lost as a
+    side effect. Value-blind: the message names the slot and open_time only, never a price."""
+    o, h, lo, cl = float(candle["open"]), float(candle["high"]), float(candle["low"]), float(candle["close"])
+    if h < max(o, cl) or lo > min(o, cl) or h < lo:
+        raise NativeCandleError("%s: inconsistent OHLC at %s" % (slot, candle["open_time"]))
+
+
+def assert_native_alignment(slot: str, open_min: int, calendar: dict,
+                            *, d1_server_day_boundary_local_min: int) -> None:
+    """Preserve the NATIVE broker-grid alignment. Projected to server-local time via the pinned offset,
+    the open must sit on the broker's native grid for its timeframe:
+
+      * H4 / M15 — ``(open_min + offset) % tf_min == 0`` (the server grid from server-midnight);
+      * D1       — the server-local open-minute-of-day must equal the OPERATOR-EVIDENCED server-day
+                   boundary (never assumed server-midnight).
+
+    This is the general check of which the writer's UTC-grid check is the offset-0 special case; it
+    accepts a broker-midnight daily candle at UTC+2 (open 22:00Z -> local 00:00) and rejects a
+    UTC-midnight daily candle (00:00Z -> local 02:00) as not natively aligned.
+    """
+    if slot not in _fw.TF_LABELS:
+        raise NativeCandleError("unknown bundle slot %r" % (slot,))
+    off = _offset_min_at(calendar, open_min)
+    local_min_of_day = (open_min + off) % 1440
+    if slot == "D":
+        if local_min_of_day != d1_server_day_boundary_local_min:
+            raise NativeCandleError(
+                "D: daily bar at %s opens at server-local minute-of-day %d, not the evidenced server-day "
+                "boundary %d" % (_fw._iso_from_min(open_min), local_min_of_day,
+                                 d1_server_day_boundary_local_min))
+        return
+    tf_min = _fw.TF_MINUTES[slot]
+    if (open_min + off) % tf_min != 0:
+        raise NativeCandleError(
+            "%s: bar at %s is not on the native server grid (server-local minute-of-day %d not a multiple "
+            "of %d)" % (slot, _fw._iso_from_min(open_min), local_min_of_day, tf_min))
+
+
+# ---- the gated native preparation ---------------------------------------------------------------
+def prepare_pilot_native_candles(native_by_tf: dict, *, calendar: dict, acceptance_evidence: dict,
+                                 identity_probe: dict, pilot_name: str = PILOT_NAME) -> dict:
+    """Gate and normalise native D1/H4/M15 source rows into the ``candles_by_tf`` the release workflow
+    consumes, for the named pilot only. Fail-closed on every scope / identity / calendar / acceptance /
+    alignment / read-window check. ``native_by_tf`` maps ``"D"``/``"H4"``/``"M15"`` to native source rows
+    (canonical UTC 'Z' ``open_time`` + OHLC; an optional ``close_time`` is cross-checked). Returns
+    ``{"D": [...], "H4": [...], "M15": [...]}`` of writer candle dicts.
+    """
+    if pilot_name != PILOT_NAME:
+        raise NativeCandleError("only the named pilot %r is supported (got %r)" % (PILOT_NAME, pilot_name))
+    bind_pilot_identity(identity_probe)
+    bind_pilot_calendar(calendar)
+    accepted = assert_native_acceptance(acceptance_evidence)
+    d1_boundary = accepted["d1_server_day_boundary"]["server_day_boundary_local_min"]
+
+    if set(native_by_tf) != set(_fw.TF_LABELS):
+        raise NativeCandleError("native_by_tf must have exactly the slots %r" % (sorted(_fw.TF_LABELS),))
+
+    prepared: dict = {}
+    for slot in _fw.TF_LABELS:
+        rows = native_by_tf[slot]
+        if not isinstance(rows, list) or not rows:
+            raise NativeCandleError("%s: at least one native source candle is required" % slot)
+        candles: list[dict] = []
+        prev_open = None
+        for row in rows:
+            if not isinstance(row, dict) or "open_time" not in row:
+                raise NativeCandleError("%s: native source candle must be an object with open_time" % slot)
+            # THE single mapping: source open -> event_start_utc.
+            ev_open = map_source_open_to_event_start_utc(row["open_time"])
+            # Normalise to the writer's candle shape (derive close_time, validate OHLC) via the shared
+            # helper, then apply the native-path gates the shared UTC-grid validator does NOT do.
+            candle = _fw._native_row_to_candle(slot, {**row, "open_time": ev_open})
+            assert_ohlc_consistent(slot, candle)
+            om = _fw._epoch_min(candle["open_time"])
+            if prev_open is not None and om <= prev_open:
+                raise NativeCandleError("%s: candles must be strictly time-ordered at %s"
+                                        % (slot, candle["open_time"]))
+            prev_open = om
+            assert_read_window(slot, om)
+            assert_native_alignment(slot, om, calendar,
+                                    d1_server_day_boundary_local_min=d1_boundary)
+            candles.append(candle)
+        prepared[slot] = candles
+    return prepared
+
+
+# ---- UNSIGNED v0.4 signing-input staging (the managed signer consumes this) ----------------------
+# Minimal v0.4-contract constants (mirror tim_contracts_v0_4: schema "3.1" / contract "0.4").
+_MANIFEST_SCHEMA_V04 = "3.1"
+_CONTRACT_VERSION_V04 = "0.4"
+_CANONICAL_PARQUET_ROLE = "canonical_parquet"
+_MANIFEST_NAME = "manifest.json"
+_REQUEST_FIELDS_NAME = "request.fields.json"
+
+
+def _release_id(timeframe: str) -> str:
+    return "%s-%s" % (PILOT_NAME, timeframe.lower())
+
+
+def _parquet_name(timeframe: str) -> str:
+    return "xauusd_%s.parquet" % timeframe.lower()
+
+
+def stage_signing_inputs(dest_root, prepared_by_tf: dict, *, calendar: dict,
+                         signing_key_id: str, contract_bundle_digest: str, validator_bundle_digest: str,
+                         created_at_utc: str, key_validity: dict,
+                         producer_identity: str = "guvfx-tim-is6-50-native") -> dict:
+    """Stage, per timeframe under an isolated repo-external root, the UNSIGNED v0.4-contract signing
+    inputs the managed signer consumes: ``staging/<release_id>/{<stem>.parquet, manifest.json,
+    request.fields.json}``. It binds ``files[canonical_parquet].digest``, the K-7 release context
+    (release_id / contract+validator bundle digests / signing_key_id / producer_identity) and the pinned
+    calendar id+digest, and computes ``manifest_digest = sha256(canonical_json_bytes(manifest))`` into
+    ``request.fields.json``.
+
+    It NEVER signs, admits, approves a pin, or publishes. The full evidence-bearing v0.4 manifest
+    (eligibility / broker_server / timezone / licensing / watermark / mapping / gap / quality) is the
+    operator's to assemble from real broker evidence; this scoped stager binds and carries the canonical
+    parquet so the signature -> admission -> runner path can be proven.
+    """
+    root = _cfg.synthetic_data_root(dest_root).path
+    _cal.validate_calendar(calendar)
+    if calendar.get("calendar_id") != PILOT_CALENDAR_ID:
+        raise NativeCandleError("calendar is not the named pilot calendar")
+    calendar_digest = _cal.calendar_digest(calendar)
+    if not hmac.compare_digest(calendar_digest, PILOT_CALENDAR_DIGEST):
+        raise NativeCandleError("pilot calendar digest does not match the pinned candidate")
+    if set(prepared_by_tf) != set(_fw.TF_LABELS):
+        raise NativeCandleError("prepared_by_tf must have exactly the slots %r" % (sorted(_fw.TF_LABELS),))
+
+    import hashlib  # noqa: WPS433 - local, only on the stage path
+    from pathlib import Path  # noqa: WPS433
+
+    staging = Path(root) / "staging"
+    staging.mkdir(parents=True, exist_ok=True)
+    out: dict = {}
+    for slot, timeframe in _fw.TF_LABELS.items():
+        candles = prepared_by_tf[slot]
+        if not isinstance(candles, list) or not candles:
+            raise NativeCandleError("%s: at least one prepared candle is required" % slot)
+        release_id = _release_id(timeframe)
+        rel_dir = staging / release_id
+        rel_dir.mkdir(parents=True, exist_ok=True)
+        stem = _parquet_name(timeframe)
+        pq_path = rel_dir / stem
+        _fw._write_admitted_parquet(pq_path, candles)
+        parquet_bytes = pq_path.read_bytes()
+        parquet_sha = hashlib.sha256(parquet_bytes).hexdigest()
+
+        manifest = {
+            "schema_version": _MANIFEST_SCHEMA_V04,
+            "contract_version": _CONTRACT_VERSION_V04,
+            "release_id": release_id,
+            "source_id": SOURCE_ID,
+            "canonical_symbol": CANONICAL_SYMBOL,
+            "broker_native_symbol": BROKER_NATIVE_SYMBOL,
+            "timeframe": timeframe,
+            "producer_identity": producer_identity,
+            "signing_key_id": signing_key_id,
+            "contract_bundle_digest": contract_bundle_digest,
+            "validator_bundle_digest": validator_bundle_digest,
+            "files": [{
+                "logical_role": _CANONICAL_PARQUET_ROLE,
+                "relative_path": stem,
+                "media_type": "application/vnd.apache.parquet",
+                "byte_size": len(parquet_bytes),
+                "digest": {"algorithm": "sha256", "value": parquet_sha},
+            }],
+            "range_start_utc": candles[0]["open_time"],
+            "range_end_utc": candles[-1]["close_time"],
+            "range_semantics": "event_start_utc_half_open",
+            "session_calendar": {"calendar_id": calendar["calendar_id"], "calendar_digest": calendar_digest},
+            "synthetic": False,
+            "limitations": [
+                "SCOPED native signing-input manifest: binds the canonical parquet + release/calendar "
+                "identity only; the full evidence-bearing v0.4 manifest is assembled by the operator",
+                "UNSIGNED: the managed signer signs this out-of-band; no signature is produced here",
+            ],
+        }
+        manifest_bytes = _c.canonical_json_bytes(manifest)
+        manifest_digest = _c.sha256_hex(manifest_bytes)
+        (rel_dir / _MANIFEST_NAME).write_bytes(manifest_bytes)
+
+        request_fields = {
+            "release_id": release_id,
+            "manifest_digest": manifest_digest,
+            "contract_bundle_digest": contract_bundle_digest,
+            "validator_bundle_digest": validator_bundle_digest,
+            "producer_identity": producer_identity,
+            "created_at_utc": created_at_utc,
+            "key_validity": dict(key_validity),
+            "limitations": list(manifest["limitations"]),
+        }
+        (rel_dir / _REQUEST_FIELDS_NAME).write_bytes(_c.canonical_json_bytes(request_fields))
+
+        out[slot] = {
+            "release_id": release_id,
+            "timeframe": timeframe,
+            "staging_dir": str(rel_dir),
+            "parquet_name": stem,
+            "parquet_sha256": parquet_sha,
+            "manifest_digest": manifest_digest,
+            "bars": len(candles),
+        }
+    return {
+        "root": str(root),
+        "symbol": CANONICAL_SYMBOL,
+        "calendar_id": calendar["calendar_id"],
+        "calendar_digest": calendar_digest,
+        "releases": out,
+        "signed": False,
+    }

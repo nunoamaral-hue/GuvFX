@@ -2,6 +2,40 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟢 Strategy Lab HTF pullback Part 39 — native higher-timeframe alignment + the signed→admitted bridge RESOLVED (scoped, review-only); gold-data dependency UNCHANGED (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03; ADR-0149; review-only PR on `feat/tim-htf-native-candle-path`, base merged main `1d724007`, NOT merged)
+
+Adds a narrowly-scoped, read-only native D1/H4/M15 candle path for the named November pilot. **All new files; no shared file
+modified** (`git diff HEAD` on tracked shared code empty; the M1-only `InstrumentSpec` invariant, the M1 bridge reader, the
+fixture-writer validators/writer, the signed-release builder/CLI and the study core are untouched):
+- **RESOLVED — native higher-timeframe bars would have been refused by the offset-0 alignment check.** The offline writer's
+  `_validate_timeframe_candles` enforces `om % tf_min == 0` on the TRUE-UTC open — correct only for an offset-0 server. Under
+  IS6 #50's UTC+2 (whole pilot window), a real native daily bar opens at server-midnight `22:00Z` (`1320 % 1440 ≠ 0`) and
+  native H4 at `22/02/06/10/14/18Z` (`% 240 ≠ 0`); both would be wrongly refused, and re-stamping onto the UTC grid would move
+  the broker-day boundary. The native path (`tim_is6_50_xauusd_native_candles.assert_native_alignment`) validates NATIVE
+  server-grid alignment via the pinned calendar offset: `(open_min+offset) % tf_min == 0` for H4/M15, and for D1 the
+  server-local open-minute-of-day must equal an OPERATOR-EVIDENCED server-day boundary (never assumed server-midnight). M15 is
+  unaffected (whole-hour offset keeps quarter-hours on-grid). Pinned by `NativeAlignmentTests` (accepts broker-midnight daily
+  at +2; rejects UTC-midnight daily + UTC-grid H4), with a positive + negative control (RULE 11).
+- **RESOLVED — the signed-release → admitted-release bridge was MISSING.** The only writer of the admitted
+  `guvfx.nas_admission.v1` format (`tim_htf_fixture_writer`) went raw-candles → admitted UNSIGNED and verified no signature;
+  the signed v0.4 pipeline terminated at a signed release whose Ed25519 signature was never carried into admission. The new
+  `tim_native_release_adapter.admit_signed_native_release` verifies the operational signature against the pinned trust store
+  (fail-closed: malformed envelope / manifest-digest tamper / K-7 mismatch / unknown-revoked-expired key / synthetic signature
+  / invalid signature / canonical_parquet path-escape / unsafe name / malformed `files[]`), re-hashes the parquet against the
+  signed digest, enforces output scope (XAUUSD + D1/H4/M15, repo-external dest), and only then writes the admitted release.
+  Pinned by `HappyPathTests` + `FailClosedTests` (20 tests). The end-to-end binding (native → stage → sign with a DISPOSABLE
+  test key → admit → run → `reproduce` identical digest) is pinned by `backtests.tests_htf_pullback_native_pilot` (2 tests).
+- **Fail-closed, single mapping, value-blind.** source open → event_start_utc is the IDENTITY map defined in ONE place; the
+  "source axis is true UTC" claim is the `utc_axis_anchor` acceptance check, not a code assumption; OHLC consistency is now
+  enforced on the native path (`assert_ohlc_consistent`); all errors carry ids/slots/open_time/counts only, never a raw price.
+
+### 🟠 UNCHANGED — first real gold run still blocked on operator evidence + approved data (out of this packet)
+Running the pilot needs, OUT of this packet: the authorised #50 operator asserting the three acceptance checks and performing
+the bounded native read (strictly `< 2026-11-26T00:00:00Z`); the managed signer signing the three releases with the
+OPERATIONAL key; and the public verification key + approved pilot pin (digest `e04bb1d7…`) placed in the out-of-band
+trust/pin stores. The broad `is6_xauusd_std_v1` gold calendar (candidate digest `65939514…`) remains PENDING. No
+dealing-desk contact in any of this.
+
 ## 🟢 Strategy Lab HTF pullback Part 29 — replay fidelity + cutoff semantics RESOLVED; gold-data dependency UNCHANGED (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03; ADR-0148, amends ADR-0147; review-only PR #746, NOT merged)
 
 Refines the Part-28 work on the same unmerged branch `feat/tim-htf-in-window-gate-and-fixture-writer`:

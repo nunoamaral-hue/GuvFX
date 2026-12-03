@@ -1,0 +1,170 @@
+# ADR-0149 — HTF-pullback study: scoped read-only native-candle path for the November XAUUSD pilot
+
+- **Status:** Proposed — DARK (repository + fixtures only; no live scheduling, acquisition, shadow/demo,
+  broker read, or execution; the prospective evaluator stays idle, the sealed EURUSD forward window
+  `[2026-11-30, 2026-12-19)` stays sealed, the frozen study and its holdout are preserved). **Review-only:
+  this ADR's PR is NOT to be merged on this packet, and no live retrieval, operational signing, pin-store
+  write, NAS publication, admission receipt, calendar approval, or deployment is performed. Lifecycle
+  status is PM-owned; this ADR does not advance it. The broad gold calendar `is6_xauusd_std_v1` stays
+  PENDING.**
+- **Ticket:** GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 39)
+- **Builds on / refines:** ADR-0146 (the governed approved-dataset-reference run path and the
+  `guvfx.nas_admission.v1` admitted-release contract), ADR-0147 (the in-window gate + the deterministic
+  offline fixture writer), ADR-0148 (version-aware replay, confirmation-time cutoff, and the native-candle
+  *preparation* step), ADR-0141 (XAUUSD M1 instrument enablement), ADR-0142 (the IS6 #50 bridge reader),
+  ADR-0143 (the XAUUSD scoped pilot calendar), ADR-0070/0073/0076/0124/0127 (the producer-signs /
+  TIM-verifies release-signature boundary and the v3 envelope). Git is authoritative for this
+  implementation and evidence.
+- **Supersedes / replaces:** nothing is deleted or rewritten. Purely additive: two new, scoped research
+  modules and three new fixture test files. The M1-only instrument registry, the M1 bridge reader and ALL
+  their callers, the `tim_htf_fixture_writer` validators/writer, the signed-release builder/CLI, the
+  governed reader and the frozen study are **untouched**.
+
+## Context
+
+ADR-0148 §3 landed `tim_htf_fixture_writer.prepare_native_candles` — a normaliser that derives a native
+candle's `close_time` from its open and re-runs the writer's admission validators. Two correctness facts
+that a first *real* IS6 #50 XAUUSD pilot would hit were not yet resolved, and are the subject of this ADR:
+
+1. **Native broker H4/D1 bars under the IS6 +2 offset are NOT on the UTC grid.** The writer's alignment
+   validator (`_validate_timeframe_candles`, `om % tf_min == 0`, where `om` is the **true-UTC** open in
+   epoch-minutes) demands D1 at UTC-midnight and H4 at UTC 4-hour boundaries. That holds only for a UTC /
+   offset-0 server or for the synthetic UTC-aligned fixtures. A real IS6 #50 server runs at UTC+2 for the
+   whole pilot window (the pinned pilot calendar's only in-force rule), so its **daily** bar opens at
+   server-00:00 = **22:00Z** (`1320 % 1440 ≠ 0`) and its **H4** bars at server 00/04/08/12/16/20 =
+   22/02/06/10/14/18Z (`% 240 ≠ 0`). Both would be **refused** by the UTC-grid check. (M15 is unaffected:
+   a whole-hour offset leaves quarter-hours on the grid, which is why the M1→M15/H4 history never exercised
+   this and the sealed EURUSD M1 release never could — every minute is trivially 1-minute-aligned.)
+   Re-stamping native bars onto the UTC grid would **mis-place** them (a server-midnight daily bar would
+   move two hours), destroying the native broker-day boundary. So the native path needs a **server-grid**
+   alignment check — "aligned iff, projected to the broker's server-local clock via the pinned offset, the
+   open sits on the broker's native grid" — which admits native H4/D1 with their boundaries intact.
+
+2. **No governed path carries a native D1/H4/M15 release through the signature-verification contract into
+   admission.** The only writer of the admitted `guvfx.nas_admission.v1` format
+   (`tim_htf_fixture_writer`) goes raw-candles → admitted **UNSIGNED** and verifies no signature; the
+   signed v0.4 pipeline (`tim_session_release_builder` / `tim_release_cli`) terminates at a signed,
+   published *release* under `exchange/releases/<id>/` whose Ed25519 signature is never carried into an
+   admitted directory — and it hard-pins **M1** (`tim_instrument_registry` + the builder), so it cannot
+   emit D1/H4/M15 at all. The release→admission bridge is missing.
+
+The governed reader (`htf_pullback_dataset_api`) and the evaluator impose **no** grid alignment — they
+consume `event_start_utc` and the pinned calendar (`is_in_session`: `local = UTC + offset`) — so native
+off-UTC-grid opens flow through them correctly. The gap is entirely on the **producer/admission** side.
+
+## Decision
+
+Two new, narrowly-scoped, read-only research modules (pure stdlib + DuckDB; no Django, no backend import),
+reachable **only** for IS6 Live #50, `XAUUSD`/`XAUUSD.std`, the named pilot `xauusd-pilot-2026-11-04-24`
+and its bounded dates. Everything shared stays untouched; the M1-only invariant is preserved by **not**
+relaxing `InstrumentSpec` — the native timeframe is a concept of the new module, which reuses the XAUUSD
+registry entry's *identity* fields only.
+
+### 1. `research/market_data/tim_is6_50_xauusd_native_candles.py` — gated native acquisition + staging
+
+- **Scope gate (fail-closed).** Only the pilot name, `XAUUSD`/`XAUUSD.std`, source `mt5_is6_live_50`, and
+  the pilot calendar (id **and** pinned digest `e04bb1d7…`) are accepted. Identity is bound by reusing the
+  registry's `verify_identity_probe` (source_id / account_scope / server_identity / broker_native_symbol /
+  canonical_symbol + connected + symbol_present + `trade_mode == 2` REAL/LIVE). Unsupported timeframes,
+  out-of-range dates, and any read at/after the **hard cap `2026-11-26T00:00:00Z`** are refused (open
+  `< cap` **and** close `≤ cap`), as is any read before the acquisition floor `2026-11-01T00:00:00Z`.
+- **The single UTC mapping, defined once.** `map_source_open_to_event_start_utc` is the IDENTITY map
+  (canonical `Z` normalisation only): the IS6 #50 bridge reports each bar's open on its reported time axis
+  and — exactly as the existing M1 reader already does — that instant **is** `event_start_utc`. It is
+  applied in exactly one place; every downstream instant derives from it. The claim that the reported axis
+  is *true UTC* (not server-local-as-epoch) is **not** proven in code — it is the `utc_axis_anchor`
+  acceptance check below.
+- **Native (server-grid) alignment — preserves the broker boundary.** A bar's open, projected to
+  server-local time via the pinned calendar offset, must sit on the broker's native grid:
+  `(open_min + offset) % tf_min == 0` for H4/M15 (server grid from server-midnight), and for **D1** the
+  server-local open-minute-of-day must equal an **operator-evidenced** server-day boundary (never assumed
+  server-midnight). A broker-midnight daily candle at UTC+2 (open `22:00Z`, local `00:00`) is therefore
+  **accepted** with its native boundary; a UTC-midnight daily candle (`00:00Z`, local `02:00`) is
+  **refused** as not natively aligned.
+- **Operator-evidence acceptance checks (explicit, before admission).** Alignment facts that code cannot
+  prove are positively asserted by the #50 operator via `assert_native_acceptance`: `utc_axis_anchor` (an
+  independent in-band UTC anchor confirms the source axis is true UTC), `d1_server_day_boundary` (the
+  evidenced server-day boundary minute), and `native_grid_alignment` (H4/M15 sit on the broker grid). Each
+  must be present, `accepted: true`, and carry a non-empty evidence reference, or preparation fails closed.
+  This keeps the broad gold calendar legitimately pending while making the native D1 boundary an
+  *evidenced input*, not a guess (ADR-0148's pending-evidence item, promoted to an explicit gate).
+- **Staging (UNSIGNED).** `stage_signing_inputs` writes, per timeframe under an isolated caller-supplied
+  root, the admitted OHLC parquet and the **minimal v0.4-contract** `manifest.json` + `request.fields.json`
+  the managed signer consumes — binding `files[canonical_parquet].digest`, the K-7 release context
+  (release_id / contract+validator bundle digests / signing_key_id / producer_identity) and the pinned
+  calendar id+digest. **It never signs, admits, approves a pin, or publishes.** The full evidence-bearing
+  v0.4 manifest (eligibility / broker_server / timezone / licensing / watermark / mapping / gap / quality)
+  remains the operator's to assemble from real broker evidence; this scoped stager binds and carries the
+  canonical parquet so the signature → admission → runner path can be proven.
+
+### 2. `research/market_data/tim_native_release_adapter.py` — signed-release → admitted-release
+
+The missing bridge, timeframe-generic but output-scoped. `admit_signed_native_release(signed_dir,
+dest_root, *, name, trust_store)`:
+
+1. reads the signed release's `manifest.json` **raw bytes** + `manifest.sig.json`;
+2. verifies with the existing `tim_release_signing_v3.verify_operational_release_signature_v3(sig,
+   manifest_bytes, trust_store=…, manifest=…)` — which fail-closes on a malformed envelope, a
+   manifest-digest tamper, a K-7 identity mismatch, an unknown / revoked / out-of-window key, a synthetic
+   (non-operational) signature, or an invalid Ed25519 signature — the public key coming only from the
+   pinned trust store;
+3. resolves the single `logical_role == "canonical_parquet"` file and re-hashes its bytes against the
+   signed `digest.value` (the same `hashlib.sha256` check the reader performs);
+4. enforces the output scope — `canonical_symbol` resolves to `XAUUSD` via the registry, `timeframe ∈
+   {D1, H4, M15}`, `dest_root` absolute and repo-external (via `config`);
+5. writes `<dest_root>/admitted/<name>/bars.parquet` (verified bytes, copied) + `admission_manifest.json`
+   (`guvfx.nas_admission.v1`, `access: read_only`), **reusing the exact constants and manifest shape** of
+   `tim_htf_fixture_writer` so there is one admitted-format definition.
+
+This makes the **release-to-admission binding** explicit and verifiable: the admitted parquet is the
+signed parquet, and the admitted manifest's `sha256` is re-derived from the verified bytes.
+
+### Explicitly OUT of scope (review-only boundary, honoured in code)
+
+No live broker read, no operational signing (the managed signer is out-of-band; fixtures sign with a
+disposable **test** key), no write to the operational approved pin store, no NAS publication, no admission
+receipt, no calendar approval, no deployment, no scheduler, no model/migration/API/frontend change, no
+change to the M1 registry/reader/callers or the fixture-writer validators. The broad gold calendar stays
+pending.
+
+## Consequences
+
+- **Native H4/D1 are admissible with their broker boundaries intact**, by a server-grid check that is
+  correct for any offset (the UTC-grid check is its offset-0 special case), without touching the shared
+  writer or its synthetic UTC-grid fixtures.
+- **The full path is provable end-to-end with test keys**: native candles → staged v0.4 signing inputs →
+  (managed signer / test key) → signature verification → admitted release → governed runner → a saved,
+  reproducible study (`reproduce` digest equals the stored digest).
+- **The M1-only invariant and every existing caller are preserved** — the native timeframe never enters
+  `InstrumentSpec`; the native path is a separate, scoped module.
+- **Still fail-closed today**: no live retrieval, no operational key pinned, no approved pin written, no
+  publication. A real pilot run needs the operator's native read, the managed signature, the approved
+  pin written to the out-of-band store, and the three acceptance checks positively evidenced.
+
+## Remaining evidence / approval for the first real run (PM / operator; not code)
+
+1. The three **operator-evidence acceptance checks** positively asserted from the #50 terminal: the
+   true-UTC axis anchor, the server-day boundary minute, and the H4/M15 native-grid alignment.
+2. The **managed operational signature** over the full evidence-bearing v0.4 manifest for each of the
+   three releases, and the matching public key pinned to the out-of-band operational trust store (a
+   separate Sponsor GO).
+3. The **approved** pilot calendar pin `is6_xauusd_std_pilot_20261104_20261124_v1` (digest `e04bb1d7…`)
+   written to the PM/Sponsor-owned out-of-band pin store (the scoped pin artifact is prepared + proven;
+   physical placement is the PM's step). The broad gold `is6_xauusd_std_v1` stays pending.
+4. The authorised #50 operator's **bounded native read** of D1/H4/M15 over the pilot window + warm-up,
+   strictly before the `2026-11-26T00:00:00Z` cap.
+
+## Verification
+
+- `tests/test_tim_is6_50_xauusd_native_candles.py` (research venv): the single UTC mapping; server-grid
+  alignment accepting a broker-midnight D1 at UTC+2 and rejecting a UTC-midnight D1 and a UTC-grid H4;
+  wrong-timeframe and wrong-day inputs; the warm-up and the latest variant-B M15 entry + H4 exit tail; the
+  hard cap; the acceptance-check and identity / pilot-calendar gates — all fail-closed.
+- `tests/test_tim_native_release_adapter.py` (research venv): a staged native release signed with a
+  disposable test key verifies and admits; the admitted manifest binds the same parquet sha256; and a
+  tampered parquet, a tampered manifest, a wrong / revoked / expired key, a synthetic signature, a
+  non-XAUUSD symbol, an unsupported timeframe and an in-repo destination each fail closed.
+- `backend/backtests/tests_htf_pullback_native_pilot.py` (Django): native pilot candles → staged signing
+  inputs → test-key signature → adapter admission (×3) → the governed runner persists a study under the
+  pilot calendar and `reproduce` yields the identical `result_digest` (one saved, reproducible pilot
+  result), value-blind.

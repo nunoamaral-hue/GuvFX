@@ -1,5 +1,43 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-03 — Strategy Lab HTF pullback Part 39: scoped read-only native D1/H4/M15 candle path for the November XAUUSD pilot (REVIEW-ONLY PR on `feat/tim-htf-native-candle-path`, DARK, NOT merged) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149; additive; evaluator idle)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P39
+Packet ID:  GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 39)
+Status: PASS (review-only; no merge, deployment, live/broker retrieval, operational signing, approved pin-store write, NAS publication, or calendar approval this packet)
+
+Initial branch/HEAD/status: feat/tim-htf-native-candle-path @ merged main 1d724007 (Part-38 landed stack: #747 merged @ 1d724007, repo-only, no deploy); Part-39 work uncommitted at start.
+Convergence base: main 1d724007 (Part-38 landed: pilot runner selector + Nov-window pilot candidate + Friday-close immateriality fixtures); PR base = main.
+Convergence branch: feat/tim-htf-native-candle-path.
+Preservation cherry-pick commit: None (fresh additive branch off merged main; no history rewrite).
+Governance commit: the single Part-39 commit on the branch (SHA recorded in the PR + Programme Control).
+Files added (ALL new; no shared tracked file modified — git diff HEAD on shared code empty):
+  * docs/architecture/ADR-0149-htf-pullback-scoped-native-candle-path.md (Proposed/DARK; additive, supersedes nothing)
+  * research/market_data/tim_is6_50_xauusd_native_candles.py (gated native acquisition/normalisation/staging; single UTC map; server-grid alignment; operator-evidence acceptance gates; UNSIGNED v0.4 signing-input stager)
+  * research/market_data/tim_native_release_adapter.py (signed v0.4 release -> admitted guvfx.nas_admission.v1; REAL operational verifier; fail-closed)
+  * research/market_data/calendars/is6_xauusd_std_pilot_20261104_20261124_v1.json (review-candidate pilot calendar; digest e04bb1d7…; so reproduce() re-derives identical bytes)
+  * tests/test_tim_is6_50_xauusd_native_candles.py (31 tests; research venv)
+  * tests/test_tim_native_release_adapter.py (20 tests; research venv)
+  * backend/backtests/tests_htf_pullback_native_pilot.py (2 tests; end-to-end native->stage->sign-with-test-key->admit->run->reproduce)
+Files modified:
+  * docs/STATUS.md, docs/NEXT.md, docs/KNOWN_ISSUES.md, docs/HANDOFF.md (Part-39 entries)
+Exact ignored local .claude files: None touched.
+Original draft hash verification: N/A (no convergence/draft import this packet).
+Scoped rules verification: read architecture.md (small additive change; separation of concerns preserved — native-TF acquisition/staging is a NEW module reusing shared IDENTITY fields + candle-shape coercion only, no shared-writer/registry edit; no speculative infra; runtime-identity invariant N/A — no slot/host code), data.md (point-in-time correctness: hard read cap < 2026-11-26 + acquisition floor; raw immutability preserved — staging is additive; derived data rebuildable from signed inputs + pilot calendar; configurable repo-external data root), research.md (no promotion; reproducibility proven — reproduce() yields identical result_digest), evidence.md (exact commands + results below; limitations stated), security.md (value-blind; no secrets; disposable TEST key only; real operational key/trust-store/pin-store OUT of scope; verifier fails closed), handoff.md (this block), notion.md (append evidence only; lifecycle PM-owned).
+Secret-scan result: PENDING in the push/PR CI run (no secrets introduced; disposable test key is generated in-test, nothing committed).
+Unit-test result: research venv `tests/test_tim_is6_50_xauusd_native_candles.py` Ran 31 OK + `tests/test_tim_native_release_adapter.py` Ran 20 OK; backend `backtests.tests_htf_pullback_native_pilot` Ran 2 OK (--keepdb --noinput, backend/.venv). Full `tim_*` discovery suite green (count in Programme Control Part-39 block). No shared file modified (git diff HEAD on tracked shared code empty; InstrumentSpec/fixture-writer/M1-reader/builder/study-core unmodified).
+Adversarial review: 5-dimension ultracode review; 3 dimensions clean, 4 LOW findings all FIXED — (1) OHLC consistency now enforced on the native path (assert_ohlc_consistent); (2) the adapter presents a single value-blind error type on an unsafe dest root (wraps DataRootError -> NativeAdmissionError); (3) canonical_parquet path-escape + unsafe-name guards now tested; (4) adapter fail-closed branches (missing/non-JSON/array manifest, missing parquet, malformed files[]) now tested.
+Evidence/privacy validation: value-blind confirmed by code read + the value-blind test assertions — summaries/errors carry ids/digests/slots/open_time/counts only, no raw price.
+Commit identity/message validation: conventional commit; Co-Authored-By: Claude Opus 4.8.
+Final branch/HEAD/status: feat/tim-htf-native-candle-path @ <Part-39 commit> (pushed); PR OPEN, base main, REVIEW-ONLY — NOT merged.
+Flow A ref unchanged: Yes.
+Deviations from packet: None.
+One bounded next action: the authorised #50 operator asserts the three acceptance checks and performs the bounded native read (strictly < 2026-11-26T00:00:00Z); the managed signer signs the three releases with the OPERATIONAL key; the public verification key + approved pilot pin (digest e04bb1d7…) are placed in the out-of-band trust/pin stores the run supplies; then the pilot runs. The broad is6_xauusd_std_v1 gold calendar stays PENDING.
+```
+
 ## 2026-12-03 — Strategy Lab HTF pullback Part 29: version-aware replay + confirmation-time cutoff + native-candle data path (REVIEW-ONLY PR #746, DARK, NOT merged) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0148 amends ADR-0147; evaluator idle)
 
 ```

@@ -1,5 +1,25 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — SCOPED READ-ONLY NATIVE D1/H4/M15 CANDLE PATH FOR THE NOVEMBER XAUUSD PILOT (Part 39; REVIEW-ONLY PR, DARK, NOT merged); GOLD RUN STILL BLOCKED ON OPERATOR EVIDENCE + APPROVED DATA (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 39; ADR-0149)
+**DONE this packet (repository-only, review-only):** ADR-0149 + a narrowly-scoped native higher-timeframe candle path for the
+named pilot `xauusd-pilot-2026-11-04-24` — a gated acquisition/staging module (`tim_is6_50_xauusd_native_candles.py`) that
+validates NATIVE server-grid alignment (accepts a broker-midnight daily bar at UTC+2; rejects a UTC-midnight daily + a
+UTC-grid H4), defines the single source→UTC mapping once, gates on three explicit operator-evidence acceptance checks, and
+fails closed on scope/identity/calendar/OHLC/read-window; and the previously-MISSING signed→admitted adapter
+(`tim_native_release_adapter.py`) that verifies a signed v0.4 release via the REAL operational verifier and writes the
+admitted `guvfx.nas_admission.v1` release. All new files; NO shared file modified (`git diff HEAD` on shared code empty;
+M1 invariant preserved). Research modules **31 + 20 OK**; backend end-to-end native pilot **2 OK** (native→stage→sign-with-
+test-key→admit×3→run→`reproduce` identical digest). 5-dimension adversarial review (4 LOW fixed). PR on
+`feat/tim-htf-native-candle-path` (base merged main `1d724007`) — **NOT to be merged on this packet** (review-only).
+Evaluator idle; scheduling/trading off; EURUSD sealed; broad gold calendar PENDING.
+
+**ONE bounded next action (operator + PM/Sponsor; out of this packet):** the authorised #50 operator asserts the three
+acceptance checks (`utc_axis_anchor`, `d1_server_day_boundary`, `native_grid_alignment`) and performs the bounded native
+read (strictly `< 2026-11-26T00:00:00Z`); the managed signer signs the three releases with the OPERATIONAL key; and the
+public verification key + the approved pilot pin (digest `e04bb1d7…`) are placed in the out-of-band trust/pin stores the run
+supplies. Then the pilot runs. The broad `is6_xauusd_std_v1` gold calendar stays PENDING; nothing retrieved, signed
+operationally, published, pin-written or deployed on this packet.
+
 ## ★ STRATEGY LAB HTF PULLBACK — VERSION-AWARE REPLAY + CONFIRMATION-TIME CUTOFF + NATIVE-CANDLE PATH (Part 29; REVIEW-ONLY PR #746, DARK, NOT merged); GOLD RUN STILL BLOCKED ON CALENDAR EVIDENCE + DATA (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 29; ADR-0148, amends ADR-0147)
 **DONE this packet (repository-only, review-only):** version-aware `reproduce()` (replays at the STORED revision; v1 keeps
 its original digest after the v2 bump; unknown/blank revision fails closed explicitly), the confirmation-time (bar-CLOSE)
