@@ -1,5 +1,22 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB — HTF PULLBACK STUDY: UI + DEDICATED ENDPOINTS (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK UI follow-up; ADR-0145; repository + synthetic fixtures)
+Follow-up to ADR-0144 on `feat/tim-htf-study-lab-ui`, **stacked on PR #743**. Adds the HTTP + frontend surface
+the core study deferred, without touching the generic evaluator / bar flow / `StrategyLabJob` queue (realised-fill
+DRF-views precedent). The integration question ADR-0144 left for the PM is now **decided and built**: route-through-
+the-generic-queue is rejected (hard-wired dispatch `payload = evaluate(view)`, no evaluator discriminator; the
+per-minute result shape can't carry paired A/B evidence; it would be an Amber change to the protected boundary) —
+chosen instead are **dedicated parallel endpoints** over the unchanged service API (submit runs synchronously and
+persists → `completed` on submit, no job lifecycle to reuse). New `htf_pullback_study_views.py` (submit/reopen/
+reproduce/fixtures, owner-scoped, fail-closed error map), 4 URL routes, a second synthetic fixture, and a sibling
+`HtfPullbackStudy.tsx` panel on `/analytics/strategy-lab`. **No new migration.** 17 DRF tests + 61 HTF tests + full
+`backtests` app (104) green; authenticated browser walkthrough proved submit→run→reopen→reproduce (persisted result
+ids **#1** both-take edge 0R, **#2** B-invalidated edge **+1.03R**; reproduce digest match `05eb9c29…`). **One bounded
+next action:** PM review of ADR-0145 (confirm the dedicated-endpoints decision) and merge the stacked PR **into PR
+#743's branch `feat/tim-htf-pullback-study`** (not main) so the two land together; auto-merge OFF. Gold-history data
+dependency unchanged (see `TIM_HTF_PULLBACK_GOLD_HISTORY_REQUIREMENTS.md`). STOP before live data acquisition,
+scheduling, or promotion.
+
 ## ★ STRATEGY LAB — XAUUSD HTF PULLBACK / 15-MIN CONFIRMATION STUDY (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0144; repository + fixtures)
 Additive Strategy Lab study on `feat/tim-htf-pullback-study` (generic evaluator/queue untouched; realised-fill
 precedent): does a 15-minute confirmation improve ENTRY on 4H XAUUSD pullbacks vs a 4H-confirmation entry?

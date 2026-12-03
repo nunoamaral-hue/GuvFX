@@ -2,6 +2,25 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟢 Strategy Lab HTF pullback study — UI + dedicated endpoints (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK UI follow-up, ADR-0145, 2026-12-03)
+
+- **UI submits whitelisted SYNTHETIC fixtures only — no market-data path.** The HTF panel on
+  `/analytics/strategy-lab` can submit only the two in-code fixtures the endpoint whitelists
+  (`htf_pullback_study_views._FIXTURES`); there is no field by which the UI supplies a real dataset, a
+  calendar, or a date range. This is deliberate (the study is fixtures-only until an approved untouched
+  dataset exists). The verdict is therefore always `insufficient_evidence` from the UI by design.
+- **Dedicated endpoints, NOT the generic queue (decision now recorded).** `submit → run → reopen →
+  reproduce` is served by `htf_pullback_study_views.py` over the ADR-0144 service API, parallel to the
+  generic `StrategyLabJob` flow, which is untouched. `submit_study` runs **synchronously** and persists,
+  so a submitted study is `completed` immediately — there is no job-status polling to reuse. The decision
+  (reject the generic queue, which would be an Amber change to the shared evaluator) is ADR-0145.
+- **`make check` frontend gate has 17 PRE-EXISTING vitest failures (not from this change).** `npm run
+  lint` runs a `prelint` vitest pass; on clean `main` 17 tests already fail with
+  `localStorage.setItem is not a function` (a jsdom-env issue in `dashboard/localization.test.tsx` ×13,
+  `login/page.test.tsx` ×3, `support/page.test.tsx` ×1). Confirmed pre-existing by stashing this branch's
+  edits and re-running. `eslint` (0 errors on the new files) and `next build` (succeeds) are clean. The
+  vitest failures are unrelated to the HTF panel and are a separate cleanup.
+
 ## 🟢 Strategy Lab HTF pullback study — fixtures-only; verdict is `insufficient_evidence` by design (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03)
 
 - **No eligible dataset for a verdict.** The study (`backtests/htf_pullback_study.py`, ADR-0144) runs on

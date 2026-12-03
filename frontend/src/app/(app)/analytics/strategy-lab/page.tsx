@@ -9,6 +9,7 @@ import { useLang } from "@/components/AppShell";
 import { LocalizedBetaSurface } from "@/components/i18n/LocalizedBetaSurface";
 import { localizeBackendCustomerText, localizeControlledEnum } from "@/lib/active-beta-i18n";
 import { DesignAndTest } from "./DesignAndTest";
+import { HtfPullbackStudy } from "./HtfPullbackStudy";
 
 // ─────────────────────────────────────────────────────────────────
 // Types
@@ -412,6 +413,9 @@ export default function StrategyLabPage() {
 
       {/* ── Design & Test: hypothesis → spec → durable run → verdict ── */}
       <DesignAndTest lang={lang} />
+
+      {/* ── XAUUSD HTF pullback study (dedicated evaluator, ADR-0144): submit → run → reopen → reproduce ── */}
+      <HtfPullbackStudy lang={lang} />
 
       {/* ── Controls ── */}
       <div style={{ ...glass, display: "flex", gap: "1rem", alignItems: "flex-end", flexWrap: "wrap" }}>
