@@ -90,6 +90,12 @@ def _naive_utc(iso: str) -> _dt.datetime:
     return _dt.datetime.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S")
 
 
+def _iso_from_min(epoch_min: int) -> str:
+    """Canonical UTC 'Z', minute-aligned ISO for an epoch-minutes instant (inverse of _epoch_min)."""
+    d = _dt.datetime.fromtimestamp(epoch_min * 60, tz=_dt.timezone.utc)
+    return d.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 # ---------------------------------------------------------------------------
 # Validation (the six admission checks) — pure, run before any write.
 # ---------------------------------------------------------------------------
@@ -222,6 +228,141 @@ def _content_digest(candles: list[dict]) -> str:
         for c in candles
     ]
     return _c.sha256_hex(_c.canonical_json_bytes(rows))
+
+
+# ---------------------------------------------------------------------------
+# Native-candle data path: prepare D1/H4/M15 SOURCE candles for the release workflow.
+#
+# The release workflow (write_fixture_release_set) consumes ``candles_by_tf`` candle dicts that
+# carry BOTH open_time and close_time. Native broker candles are keyed by their OPEN (start) instant
+# only; the close is implied by the timeframe. This is the smallest preparation step: normalise
+# native per-timeframe source rows (canonical UTC 'Z' open_time + OHLC) into the writer's shape by
+# deriving close_time = open + the timeframe duration, then re-run the SAME admission validators
+# (#2 timeframe, #3 alignment/ordering/OHLC) so a malformed source fails closed before any write.
+#
+# NATIVE candles are the PRIMARY input. M1 aggregation is the FALLBACK, used only when suitable
+# native candles for a timeframe are unavailable -- and it is limited to H4/M15, whose bars are
+# exact UTC-grid multiples (the same grid the admission validator enforces). D1 is REFUSED from M1:
+# a gold "daily" bar is a broker SERVER-DAY boundary, not a UTC midnight, and that boundary (with the
+# daily break, holidays and the historical clock) is exactly what remains pending broker evidence in
+# docs/TIM_HTF_PULLBACK_CALENDAR_EVIDENCE_HANDOFF.md -- so D1 must be supplied as native candles and
+# the corrected XAUUSD calendar stays pending. No broker read, signing or publication happens here.
+# ---------------------------------------------------------------------------
+def _native_row_to_candle(slot: str, row: dict) -> dict:
+    """One native source row (canonical UTC 'Z' ``open_time`` + OHLC [+ ignored tick_volume]) ->
+    a writer candle dict, deriving ``close_time`` from the timeframe duration. If the row already
+    carries a ``close_time`` it MUST equal the derived one (fail-closed on disagreement)."""
+    if not isinstance(row, dict):
+        raise FixtureWriterError("%s: native source candle must be an object" % slot)
+    for k in ("open_time", *_OHLC):
+        if k not in row:
+            raise FixtureWriterError("%s: native source candle missing %r" % (slot, k))
+    om = _epoch_min(row["open_time"])
+    close_min = om + TF_MINUTES[slot]
+    close_iso = _iso_from_min(close_min)
+    if "close_time" in row and _epoch_min(row["close_time"]) != close_min:
+        raise FixtureWriterError(
+            "%s: native source close_time %r disagrees with the %d-min timeframe (expected %s)"
+            % (slot, row["close_time"], TF_MINUTES[slot], close_iso)
+        )
+    try:
+        o, h, lo, c = float(row["open"]), float(row["high"]), float(row["low"]), float(row["close"])
+    except (TypeError, ValueError):
+        raise FixtureWriterError("%s: non-numeric OHLC at %s" % (slot, row["open_time"])) from None
+    return {
+        "open_time": _iso_from_min(om),  # normalise to canonical 'Z'
+        "close_time": close_iso,
+        "open": o, "high": h, "low": lo, "close": c,
+        "complete": True,
+    }
+
+
+def prepare_native_candles(native_by_tf: dict) -> dict:
+    """Prepare native D1/H4/M15 SOURCE candles into the ``candles_by_tf`` the release workflow
+    (:func:`write_fixture_release_set`) consumes. PRIMARY data path.
+
+    ``native_by_tf`` maps ``"D"``/``"H4"``/``"M15"`` to a list of native source rows, each a dict
+    with a canonical UTC 'Z' ``open_time`` and ``open``/``high``/``low``/``close`` (an optional
+    ``close_time`` is cross-checked; ``tick_volume`` is ignored -- the writer sets a deterministic
+    one). Returns ``{"D": [...], "H4": [...], "M15": [...]}`` of writer candle dicts, re-validated
+    through the admission timeframe/alignment checks so a malformed source fails closed here, before
+    the release workflow runs.
+    """
+    if set(native_by_tf) != set(TF_LABELS):
+        raise FixtureWriterError(
+            "native_by_tf must have exactly the slots %r" % (sorted(TF_LABELS),)
+        )
+    prepared: dict = {}
+    for slot in TF_LABELS:
+        rows = native_by_tf[slot]
+        if not isinstance(rows, list) or not rows:
+            raise FixtureWriterError("%s: at least one native source candle is required" % slot)
+        candles = [_native_row_to_candle(slot, r) for r in rows]
+        _validate_timeframe_candles(slot, candles)  # #2 timeframe, #3 alignment/ordering/OHLC
+        prepared[slot] = candles
+    return prepared
+
+
+def aggregate_m1_to_timeframe(m1_rows, slot: str) -> list[dict]:
+    """FALLBACK: aggregate native M1 source candles onto the UTC timeframe grid, for H4/M15 ONLY.
+
+    Each M1 row is a dict with a canonical UTC 'Z' ``open_time`` and OHLC (``close_time`` optional;
+    if present it must span one minute). Bars are grouped by UTC-grid floor to the timeframe; only
+    FULL, contiguous buckets (``TF_MINUTES[slot]`` consecutive minutes) are emitted (open = first
+    minute's open, high/low = bucket extremes, close = last minute's close). Returns native-shaped
+    source rows (``open_time`` + OHLC) ready for :func:`prepare_native_candles`.
+
+    ``D`` is REFUSED: a gold daily bar is a SERVER-DAY boundary (not a UTC midnight), pending the
+    corrected calendar's session/break/holiday/clock evidence -- supply native D1 candles instead.
+    """
+    if slot not in ("H4", "M15"):
+        raise FixtureWriterError(
+            "M1 aggregation fallback supports H4/M15 only; %r must be supplied as native candles "
+            "(the server-day boundary is pending broker evidence -- see the operator handoff)" % (slot,)
+        )
+    if not isinstance(m1_rows, list) or not m1_rows:
+        raise FixtureWriterError("%s: at least one M1 source candle is required" % slot)
+    dur = TF_MINUTES[slot]
+    buckets: dict = {}
+    prev_open = None
+    for r in m1_rows:
+        if not isinstance(r, dict):
+            raise FixtureWriterError("%s: M1 source candle must be an object" % slot)
+        for k in ("open_time", *_OHLC):
+            if k not in r:
+                raise FixtureWriterError("%s: M1 source candle missing %r" % (slot, k))
+        om = _epoch_min(r["open_time"])
+        if "close_time" in r and _epoch_min(r["close_time"]) - om != 1:
+            raise FixtureWriterError("%s: M1 source bar at %s does not span one minute" % (slot, r["open_time"]))
+        if prev_open is not None and om <= prev_open:
+            raise FixtureWriterError("%s: M1 source candles must be strictly time-ordered at %s" % (slot, r["open_time"]))
+        prev_open = om
+        try:
+            o, h, lo, c = float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])
+        except (TypeError, ValueError):
+            raise FixtureWriterError("%s: non-numeric OHLC at %s" % (slot, r["open_time"])) from None
+        # Per-M1-bar OHLC consistency, symmetric with the native path's _validate_timeframe_candles:
+        # reject a malformed source bar at the minute rather than let a mislabelled interior extreme
+        # fold into an aggregate that looks consistent. Value-blind (open_time only, no raw price).
+        if h < max(o, c) or lo > min(o, c) or h < lo:
+            raise FixtureWriterError("%s: inconsistent M1 source OHLC at %s" % (slot, r["open_time"]))
+        buckets.setdefault((om // dur) * dur, []).append((om, o, h, lo, c))
+    out: list[dict] = []
+    for b in sorted(buckets):
+        mins = buckets[b]
+        if [m[0] for m in mins] != list(range(b, b + dur)):
+            raise FixtureWriterError(
+                "%s: M1 bucket starting %s is incomplete or non-contiguous (have %d of %d minutes); "
+                "the fallback never fabricates a partial bar" % (slot, _iso_from_min(b), len(mins), dur)
+            )
+        out.append({
+            "open_time": _iso_from_min(b),
+            "open": mins[0][1],
+            "high": max(m[2] for m in mins),
+            "low": min(m[3] for m in mins),
+            "close": mins[-1][4],
+        })
+    return out
 
 
 # ---------------------------------------------------------------------------

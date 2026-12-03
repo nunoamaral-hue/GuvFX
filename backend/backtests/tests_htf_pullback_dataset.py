@@ -449,3 +449,29 @@ class HtfPullbackFixtureWriterRoundTripTests(TestCase):
         )
         self.assertEqual(a.input_digest, b.input_digest)
         self.assertEqual(a.result_digest, b.result_digest)
+
+    def test_native_prepared_candles_reproduce_the_inline_study(self):
+        # Part 29 native-candle data path: native SOURCE rows (open_time + OHLC, NO close_time) ->
+        # prepare_native_candles -> the EXISTING release workflow -> governed reader -> the SAME
+        # study as an inline submit of the fixture (byte-identical input + result digests).
+        native = {
+            slot: [{"open_time": c["open_time"], "open": c["open"], "high": c["high"],
+                    "low": c["low"], "close": c["close"]} for c in self.fixture[slot]]
+            for slot in ("D", "H4", "M15")
+        }
+        prepared = writer.prepare_native_candles(native)
+        out = writer.write_fixture_release_set(
+            self.root, calendar=self.gold, candles_by_tf=prepared, symbol="XAUUSD"
+        )
+        pinstore = self.root / "approved.pinstore.json"
+        _write_pinstore(pinstore, self.gold)
+        inline = api.submit_study(
+            self.user, spec=s.HtfPullbackSpec(), bundle=self.fixture,
+            idempotency_key="np-inline", calendar=self.gold,
+        )
+        study, _prov = ds.submit_study_from_dataset(
+            self.user, dataset_ref=out["dataset_ref"], calendar_pinstore_path=pinstore,
+            idempotency_key="np-dataset", environ=self._env(),
+        )
+        self.assertEqual(study.input_digest, inline.input_digest)
+        self.assertEqual(study.result_digest, inline.result_digest)

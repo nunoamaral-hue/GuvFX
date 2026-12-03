@@ -23,6 +23,10 @@ from django.core.exceptions import PermissionDenied
 from backtests.models import HtfPullbackStudy
 from backtests.strategy_lab import SealedWindowError
 from backtests import htf_pullback_fixtures as _fixtures
+from backtests.htf_pullback_study import (
+    SUPPORTED_EVALUATOR_REVISIONS,
+    UnsupportedEvaluatorRevision,
+)
 from backtests.htf_pullback_study_api import (
     MAX_CANDLES,
     StudyConflict,
@@ -152,7 +156,19 @@ class HtfPullbackStudyReproduceView(APIView):
             study = get_study(request.user, study_id)
         except HtfPullbackStudy.DoesNotExist:
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
-        result = reproduce(study)
+        try:
+            # Replayed at the study's STORED revision, so an evaluator upgrade never changes a
+            # saved result. A revision this build cannot reproduce is an EXPLICIT outcome, not a 500.
+            result = reproduce(study)
+        except UnsupportedEvaluatorRevision as exc:
+            return Response({
+                "id": study.pk,
+                "reproduced": False,
+                "reason": "unsupported_evaluator_revision",
+                "detail": str(exc),
+                "stored_evaluator_revision": study.evaluator_revision,
+                "supported_evaluator_revisions": list(SUPPORTED_EVALUATOR_REVISIONS),
+            })
         matches = result.result_digest == study.result_digest
         return Response({
             "id": study.pk,
@@ -161,6 +177,9 @@ class HtfPullbackStudyReproduceView(APIView):
             "recomputed_result_digest": result.result_digest,
             "matches": matches,
             "verdict": result.verdict,
+            # The revision the record was produced at and faithfully replayed at.
+            "evaluator_revision": result.evaluator_revision,
+            "stored_evaluator_revision": study.evaluator_revision,
         })
 
     # A GET convenience so the reopen screen can reproduce without a body.

@@ -211,5 +211,123 @@ class WriterFailClosed(_Base):
             )
 
 
+class WriterNativePrepare(_Base):
+    """Task 3 (Part 29): the smallest fixture-tested native-candle data path. ``prepare_native_candles``
+    normalises native D1/H4/M15 SOURCE rows (open_time + OHLC) into the writer's candle shape; M1
+    aggregation is the FALLBACK for H4/M15 only (D1 is refused pending the server-day boundary)."""
+
+    def _native_sources(self):
+        """The shipped native fixture re-expressed as broker-style SOURCE rows: open_time + OHLC,
+        NO close_time (the broker keys bars by their open; the close is implied by the timeframe)."""
+        f = W.native_xauusd_study_fixture()
+        return {
+            slot: [
+                {"open_time": c["open_time"], "open": c["open"], "high": c["high"],
+                 "low": c["low"], "close": c["close"]}
+                for c in f[slot]
+            ]
+            for slot in ("D", "H4", "M15")
+        }
+
+    def test_prepare_native_candles_reproduce_the_writer_fixture_exactly(self):
+        prepared = W.prepare_native_candles(self._native_sources())
+        f = W.native_xauusd_study_fixture()
+        for slot in ("D", "H4", "M15"):
+            self.assertEqual(prepared[slot], f[slot])  # close_time derived; identical to the fixture
+
+    def test_prepared_native_candles_feed_the_release_workflow(self):
+        prepared = W.prepare_native_candles(self._native_sources())
+        out = W.write_fixture_release_set(self.root, calendar=_GOLD, candles_by_tf=prepared, symbol="XAUUSD")
+        self.assertEqual(set(out["dataset_ref"]), {"D", "H4", "M15"})
+        for slot, timeframe in W.TF_LABELS.items():
+            manifest = json.loads(
+                Path(self.root, "admitted", out["dataset_ref"][slot], W.ADMISSION_MANIFEST_NAME)
+                .read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["timeframe"], timeframe)
+
+    def test_prepare_cross_checks_a_disagreeing_close_time(self):
+        src = self._native_sources()
+        src["H4"][0] = dict(src["H4"][0], close_time="2026-11-11T08:15:00Z")  # 15 min, not 240
+        with self.assertRaises(W.FixtureWriterError):
+            W.prepare_native_candles(src)
+
+    def test_prepare_requires_all_slots(self):
+        src = self._native_sources()
+        del src["M15"]
+        with self.assertRaises(W.FixtureWriterError):
+            W.prepare_native_candles(src)
+
+    def test_prepare_rejects_non_canonical_open_time(self):
+        src = self._native_sources()
+        src["D"][0] = dict(src["D"][0], open_time="2026-11-09 00:00:00")  # not 'Z'
+        with self.assertRaises(W.FixtureWriterError):
+            W.prepare_native_candles(src)
+
+    def test_prepare_rejects_a_missing_ohlc_field(self):
+        src = self._native_sources()
+        src["H4"][0] = {k: v for k, v in src["H4"][0].items() if k != "high"}
+        with self.assertRaises(W.FixtureWriterError):
+            W.prepare_native_candles(src)
+
+    def test_aggregate_m1_to_m15_matches_the_expected_bar(self):
+        base = W._epoch_min("2026-11-11T16:00:00Z")
+        m1 = [
+            {"open_time": W._iso_from_min(base + i), "open": 1900 + i, "high": 1900 + i + 2,
+             "low": 1900 + i - 1, "close": 1900 + i + 1}
+            for i in range(15)
+        ]
+        agg = W.aggregate_m1_to_timeframe(m1, "M15")
+        self.assertEqual(len(agg), 1)
+        self.assertEqual(agg[0]["open_time"], "2026-11-11T16:00:00Z")
+        self.assertEqual(agg[0]["open"], 1900)            # first minute's open
+        self.assertEqual(agg[0]["close"], 1900 + 14 + 1)  # last minute's close
+        self.assertEqual(agg[0]["high"], max(1900 + i + 2 for i in range(15)))
+        self.assertEqual(agg[0]["low"], min(1900 + i - 1 for i in range(15)))
+        # The aggregated bar prepares straight through the native path.
+        W.prepare_native_candles({
+            "D": self._native_sources()["D"], "H4": self._native_sources()["H4"], "M15": agg,
+        })
+
+    def test_aggregate_m1_to_h4_consumes_240_minutes(self):
+        base = W._epoch_min("2026-11-11T08:00:00Z")
+        m1 = [
+            {"open_time": W._iso_from_min(base + i), "open": 1910, "high": 1912, "low": 1908, "close": 1911}
+            for i in range(240)
+        ]
+        agg = W.aggregate_m1_to_timeframe(m1, "H4")
+        self.assertEqual(len(agg), 1)
+        self.assertEqual(agg[0]["open_time"], "2026-11-11T08:00:00Z")
+
+    def test_aggregate_m1_refuses_d1(self):
+        base = W._epoch_min("2026-11-11T00:00:00Z")
+        m1 = [{"open_time": W._iso_from_min(base + i), "open": 1, "high": 1, "low": 1, "close": 1}
+              for i in range(1440)]
+        with self.assertRaises(W.FixtureWriterError):
+            W.aggregate_m1_to_timeframe(m1, "D")
+
+    def test_aggregate_m1_refuses_an_incomplete_bucket(self):
+        base = W._epoch_min("2026-11-11T16:00:00Z")
+        m1 = [{"open_time": W._iso_from_min(base + i), "open": 1, "high": 1, "low": 1, "close": 1}
+              for i in range(14)]  # one short of a 15-minute bucket
+        with self.assertRaises(W.FixtureWriterError):
+            W.aggregate_m1_to_timeframe(m1, "M15")
+
+    def test_aggregate_m1_refuses_an_inconsistent_source_bar(self):
+        # Per-bar OHLC validation, symmetric with the native path: a malformed M1 bar (high < low) is
+        # refused at the minute even when its mislabelled extremes are INTERIOR to the bucket -- so the
+        # bucket max/min come from other bars and the AGGREGATE alone would look consistent (the exact
+        # case the downstream aggregate re-validation cannot catch).
+        base = W._epoch_min("2026-11-11T16:00:00Z")
+        m1 = [
+            {"open_time": W._iso_from_min(base + i), "open": 1912, "high": 1918, "low": 1910, "close": 1914}
+            for i in range(15)
+        ]
+        # Bar 7: high 1911 < low 1915, both interior to the bucket's [1910, 1918] extremes.
+        m1[7] = {"open_time": W._iso_from_min(base + 7), "open": 1913, "high": 1911, "low": 1915, "close": 1914}
+        with self.assertRaises(W.FixtureWriterError):
+            W.aggregate_m1_to_timeframe(m1, "M15")
+
+
 if __name__ == "__main__":
     unittest.main()

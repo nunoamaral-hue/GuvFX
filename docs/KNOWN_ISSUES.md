@@ -2,6 +2,35 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟢 Strategy Lab HTF pullback Part 29 — replay fidelity + cutoff semantics RESOLVED; gold-data dependency UNCHANGED (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03; ADR-0148, amends ADR-0147; review-only PR #746, NOT merged)
+
+Refines the Part-28 work on the same unmerged branch `feat/tim-htf-in-window-gate-and-fixture-writer`:
+- **RESOLVED — replay was not version-aware.** Before Part 29, `reproduce()` re-ran the CURRENT evaluator and
+  stamped the current revision, so the v1→v2 bump would have broken reproduction of any study saved under v1. Now
+  `reproduce()` replays at the record's STORED `evaluator_revision`; a v1 study reproduces its original digest after the
+  build is v2; v1 and v2 digests differ yet each reproduces independently. Pinned by `DurableStudyTests` +
+  `tests_htf_pullback_study_views`.
+- **RESOLVED — the cutoff used the wrong instant.** The Part-28 gate keyed on the setup bar's OPEN; a bar that opens
+  in-window but closes at/after `date_to` was wrongly admitted. Now the gate keys on the setup bar's CLOSE
+  (confirmation = the instant it becomes knowable). Under the gold calendar this changes no in-session opportunity (the
+  only midnight-closing 4H bar is the 20:00Z daily-break bar); it matters for any calendar whose session spans a cutoff
+  midnight. Pinned by `InWindowGateTests`.
+- **RESOLVED (defensive) — an unreplayable revision now fails closed explicitly.** Unknown OR blank stored revisions
+  raise `UnsupportedEvaluatorRevision` → the reproduce endpoint returns `{reproduced:false,
+  reason:"unsupported_evaluator_revision", stored/supported revisions}` rather than silently recomputing at current.
+- **PARTIAL — native-candle preparation added; real M1→D1 aggregation still uncoded.** `prepare_native_candles`
+  (PRIMARY) + `aggregate_m1_to_timeframe` (FALLBACK, H4/M15 UTC-grid only, D1 REFUSED) prepare SOURCE candles for the
+  existing release workflow. The real session-aware M1→D1 aggregator (broker server-day boundary) remains uncoded and
+  in the excluded broker-retrieval/NAS scope — see the gold-data bullet below.
+
+### 🟠 UNCHANGED — first real gold run still blocked on calendar evidence + approved data (out of this packet)
+The corrected `is6_xauusd_std_v1` pin (candidate digest `65939514…`) stays PENDING on the read-only operator handoff
+`docs/TIM_HTF_PULLBACK_CALENDAR_EVIDENCE_HANDOFF.md`: XAUUSD.std broker hours + daily break; 26–27 Nov 2026 Thanksgiving
+exceptions; and the warm-up-date (2026-10-29/30) server offset resolving the committed calendar's EU-DST against the
+verified IS6 #50 US-DST clock (band `[2026-10-25T01:00Z, 2026-11-01T06:00Z)`). Then: PM accepts the `EVALUATOR_REVISION
+v2` bump (ADR-0147 Amber) → the real M1→D1/H4/M15 session-aware aggregator → broker retrieval of native XAUUSD D1/H4/M15
+for `[2026-10-29 .. ≤2026-11-27]` → admission + signing + NAS publication. No dealing-desk contact in any of this.
+
 ## 🟢 Strategy Lab HTF pullback Part 28 — the in-window gate is RESOLVED; the NAS-writer gap is PARTIALLY closed (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-03; ADR-0147; review-only, NOT merged)
 
 Addresses the Part-27 section immediately below. On the review-only branch

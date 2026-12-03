@@ -34,6 +34,11 @@ Two gaps remained before a first historical XAUUSD study could be run honestly:
 
 ### 1. In-window gate inside the frozen evaluator (`backtests/htf_pullback_study.py`)
 
+> **Amended by ADR-0148 (Part 29):** the gate's eligibility instant moved from the setup bar's
+> **open** (below) to its **confirmation (close)** instant, replay became version-aware (v1 studies
+> reproduce their original digest after the v2 upgrade), and a native-candle preparation step was
+> added. Both ADRs are on the same unmerged PR (#746); nothing here had been persisted or merged.
+
 `detect_opportunities` now admits a setup **iff its 4H setup bar OPENS inside the half-open UTC
 interval `[date_from 00:00Z, date_to 00:00Z)`**. The eligibility timestamp is the setup bar's open
 instant (epoch minutes); `date_from` is inclusive, `date_to` exclusive. Warm-up candles outside the

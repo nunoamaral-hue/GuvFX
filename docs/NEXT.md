@@ -1,5 +1,19 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — VERSION-AWARE REPLAY + CONFIRMATION-TIME CUTOFF + NATIVE-CANDLE PATH (Part 29; REVIEW-ONLY PR #746, DARK, NOT merged); GOLD RUN STILL BLOCKED ON CALENDAR EVIDENCE + DATA (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 29; ADR-0148, amends ADR-0147)
+**DONE this packet (repository-only, review-only):** version-aware `reproduce()` (replays at the STORED revision; v1 keeps
+its original digest after the v2 bump; unknown/blank revision fails closed explicitly), the confirmation-time (bar-CLOSE)
+cutoff for the in-window gate, and the native-candle data path (`prepare_native_candles` PRIMARY + `aggregate_m1_to_timeframe`
+H4/M15 fallback; D1 refused). `backtests` **139 OK** / pure writer **29 OK**; new tests proven load-bearing by positive control;
+6-lens adversarial review (1 confirmed LOW fixed + 2 hardenings). `make check` = SAME 4 pre-existing failures (stash-proven).
+PR on `feat/tim-htf-in-window-gate-and-fixture-writer` — **NOT to be merged on this packet** (review-only). Evaluator idle;
+scheduling/trading off; EURUSD sealed. Closes the Part-27/28 open-instant-vs-confirmation and version-aware-replay gaps.
+
+**ONE bounded next action (PM/Sponsor):** accept (or redirect) the `EVALUATOR_REVISION v1→v2` bump recorded Amber in
+ADR-0147 — it is the gate that unblocks the corrected-calendar + data work below. Everything else (gold-pin correction, the
+real M1→D1 aggregator, broker retrieval, admission/signing/NAS) stays out of scope until that and the read-only operator
+calendar-evidence handoff are in hand.
+
 ## ★ STRATEGY LAB HTF PULLBACK — IN-WINDOW GATE + OFFLINE FIXTURE WRITER (Part 28; REVIEW-ONLY PR, DARK, NOT merged); GOLD RUN STILL BLOCKED ON CALENDAR EVIDENCE + DATA (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 28; ADR-0147)
 **DONE this packet (repository-only, review-only):** the in-window evaluator gate (`[date_from,date_to)` on the 4H setup
 open; `EVALUATOR_REVISION v1→v2`) and the deterministic offline fixture writer (`tim_htf_fixture_writer.py`, UNSIGNED,

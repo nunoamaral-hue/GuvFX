@@ -1,5 +1,36 @@
 # GuvFX — Project Status
 
+> **2026-12-03 — Strategy Lab HTF pullback Part 29: version-aware replay + confirmation-time cutoff + native-candle data path
+> (REVIEW-ONLY PR #746 on `feat/tim-htf-in-window-gate-and-fixture-writer`; DARK; NOT merged; evaluator idle; trading/
+> scheduling off; EURUSD forward window sealed) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 29; ADR-0148, amends ADR-0147).**
+> Three additive refinements to the as-yet-unmerged #746 work, closing the correctness gaps a first real gold run would hit.
+> **(1) Version-aware replay:** `reproduce()` now replays at the record's STORED `evaluator_revision` (threaded through
+> `evaluate_study`/`submit_study`), stamped into BOTH `spec_digest` and `result_digest`. A v1 study reproduces its ORIGINAL
+> digest after the build moved to v2; v2 reproduces independently; a revision that cannot be replayed (unknown OR blank)
+> fails closed with `UnsupportedEvaluatorRevision` — an explicit `{reproduced:false, reason:"unsupported_evaluator_revision",
+> stored/supported revisions}` outcome, never a silent recompute, never a fabricated digest. **(2) Confirmation-time cutoff:**
+> the in-window gate's eligibility instant moved from the setup bar's OPEN to its CLOSE (confirmation) — a bar that opens
+> in-window but closes at/after `date_to` is excluded (knowable-at-close). Warm-up still informs trend/pullback; the
+> post-cutoff exit tail resolves exits; neither creates an opportunity. Under the gold calendar this changes NO in-session
+> opportunity (the only midnight-closing 4H bar is the 20:00Z→00:00Z daily-break bar, out of session; verified from calendar
+> bytes with +/- controls, RULE 11). **(3) Native-candle data path:** `prepare_native_candles` (PRIMARY — derives close_time
+> from TF duration, re-runs the admission validators) + `aggregate_m1_to_timeframe` (FALLBACK — H4/M15 UTC-grid only, now
+> per-bar OHLC-validated; D1 REFUSED — server-day boundary pending broker evidence) feed the EXISTING release workflow.
+> **Tests:** `backtests` app **139 OK** (+10); pure writer **29 OK** (+11); each new discriminating test proven load-bearing by
+> a positive control (fails when its production change is reverted, RULE 11). **6-lens ultracode adversarial review**
+> (replay/cutoff/native/tests/governance/conformance → adversarial verify): cutoff + governance lenses clean; 1 confirmed LOW
+> (replay tests discriminated only on the hashed revision STRING, not gate-OFF behaviour) FIXED (a v1-un-gated test where v1
+> admits a setup v2 excludes) + 2 refuted-but-packet-aligned hardenings applied (blank/unknown revision fails closed; M1
+> fallback per-bar OHLC symmetry). **`make check` = SAME 4 pre-existing backend failures PROVEN via `git stash` control**
+> (untracked dup ADR `" N.md"` files → ADR-governance; macOS host CIM → 2 `hosted_workspace` observer controls; untracked
+> `oneshot_attest_task_template 2.xml` → emitter AppleDouble hygiene) — all 4 fail IDENTICALLY without the Part-29 diff;
+> frontend stages not reached (backend-test stops make); zero frontend changes in the diff; pure writer (not in `make check`)
+> 29 OK separately. **STILL fail-closed for real gold:** the corrected `is6_xauusd_std_v1` pin (EU-DST→US-DST + broker-hours
+> sessions/break + 26–27 Nov Thanksgiving) stays PENDING on the read-only operator handoff
+> `docs/TIM_HTF_PULLBACK_CALENDAR_EVIDENCE_HANDOFF.md`; the real session-aware M1→D1 aggregator + broker retrieval + admission/
+> signing/NAS publication remain OUT of scope. No merge, broker read, signing, admission, calendar approval, or NAS
+> publication this packet. Programme Control appended with a Part-29 evidence block (lifecycle Status untouched — PM-owned).**
+
 > **2026-12-03 — Strategy Lab HTF pullback Part 28: in-window evaluator gate + deterministic offline fixture writer
 > (REVIEW-ONLY PR on `feat/tim-htf-in-window-gate-and-fixture-writer`; DARK; NOT merged; evaluator idle; trading/
 > scheduling off; EURUSD forward window sealed) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 28; ADR-0147).**
