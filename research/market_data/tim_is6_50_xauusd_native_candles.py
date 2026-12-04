@@ -457,3 +457,195 @@ def acquire_and_stage_pilot_native(native_by_tf: dict, dest_root, *, calendar: d
     for slot, candles in prepared.items():
         staged["releases"][slot]["prepared_bars"] = len(candles)
     return staged
+
+
+# ---- the native server-time -> UTC transfer adapter (the operator handoff) ----------------------
+def native_bridge_pages_to_utc_rows(pages_by_tf: dict, *, calendar: dict,
+                                    server_utc_offset_seconds: int) -> dict:
+    """Convert the ONLY timeframe-capable #50 export — the deployed :8807 bridge ``fetch_ohlc_rates`` native
+    D1/H4/M15 pages — into the TRUE-UTC ``native_by_tf`` rows :func:`acquire_and_stage_pilot_native` consumes.
+    This is the previously-absent handoff from the operator's native read to the staging function.
+
+    Timestamp axis (Part 42 — direction now confirmed by DATED evidence). The bridge forwards each bar's
+    ``time`` as the raw MT5 ``copy_rates_from_pos`` epoch. The dated, read-only broker-timezone probes
+    (``docs/evidence/broker_timezone_evidence_v1.md`` summer, ``..._v2_winter.md`` winter) measured a real
+    MT5 terminal's bar epoch AHEAD of an independent NTP UTC instant by exactly the server offset (summer
+    usage rule literally "server - 3h"; winter implied offset two hours), proving MT5 ``copy_rates`` bar
+    epochs are SERVER-LOCAL and that true UTC is reached by SUBTRACTING the offset. This is the same
+    direction the approved tick adapter :mod:`tim_is6_50_mt5_tick_adapter` (ADR-0140) uses. The offset is
+    the seasonal, operator-evidenced value, NEVER hard-coded. Scope honesty (RULE 11): those probes are on
+    a TradersWay-Demo terminal, so they prove the MT5 ``copy_rates`` MECHANISM (server-local, subtract), not
+    the #50 axis itself; the #50 offset is first-hand/pin-corroborated and the final #50-native axis anchor
+    is the operator's ``utc_axis_anchor`` acceptance check, which gates this path before admission. The
+    governed M1 candle readers (:mod:`tim_is6_50_bridge_reader`, :mod:`tim_is6_50_sealed_capture`) instead
+    reinterpret the same MT5 epoch AS UTC with no offset — an inconsistency the dated evidence shows to be on
+    the wrong side; it remains a recorded architectural finding for the PM and the shared M1 readers stay
+    UNCHANGED on this packet (they are out of this path's scope).
+
+    The offset is applied EXACTLY ONCE, here and only here (the downstream
+    :func:`map_source_open_to_event_start_utc` stays the identity map): each bar's true-UTC open is
+    ``server_epoch_seconds - server_utc_offset_seconds``. ``server_utc_offset_seconds`` is REQUIRED, explicit,
+    and has NO default (mirroring the tick adapter). It is reconciled against the pinned pilot calendar: for
+    every converted bar, the calendar's offset in force at the RESULTING UTC instant must equal it — so a wrong
+    offset, a non-minute offset, or a span crossing a DST change fails closed (the conversion is single-regime
+    and self-consistent). Fail-closed and value-blind. Input rows are the bridge's
+    ``{"time": <epoch s>, "open","high","low","close"[, "tick_volume"]}``; output rows are the staging shape
+    ``{"open_time": "<UTC Z>", "open","high","low","close"[, "tick_volume"]}`` keyed by ``D``/``H4``/``M15``.
+
+    NOTE: this adapter does NOT read a live broker, page the bridge, sign, admit, or stage. It transforms rows
+    the operator has already read. Retrieval stays HELD pending the Sponsor-gated live read.
+    """
+    bind_pilot_calendar(calendar)
+    if isinstance(server_utc_offset_seconds, bool) or not isinstance(server_utc_offset_seconds, int):
+        raise NativeCandleError(
+            "server_utc_offset_seconds must be an explicit integer from approved broker timezone evidence "
+            "(no default; see docs/evidence/broker_timezone_evidence_*.md)")
+    if set(pages_by_tf) != set(_fw.TF_LABELS):
+        raise NativeCandleError("pages_by_tf must have exactly the slots %r" % (sorted(_fw.TF_LABELS),))
+    rules = calendar["utc_offset_rules"]
+    out: dict = {}
+    for slot in _fw.TF_LABELS:
+        rows = pages_by_tf[slot]
+        if not isinstance(rows, list) or not rows:
+            raise NativeCandleError("%s: at least one native bridge bar is required" % slot)
+        converted: list[dict] = []
+        for bar in rows:
+            if not isinstance(bar, dict) or "time" not in bar:
+                raise NativeCandleError("%s: native bridge bar must be an object with an epoch 'time'" % slot)
+            t = bar["time"]
+            if isinstance(t, bool) or not isinstance(t, int) or t % 60 != 0:
+                raise NativeCandleError("%s: bridge bar time is not a minute-aligned epoch second" % slot)
+            utc_sec = t - server_utc_offset_seconds
+            if utc_sec % 60 != 0:
+                raise NativeCandleError("%s: server_utc_offset_seconds is not minute-aligned" % slot)
+            utc_min = utc_sec // 60
+            # Reconcile the operator-supplied offset against the pinned calendar AT the resulting UTC instant:
+            # single-regime + self-consistent, else fail closed (wrong offset, or a span crossing a DST change).
+            if _cal._offset_at(rules, utc_min) != server_utc_offset_seconds:
+                raise NativeCandleError(
+                    "%s: server_utc_offset_seconds does not equal the pinned calendar offset in force at the "
+                    "converted instant (wrong offset, or a span crossing a DST change)" % slot)
+            for k in ("open", "high", "low", "close"):
+                if k not in bar:
+                    raise NativeCandleError("%s: native bridge bar is missing an OHLC field" % slot)
+            row = {"open_time": _fw._iso_from_min(utc_min), "open": bar["open"], "high": bar["high"],
+                   "low": bar["low"], "close": bar["close"]}
+            if "tick_volume" in bar:
+                row["tick_volume"] = bar["tick_volume"]
+            converted.append(row)
+        out[slot] = converted
+    return out
+
+
+# ---- the bounded source-side historical-range REQUEST builder (the Part-42 Task-1 adapter) ------
+def _regime_start_min(rules: list, utc_min: int) -> int:
+    """Epoch-minute at which the offset rule IN FORCE at ``utc_min`` became effective — the start of that
+    single offset regime. Mirrors :func:`tim_session_calendar._offset_at`'s selection (the last rule whose
+    ``effective_from_utc`` is <= ``utc_min``)."""
+    start = None
+    for r in rules:
+        e = _cal._epoch_min(r["effective_from_utc"])
+        if e <= utc_min:
+            start = e
+        else:
+            break
+    if start is None:
+        raise NativeCandleError("no calendar offset rule in force at the request window end")
+    return start
+
+
+def build_bounded_native_range_request(slot: str, *, calendar: dict,
+                                       server_utc_offset_seconds: int) -> dict:
+    """Build the bounded, DATE-ANCHORED historical-range request for ONE native timeframe and PROVE it
+    stays strictly within the authorised pilot bounds, with the hard cap enforced. Reads NOTHING.
+
+    WHY this exists (Part 42, Task 1). The only timeframe-capable #50 export, the deployed ``:8807`` bridge
+    ``fetch_ohlc_rates``, is POSITION-anchored (``mt5.copy_rates_from_pos(start_pos, count)``; ``start_pos=0``
+    = the MOST RECENT bars). A count-from-position-0 read returns the latest bars (≈ now), never the pilot
+    window, and — carrying no dates — cannot *prove* it stays below the hard cap; newest→oldest position
+    paging is worse, because it must walk across post-cap bars to reach the window. So the approved route
+    CANNOT express a request that stays within the authorised bounds. This builder is the focused adapter
+    Task 1 calls for: it expresses the request a bounded read needs — a date-anchored range
+    ``[date_from, date_to]`` (``copy_rates_range`` semantics) covering the approved warm-up + window + exit
+    tail — and proves fail-closed that it never strays outside
+    ``[ACQUISITION_FLOOR_UTC, HARD_READ_CAP_UTC)``. Because the deployed route has no range path, the live
+    read stays HELD until a range-capable, bounds-enforced read path is authorised.
+
+    The per-timeframe window is the MAXIMAL in-bounds range, pinned to the floor, the hard cap, and the
+    single pinned offset regime (never free-form):
+      * ``date_to`` = the hard cap minus the timeframe duration — the latest bar-open whose close is still at
+        or before the cap;
+      * ``date_from`` = the LATER of the acquisition floor and the start of the offset regime in force at
+        ``date_to``. The floor itself lies in the PRIOR regime for this pilot (the pinned calendar's
+        in-force offset changes shortly after the floor), so clamping ``date_from`` to the regime start keeps
+        the whole request single-regime — otherwise the offset reconciliation below would (correctly) fail
+        closed. This clamp is derived from the calendar's own rules, not a hard-coded bar open, and it still
+        contains the entire approved warm-up and exit tail (the earliest warm-up bar opens well after the
+        regime start) while excluding the daily whose open precedes the floor.
+    Both endpoints are proven through the SAME fail-closed :func:`assert_read_window` the per-bar gate uses,
+    so by monotonicity every bar the range can return (open in the closed interval) is in-bounds:
+    ``open >= floor`` and ``open < cap`` and ``open + tf <= cap``.
+
+    Axis (Part 42, Task 2 — proven SUBTRACT on the response, the INVERSE here). The authorised bounds are
+    TRUE UTC. Dated evidence (``docs/evidence/broker_timezone_evidence_v1.md`` /
+    ``..._v2_winter.md``) proves MT5 ``copy_rates`` bar epochs are server-local (the server epoch is AHEAD of
+    true UTC by the offset), so a ``copy_rates``-family range query consumes server-local bounds: the
+    server-local request bound = ``true_utc + server_utc_offset_seconds`` — the inverse of the single
+    subtraction :func:`native_bridge_pages_to_utc_rows` applies to the response, so the offset is applied once
+    per direction and never twice in one. ``server_utc_offset_seconds`` is explicit, has NO default, must be
+    minute-aligned, must equal the pinned calendar offset in force at the window, and is reconciled at both
+    endpoints. The ``server_*_epoch`` echo is to be used only where the operator's ``utc_axis_anchor``
+    acceptance evidence proves the source returns server-local epochs; nothing here hard-codes the #50 axis.
+    Value-blind: the request carries ids, timeframe labels and UTC/epoch bounds only, never a price.
+    """
+    bind_pilot_calendar(calendar)
+    if slot not in _fw.TF_LABELS:
+        raise NativeCandleError("unknown timeframe slot %r (valid: %r)" % (slot, sorted(_fw.TF_LABELS)))
+    if isinstance(server_utc_offset_seconds, bool) or not isinstance(server_utc_offset_seconds, int):
+        raise NativeCandleError(
+            "server_utc_offset_seconds must be an explicit integer from approved broker timezone evidence "
+            "(no default; see docs/evidence/broker_timezone_evidence_*.md)")
+    if server_utc_offset_seconds % 60 != 0:
+        raise NativeCandleError("server_utc_offset_seconds must be minute-aligned")
+    tf_min = _fw.TF_MINUTES[slot]
+    floor_min = _fw._epoch_min(ACQUISITION_FLOOR_UTC)
+    cap_min = _fw._epoch_min(HARD_READ_CAP_UTC)
+    date_to_min = cap_min - tf_min  # latest bar-open whose close (== cap at the boundary) is still <= cap
+    rules = calendar["utc_offset_rules"]
+    # The passed offset must BE the pinned calendar offset in force at the window end (else wrong offset for
+    # this pilot window) — the single-regime anchor.
+    if _cal._offset_at(rules, date_to_min) != server_utc_offset_seconds:
+        raise NativeCandleError(
+            "%s: server_utc_offset_seconds is not the pinned calendar offset in force at the request window "
+            "end (wrong offset for this pilot window)" % slot)
+    # Clamp the start to the LATER of the floor and that regime's start, so the request is single-regime.
+    date_from_min = max(floor_min, _regime_start_min(rules, date_to_min))
+    if _cal._offset_at(rules, date_from_min) != server_utc_offset_seconds:
+        raise NativeCandleError(
+            "%s: the request window would cross an offset/DST change (not single-regime)" % slot)
+    # Prove both endpoints pass the per-bar gate; monotonicity then covers every open in between.
+    assert_read_window(slot, date_from_min)
+    assert_read_window(slot, date_to_min)
+    off_min = server_utc_offset_seconds // 60
+    return {
+        "canonical_symbol": CANONICAL_SYMBOL,
+        "symbol": BROKER_NATIVE_SYMBOL,
+        "timeframe": _fw.TF_LABELS[slot],
+        "mode": "historical_range",  # copy_rates_range semantics — NOT copy_rates_from_pos / start_pos
+        "date_from_utc": _fw._iso_from_min(date_from_min),
+        "date_to_utc": _fw._iso_from_min(date_to_min),
+        "date_from_server_epoch": (date_from_min + off_min) * 60,
+        "date_to_server_epoch": (date_to_min + off_min) * 60,
+        "server_utc_offset_seconds": server_utc_offset_seconds,
+        "acquisition_floor_utc": ACQUISITION_FLOOR_UTC,
+        "hard_cap_utc": HARD_READ_CAP_UTC,
+    }
+
+
+def build_bounded_native_range_requests(*, calendar: dict, server_utc_offset_seconds: int) -> dict:
+    """Build the bounded, date-anchored range request for ALL THREE native slots (``D``/``H4``/``M15``),
+    each proven in-bounds by :func:`build_bounded_native_range_request`. Convenience for the operator
+    checklist; reads nothing; the live read stays HELD."""
+    return {slot: build_bounded_native_range_request(
+        slot, calendar=calendar, server_utc_offset_seconds=server_utc_offset_seconds)
+        for slot in _fw.TF_LABELS}

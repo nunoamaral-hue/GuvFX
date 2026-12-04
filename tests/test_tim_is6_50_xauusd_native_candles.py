@@ -431,5 +431,142 @@ class StageAcceptanceBindingTests(unittest.TestCase):
                                 bound["releases"][slot]["manifest_digest"])
 
 
+def _server_pages(off_sec=7200, good=None):
+    """Build bridge-shape native pages (MT5 server-time epoch 'time' + OHLC) from true-UTC GOOD rows: a bar's
+    server-time epoch = true-UTC epoch + off_sec (server = UTC + offset)."""
+    good = good or GOOD
+    out = {}
+    for slot, rows in good.items():
+        out[slot] = [{"time": (CAL._epoch_min(r["open_time"]) * 60) + off_sec,
+                      "open": r["open"], "high": r["high"], "low": r["low"], "close": r["close"]}
+                     for r in rows]
+    return out
+
+
+class NativeBridgePagesToUtcTests(unittest.TestCase):
+    def test_server_time_converts_to_true_utc_and_feeds_staging(self):
+        pages = _server_pages(7200)
+        native = N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=7200)
+        # Exactly-once conversion: a server-midnight daily bar -> true 22:00Z prior day (matches GOOD).
+        self.assertEqual([r["open_time"] for r in native["D"]], [r["open_time"] for r in GOOD["D"]])
+        self.assertEqual(native["H4"][0]["open_time"], GOOD["H4"][0]["open_time"])
+        self.assertEqual(native["M15"][0]["open_time"], GOOD["M15"][0]["open_time"])
+        # The converted rows then pass the full native gate under the broker-midnight boundary (0).
+        prepared = N.prepare_pilot_native_candles(native, calendar=CANDIDATE,
+                                                  acceptance_evidence=_acceptance(0), identity_probe=_probe())
+        self.assertEqual(set(prepared), set(FW.TF_LABELS))
+
+    def test_offset_must_be_explicit_int(self):
+        pages = _server_pages(7200)
+        for bad in (None, 7200.0, True):
+            with self.assertRaises(N.NativeCandleError):
+                N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=bad)
+
+    def test_offset_zero_rejected_in_pilot_window(self):
+        # 0 would mean "the bridge axis is already true-UTC" — contradicts the pinned +2 calendar: fail closed.
+        pages = _server_pages(7200)
+        with self.assertRaises(N.NativeCandleError):
+            N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=0)
+
+    def test_wrong_offset_rejected(self):
+        pages = _server_pages(7200)
+        with self.assertRaises(N.NativeCandleError):
+            N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=3600)
+
+    def test_pretransition_regime_rejected(self):
+        # A late-Oct server bar converted with +7200 lands in the +3 (10800s) regime -> reconcile fails closed.
+        pages = _server_pages(7200)
+        pages["D"] = [{"time": (CAL._epoch_min("2026-10-31T00:00:00Z") * 60) + 7200, **_ohlc()}]
+        with self.assertRaises(N.NativeCandleError):
+            N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=7200)
+
+    def test_malformed_time_rejected(self):
+        pages = _server_pages(7200)
+        pages["M15"][0]["time"] += 1  # not a minute-aligned epoch second
+        with self.assertRaises(N.NativeCandleError):
+            N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=7200)
+
+    def test_missing_slot_rejected(self):
+        pages = _server_pages(7200); del pages["H4"]
+        with self.assertRaises(N.NativeCandleError):
+            N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=7200)
+
+    def test_wrong_calendar_rejected(self):
+        pages = _server_pages(7200)
+        cal = copy.deepcopy(CANDIDATE); cal["calendar_id"] = "is6_xauusd_std_v1"
+        with self.assertRaises(N.NativeCandleError):
+            N.native_bridge_pages_to_utc_rows(pages, calendar=cal, server_utc_offset_seconds=7200)
+
+
+class BoundedNativeRangeRequestTests(unittest.TestCase):
+    """Part-42 Task-1: the DATE-ANCHORED bounded historical-range request builder that replaces the wrong
+    start_pos=0 count read. Proves the request stays within [floor, cap) with the hard cap enforced."""
+    OFF = 7200
+    FLOOR = "2026-11-01T00:00:00Z"
+    REGIME_START = "2026-11-01T06:00:00Z"  # the +2 regime start — date_from clamps here, NOT the floor
+    DATE_TO = {"D": "2026-11-25T00:00:00Z", "H4": "2026-11-25T20:00:00Z", "M15": "2026-11-25T23:45:00Z"}
+
+    def test_per_tf_bounds_are_regime_anchored_and_cap_derived(self):
+        for slot in FW.TF_LABELS:
+            r = N.build_bounded_native_range_request(slot, calendar=CANDIDATE, server_utc_offset_seconds=self.OFF)
+            self.assertEqual(r["mode"], "historical_range")  # copy_rates_range semantics, not position/count
+            self.assertEqual(r["timeframe"], FW.TF_LABELS[slot])
+            self.assertEqual(r["date_from_utc"], self.REGIME_START)
+            self.assertNotEqual(r["date_from_utc"], self.FLOOR)  # the floor is in the PRIOR (+3) regime
+            self.assertEqual(r["date_to_utc"], self.DATE_TO[slot])
+            # server-local echo is the inverse (+offset) of the response-side single subtraction
+            self.assertEqual(r["date_from_server_epoch"], (FW._epoch_min(r["date_from_utc"]) * 60) + self.OFF)
+            self.assertEqual(r["date_to_server_epoch"], (FW._epoch_min(r["date_to_utc"]) * 60) + self.OFF)
+            self.assertNotIn("start_pos", r)  # NOT a position/count request
+            self.assertNotIn("count", r)
+
+    def test_all_slots_convenience(self):
+        reqs = N.build_bounded_native_range_requests(calendar=CANDIDATE, server_utc_offset_seconds=self.OFF)
+        self.assertEqual(set(reqs), set(FW.TF_LABELS))
+
+    def test_every_bar_open_in_range_passes_read_window_and_cap_is_hard(self):
+        for slot in FW.TF_LABELS:
+            r = N.build_bounded_native_range_request(slot, calendar=CANDIDATE, server_utc_offset_seconds=self.OFF)
+            frm, to = FW._epoch_min(r["date_from_utc"]), FW._epoch_min(r["date_to_utc"])
+            tf = FW.TF_MINUTES[slot]
+            for m in (frm, to, (frm + to) // 2):
+                N.assert_read_window(slot, m)  # no raise: every open in the closed interval is in-bounds
+            with self.assertRaises(N.NativeCandleError):
+                N.assert_read_window(slot, to + tf)  # one bar past date_to closes at/after the cap -> rejected
+
+    def test_warmup_included_and_prefloor_daily_excluded(self):
+        r = N.build_bounded_native_range_request("D", calendar=CANDIDATE, server_utc_offset_seconds=self.OFF)
+        frm = FW._epoch_min(r["date_from_utc"])
+        self.assertGreaterEqual(FW._epoch_min("2026-11-01T22:00:00Z"), frm)  # warm-up Nov-2 daily open included
+        self.assertLess(FW._epoch_min("2026-10-31T22:00:00Z"), frm)          # pre-floor daily excluded
+
+    def test_offset_must_be_explicit_int(self):
+        for bad in (None, 7200.0, True):
+            with self.assertRaises(N.NativeCandleError):
+                N.build_bounded_native_range_request("D", calendar=CANDIDATE, server_utc_offset_seconds=bad)
+
+    def test_offset_must_be_minute_aligned(self):
+        with self.assertRaises(N.NativeCandleError):
+            N.build_bounded_native_range_request("D", calendar=CANDIDATE, server_utc_offset_seconds=7201)
+
+    def test_wrong_zero_or_pretransition_offset_rejected(self):
+        for bad in (0, 3600, 10800):  # 10800 = the +3 regime, not in force at the window end
+            with self.assertRaises(N.NativeCandleError):
+                N.build_bounded_native_range_request("H4", calendar=CANDIDATE, server_utc_offset_seconds=bad)
+
+    def test_unknown_slot_rejected(self):
+        with self.assertRaises(N.NativeCandleError):
+            N.build_bounded_native_range_request("H1", calendar=CANDIDATE, server_utc_offset_seconds=self.OFF)
+
+    def test_wrong_calendar_rejected(self):
+        cal = copy.deepcopy(CANDIDATE); cal["calendar_id"] = "is6_xauusd_std_v1"
+        with self.assertRaises(N.NativeCandleError):
+            N.build_bounded_native_range_request("D", calendar=cal, server_utc_offset_seconds=self.OFF)
+
+    def test_server_epoch_echo_is_inverse_of_response_subtraction(self):
+        r = N.build_bounded_native_range_request("M15", calendar=CANDIDATE, server_utc_offset_seconds=self.OFF)
+        self.assertEqual(r["date_to_server_epoch"] - self.OFF, FW._epoch_min(r["date_to_utc"]) * 60)
+
+
 if __name__ == "__main__":
     unittest.main()

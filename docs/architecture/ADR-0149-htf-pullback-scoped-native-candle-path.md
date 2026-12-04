@@ -228,3 +228,148 @@ unaffected.
    `_reg.verify_identity_probe` (REAL `trade_mode == 2`, source/account/server/symbol match, connected).
    When a governed native reader is later authorised it must reuse that one identity-echo contract, not
    fork a second — a duplicated identity path is the architecture smell this packet avoids.
+
+## Addendum — Part 41 (the operator handoff adapter + a timestamp-axis architectural finding; review-only, HELD)
+
+Part 41 authorized the repository-only merge of #748 (done, at the reviewed head) and one bounded pilot
+run under conditions, and required proving the actual handoff from the #50 terminal to
+`acquire_and_stage_pilot_native` **before any live read**. Proving it surfaced a correctness gap and an
+architectural inconsistency; the smallest adapter that closes the gap is added here (new branch off merged
+main), review-only, with **retrieval HELD**.
+
+### The export procedure and how its output reaches the staging function
+
+The only timeframe-capable #50 export is the deployed `:8807` bridge `fetch_ohlc_rates(symbol, timeframe ∈
+{D1,H4,M15}, count, start_pos, bind_identity=True)` (`scripts/mt5_signal_bridge.py`), which returns
+`{time: <MT5 copy_rates epoch>, open, high, low, close, tick_volume}` rows plus a READ-ONLY identity echo.
+There is **no governed reader for D1/H4/M15** — `Is6Live50BridgeReader` and the sealed capture are hard-pinned
+to M1 by the registry invariant (`InstrumentSpec.__post_init__`), so they reject any non-M1 page. Before Part
+41, nothing converted a native bridge page into the `native_by_tf` dict `acquire_and_stage_pilot_native`
+consumes. Part 41 adds that single transfer function:
+`native_bridge_pages_to_utc_rows(pages_by_tf, *, calendar, server_utc_offset_seconds) -> native_by_tf`.
+
+### The timestamp axis — an architectural inconsistency surfaced, not papered over (RULE 2, RULE 11)
+
+The bridge forwards each bar's `time` as the **raw MT5 `copy_rates_from_pos` epoch**, with no conversion and
+no axis label. The repository is **internally inconsistent** about what that epoch means for this same #50
+terminal:
+
+- The approved tick adapter `tim_is6_50_mt5_tick_adapter` (ADR-0140) states MT5 reports times in
+  **BROKER-SERVER time** and reaches true UTC by **subtracting** an explicit, operator-evidenced
+  `server_utc_offset_seconds` (no default; the seasonal offset is evidenced in
+  `docs/evidence/broker_timezone_evidence_v1.md` / `..._v2_winter.md`).
+- The governed **candle** readers (`tim_is6_50_bridge_reader`, `tim_is6_50_sealed_capture`) and the native
+  identity map `map_source_open_to_event_start_utc` instead reinterpret the **same** MT5 epoch directly **as
+  UTC**, applying no offset.
+
+Both cannot be correct for a clock the two paths share. This is recorded as an **architectural finding for
+the PM** (near the packet boundary ⇒ Amber): it is not "fixed" here — the sealed EURUSD M1 path stays sealed
+and untouched. The axis is **not** decidable from code alone (per RULE 11 the MT5 server-time property is not
+asserted from code); it is resolved operationally by the `utc_axis_anchor` acceptance check plus the
+evidenced offset.
+
+### The smallest adapter (mirrors the approved tick-adapter convention)
+
+`native_bridge_pages_to_utc_rows` follows the tick adapter's evidenced broker-server convention, not the
+candle readers' identity treatment:
+
+- `server_utc_offset_seconds` is **required, explicit, no default** (same discipline and evidence source as
+  the tick adapter); it is **never hard-coded**.
+- The offset is applied **exactly once** — here and only here — as `true_utc = server_epoch − offset`; the
+  downstream `map_source_open_to_event_start_utc` stays the identity map, so there is a single conversion
+  site.
+- It is **reconciled against the pinned pilot calendar**: for every converted bar, the calendar offset in
+  force at the *resulting* UTC instant must equal `server_utc_offset_seconds`. A wrong offset, a non-minute
+  offset, or a span that crosses a DST change fails closed (single-regime, self-consistent). For the pilot
+  window the only consistent value is the pinned +2 (`7200s`); `0` (the candle readers' implicit assumption)
+  is **rejected**.
+- Output rows (`{open_time: <UTC Z>, open, high, low, close[, tick_volume]}`) feed straight into
+  `acquire_and_stage_pilot_native`.
+
+**Limitation (stated, not hidden).** The downstream native-alignment gate is **not** an independent axis
+safety-net: it checks each bar's server-local minute against the operator-asserted
+`d1_server_day_boundary` minute, so a self-consistently wrong axis (wrong read *and* wrong asserted boundary)
+would pass. The adapter reduces that risk by forcing the offset to be stated explicitly and reconciled
+against the reviewed calendar, but axis correctness still ultimately rests on the operator's `utc_axis_anchor`
+and `d1_server_day_boundary` evidence. For M15 a whole-hour offset error is invisible to the grid check; D1
+and H4 constrain it.
+
+### Posture
+
+The adapter reads nothing, pages no bridge, signs nothing, admits nothing, stages nothing — it transforms
+rows the operator has already read, so **retrieval stays HELD** pending the Sponsor-gated live read. This
+addendum's change is additive (one new function + fixtures) on a new review-only branch; #748 remains the
+merged work and this adapter PR is **not** authorized to merge on this packet.
+
+## Addendum — Part 42 (correct the request to a bounded date range; establish the axis from dated evidence; authorize the #749 repo-only merge)
+
+Part 42 authorizes a repository-only merge of #749 after the conditions below, and one bounded XAUUSD run
+through the approved #50 route. It corrects the **request** the operator checklist described, establishes the
+timestamp convention from **dated** evidence, and keeps the live retrieval HELD. The change is additive (one
+new request-builder + its fixtures + a docstring/checklist correction) on the same review-only branch.
+
+### Correction 1 — the read is a date-anchored range, not a count from the latest bar
+
+Part 40/41 described the export as `fetch_ohlc_rates(..., count, start_pos=0)`. That is wrong for this pilot:
+`start_pos=0` is the **most recent** bar and `count` walks *backwards* from it, so a count-based read returns
+today's candles (≈ December 2026) — it overshoots the hard cap `2026-11-26T00:00:00Z` and cannot reach the
+November window by date at all. The authorized read must be a **source-side historical range** per timeframe,
+covering the approved warm-up and exit tail and **proven to stay within the authorized bounds**.
+
+`build_bounded_native_range_request(slot, *, calendar, server_utc_offset_seconds)` (and the three-slot
+convenience `build_bounded_native_range_requests`) build that request and prove the bounds fail-closed,
+reading nothing:
+
+- `date_to` = hard cap **minus one timeframe duration** — the latest bar-open whose close is still ≤ the cap.
+- `date_from` = `max(acquisition floor, +2-regime-start)`. The floor `2026-11-01T00:00:00Z` lies in the prior
+  +3 regime; the pinned calendar's pilot offset becomes effective at `2026-11-01T06:00:00Z`. A single-regime
+  request is required for the offset reconciliation to hold, so `date_from` clamps **up** to the regime start
+  (derived from the calendar rules via `_regime_start_min`, never hard-coded). Resulting per-TF true-UTC
+  request bounds: D1 `[2026-11-01T06:00:00Z, 2026-11-25T00:00:00Z]`, H4 `[…, 2026-11-25T20:00:00Z]`,
+  M15 `[…, 2026-11-25T23:45:00Z]` — all strictly inside `[floor, cap)`.
+- Both endpoints are run through the existing per-bar `assert_read_window`; by monotonicity, both in-bounds ⇒
+  every returnable bar in-bounds (open ≥ floor, open < cap, close ≤ cap). A wrong/zero/pre-transition offset,
+  a non-minute offset, an unknown slot, or a span crossing the +3→+2 change raises **before any network call**.
+- The request also carries server-local echoes `date_from_server_epoch`/`date_to_server_epoch` = true-UTC
+  **+** offset — the exact inverse of the response-side subtraction, so the single-conversion invariant is
+  explicit on both sides.
+
+**The deployed `:8807` route cannot express this request.** `fetch_ohlc_rates` wraps
+`copy_rates_from_pos` only; there is no `copy_rates_range`/date-anchored form on the bridge. So the
+request-bounding adapter is built and fixture-tested, but the **live native read remains HELD** pending a
+range-capable retrieval path at the #50 terminal. The checklist no longer offers a `start_pos`/`count`
+substitute.
+
+**Where bounds are enforced (checklist wording corrected).** The raw `:8807` route applies **no** bounds of
+its own. The authorized interval is enforced *downstream* — first by this request builder's bounds proof, then
+by `assert_read_window` inside `native_bridge_pages_to_utc_rows`/prepare. Part 40/41 checklist text that read
+as though "the code refuses" at the route is corrected to attribute the refusal to the downstream gate.
+
+### Correction 2 — the axis, established from dated evidence (RULE 11)
+
+Part 41 recorded the axis as an unresolved inconsistency. Part 42 resolves the **mechanism** from dated
+read-only probes: `docs/evidence/broker_timezone_evidence_v1.md` (summer, +3) and
+`..._v2_winter.md` (winter, +2, VERIFIED) each measured a real MT5 terminal's `copy_rates` bar epoch **ahead**
+of an independent NTP-UTC instant by exactly the server offset. That proves MT5 `copy_rates` epochs are
+**server-local**, and true UTC is reached by **subtracting** the offset once — the direction
+`native_bridge_pages_to_utc_rows` already takes, and the one the approved tick adapter takes.
+
+Scope honesty (RULE 11 / RULE 7): those two probes are on a **TradersWay-Demo** terminal, so they prove the
+`copy_rates` *mechanism*, not the #50 axis itself. The #50 pilot offset (+2 this window) is
+first-hand/pin-corroborated; the authoritative #50-native axis anchor remains the operator's step-1
+`utc_axis_anchor` acceptance evidence, which admission still requires. Native daily-boundary and H4/M15
+alignment are confirmed by the module's grid gates; the shared M1 and tick readers are **unchanged**.
+
+The Part-41 "both cannot be correct" finding stands as a **PM-owned Amber** item: the governed candle readers
+(`tim_is6_50_bridge_reader`, deals endpoint) still treat the same epoch *as* UTC. Characterising those paths
+as "on the wrong side" is an **extrapolation from the mechanism evidence**, not a dated probe of those exact
+code paths — flagged for the PM, not fixed here (the sealed EURUSD M1 path stays sealed).
+
+### Posture
+
+Scheduling and trading stay off; the prospective evaluator stays idle; the EURUSD forward window and the
+frozen study holdout stay sealed; no dealing-desk outreach, no deployment. #749 is authorized to merge
+**repository-only** once Corrections 1–2 land and the five required CI checks pass, with the branch preserved.
+Everything live beyond that — the operator's range-capable retrieval of the three datasets, the managed
+signature, the scoped pin placement (`…7926e7a`), admission to internal research storage, and the single
+named pilot run — remains **HELD** on the operator / managed-signer / PM.
