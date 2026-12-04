@@ -1,5 +1,72 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-04 — Strategy Lab HTF pullback Part 41: #748 MERGED + #50→staging handoff proven, smallest UTC adapter built & fixture-tested, retrieval HELD (NEW REVIEW-ONLY / DARK PR on `feat/tim-native-bridge-utc-adapter`, NOT merged) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 Part-41 addendum; additive to Part 40; evaluator idle)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P41
+Packet ID:  GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 41)
+Status: PASS (Task 1 merge done + verified; Task 2 handoff proven + adapter built & fixture-tested, retrieval HELD; Tasks 3-4 HELD — operator / managed-signer / PM-gated). No live/broker retrieval, operational signing, approved pin-store write, NAS publication, calendar approval, deployment, or dealing-desk outreach this packet.
+
+Initial branch/HEAD/status: feat/tim-htf-native-candle-path @ 3fca185b (Part-40 head; PR #748 open, review-only, five checks).
+Convergence base: main @ fbb4f3a9 (the #748 merge commit; Part 41 branches from it).
+Convergence branch: feat/tim-native-bridge-utc-adapter @ fbb4f3a9 at handoff (adapter+tests+ADR Part-41 addendum+handoff docs UNCOMMITTED in the working tree at the time of this block; commit SHA + the new review-only PR number are recorded in the PR and in Programme Control once pushed).
+
+TASK 1 — MERGE #748 (DONE, VERIFIED):
+  * Reconciled #748 at 3fca185b against main via authoritative `gh` reads (not cache). Required all FIVE checks to finish successfully on the exact reviewed head before merging (packet-mandated wait for backend CI to finish — a legitimate wait, not forbidden CI polling/scheduling).
+  * Merged with `gh pr merge 748 --squash/--merge --match-head-commit 3fca185b` (exact-head guard); merge commit fbb4f3a9. Branch feat/tim-htf-native-candle-path PRESERVED (not deleted).
+  * Re-verified on merged main: native staging test_tim_is6_50_xauusd_native_candles 42 OK; signature-verification + admission test_tim_native_release_adapter 20 OK; replay/reproduce (backtests.tests_htf_pullback_native_pilot) 2 OK.
+
+TASK 2 — HANDOFF PROOF + SMALLEST ADAPTER (DONE; retrieval HELD):
+VERIFIED FACT (observed, code-grounded):
+  * The only timeframe-capable export at the authorised #50 terminal is the :8807 bridge fetch_ohlc_rates(symbol, timeframe, count, start_pos, bind_identity=True) -> {time, open, high, low, close, tick_volume} + identity echo (scripts/mt5_signal_bridge.py: fetch_ohlc_rates ~1671-1760; TIMEFRAME_MAP ~988; "time": int(rate[0]) ~1734). No governed D1/H4/M15 reader exists — the governed M1 reader is M1-pinned by InstrumentSpec.__post_init__; this packet adds no governed HTF reader (read-surface selection remains PM-owned, consistent with Part 40).
+  * The bridge "time" is the RAW MT5 epoch and is on the BROKER-SERVER clock. The approved tick adapter (research/market_data/tim_is6_50_mt5_tick_adapter.py, ADR-0140) treats the MT5 epoch as server-time and SUBTRACTS an evidence-sourced server_utc_offset_seconds (explicit, no default) to reach true UTC (line ~176: ms - self._offset_s * 1000). The governed candle readers (tim_is6_50_bridge_reader._min_iso; tim_is6_50_sealed_capture) and the native identity map reinterpret the same epoch AS UTC with no offset.
+ARCHITECTURAL FINDING (Amber, PM-owned — RULE 2, surfaced not fixed):
+  * The MT5 epoch is interpreted on two incompatible axes across the codebase (tick path subtracts offset; candle path treats as UTC). Both cannot be correct. Reconciling the convention repo-wide is a PM-gated architectural decision and was NOT made in this packet. Recorded in ADR-0149 Part-41 addendum + KNOWN_ISSUES.
+RESOLUTION (smallest adapter, per Part 41 "prepare and fixture-test the smallest adapter and hold retrieval"):
+  * Added native_bridge_pages_to_utc_rows(pages_by_tf, *, calendar, server_utc_offset_seconds) to tim_is6_50_xauusd_native_candles.py. Mirrors the tick-adapter convention: server_utc_offset_seconds is an explicit int with NO default (evidence-sourced, no hard-code); subtracts the offset EXACTLY ONCE (utc = server - offset); rebuilds each row as true-UTC open_time + OHLC (carries tick_volume when present); RECONCILES the offset against the pinned calendar at every converted instant via _cal._offset_at — an offset of 0, a wrong offset, or a span crossing the +3->+2 change (any read straying before 2026-11-01T06:00Z) FAILS CLOSED. Output = native_by_tf keyed "D"/"H4"/"M15" feeding acquire_and_stage_pilot_native.
+  * LIMITATION (stated, not hidden): the downstream native-alignment gate confirms grid alignment but is NOT an independent axis safety-net — a consistently-wrong offset that still lands on the grid would pass alignment. The step-1 utc_axis_anchor acceptance (operator-evidenced) is the human control that closes that gap.
+  * NO live read performed. Retrieval HELD.
+
+TASK 3 PREREQUISITE — PINNED PER-TIMEFRAME READ BOUNDS (pinned; read NOT performed):
+  * Derived from two in-repo authorities: the frozen spec (backtests/htf_pullback_pilots.py — 2 warm-up dailies 2026-11-02 Mon + 2026-11-03 Tue, setup window [2026-11-04, 2026-11-24), <=6-H4 variant-B exit tail that ends before 2026-11-26) and the pinned scoped calendar (digest e04bb1d7...), whose ONLY in-force offset across the pilot window is +2 (the +3 Oct rule is present-but-inert). Under +2 the broker server-day/H4/M15 grid opens at true-UTC 22:00Z of the prior calendar day.
+  * D1: broker days 2026-11-02 ... 2026-11-24; true-UTC opens 2026-11-01T22:00:00Z ... 2026-11-23T22:00:00Z; closes <= 2026-11-24T22:00:00Z.
+  * H4: first H4 of 2026-11-04 -> the <=6-H4 exit tail; earliest open 2026-11-03T22:00:00Z; latest close < 2026-11-26T00:00:00Z.
+  * M15: setup-window M15 across 2026-11-04 ... exit tail; earliest open 2026-11-03T22:00:00Z; latest close < 2026-11-26T00:00:00Z.
+  * All strictly inside [2026-11-01T00:00:00Z, 2026-11-26T00:00:00Z). The true-UTC columns are the PINNED +2 MODEL; the step-1 acceptance is the operator-evidenced positive confirmation; the alignment + floor/cap checks fail closed on disagreement.
+
+TASKS 3 & 4 — HELD (structurally not mine, by the packet's own wording):
+  * Task 3 bounded native read = the named #50 OPERATOR's step (real-broker OHLC = credential/production access, operator-gated).
+  * Operational signing uses the MANAGED SIGNER in place with the operational key (never held here); operational public-key pin placement is PM/Sponsor-owned; the operational pin-store write is PM-owned/out-of-band.
+  * Task 4 pilot RUN therefore HOLDS: the three admitted releases cannot exist without the live read + managed operational signature. No gate was run and failed — the live inputs do not exist yet; this is a HOLD, not a FAIL.
+
+ASSUMED / NOT VERIFIED:
+  * The real run's operator evidence (the three acceptance facts), the operational key / trust store, and the approved pin-store contents are PM/Sponsor/operator-owned and OUT of scope. The disposable test key + in-test pin store stand in only in fixtures.
+  * The pinned true-UTC per-TF bounds assume the +2 broker-midnight boundary from the pinned calendar model; the operator's step-1 acceptance is the live confirmation. The Friday trade-close (23:55) in the candidate calendar is still flagged for first-hand reconfirmation before pin approval (carried from Part 36/39; immaterial to detection).
+
+Files added (this packet): None.
+Files modified (this packet):
+  * research/market_data/tim_is6_50_xauusd_native_candles.py (+native_bridge_pages_to_utc_rows; +72 lines; additive — no existing function changed)
+  * tests/test_tim_is6_50_xauusd_native_candles.py (+8 fixtures: NativeBridgePagesToUtcTests; 42 -> 50)
+  * docs/architecture/ADR-0149-htf-pullback-scoped-native-candle-path.md (Part-41 addendum: export procedure, the axis inconsistency finding, the smallest adapter, the alignment-gate limitation, HELD posture)
+  * docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md (Part-41 update banner; per-TF bounds table; step 2 export procedure + architectural note; new step 2b conversion; step 3 input now the converted rows; remaining-approval gate 4 retargeted from #748 to the Part-41 adapter PR)
+  * docs/STATUS.md, docs/NEXT.md, docs/KNOWN_ISSUES.md, docs/HANDOFF.md (Part-41 entries)
+No shared tracked application file modified: the native module change is purely additive (one new function); the M1 registry/reader, the fixture-writer, the signed-release builder/CLI, the study core, the tick adapter and the governed candle readers are UNTOUCHED (git diff HEAD on them is empty). No .github/workflows change this packet (the new suite rides in the existing test_tim_is6_50_xauusd_native_candles.py file, already wired into required CI in Part 40).
+
+Exact tests run (all on the adapter branch unless noted):
+  * .venv/bin/python -m unittest tests.test_tim_is6_50_xauusd_native_candles -> 50 OK (+8)
+  * .venv/bin/python -m unittest tests.test_market_data_foundation -> 141 OK (governance scan; module clean of forbidden offset literals)
+  * backend: .venv/bin/python manage.py test backtests.tests_htf_pullback_native_pilot -> 2 OK (native -> stage -> sign-with-test-key -> admit x3 -> run -> reproduce identical digest)
+  * full discovery: .venv/bin/python -m unittest discover -s tests -p 'test_tim_*.py' -> 803 OK (skipped=1)
+  * On merged main (Task 1 re-verify): native staging 42 OK; sig-verify+admission 20 OK; replay 2 OK.
+
+Scoped rules verification: architecture.md (small additive change; separation preserved — adapter lives in the SAME scoped native module; no shared-writer/registry/reader edit; the axis inconsistency is RECORDED as a finding, not reconciled in passing — reconciliation is a PM-gated ADR decision; runtime-identity invariant N/A); data.md (point-in-time preserved — hard cap < 2026-11-26 + floor enforced; offset conversion is a pure re-stamp of raw bars, no mutation of raw evidence; derived data rebuildable); research.md (no promotion; reproduce() identical-digest contract unchanged); evidence.md (exact commands + results above; HELD items named; nothing asserted PASS that did not run); security.md (value-blind; no secrets; offset is evidence-sourced not hard-coded; operational key/pin-store OUT of scope; no workflow file touched so plain HTTPS push applies); handoff.md (this block); notion.md (append Part-41 evidence block only; lifecycle PM-owned).
+Secret-scan result: no secrets introduced.
+Deviations from packet: None. Task 1 executed as written (merge + preserve + verify). Task 2 executed as written (handoff proven; no usable approved transfer method for a true-UTC HTF export existed, so the smallest adapter was prepared + fixture-tested and retrieval held). Tasks 3-4 held exactly where the packet assigns them to the operator / managed signer / PM.
+ONE bounded next action: PM/Sponsor grant the four approvals in docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md; then the authorised #50 operator runs the checklist (read via :8807 fetch_ohlc_rates -> native_bridge_pages_to_utc_rows with the evidenced +2 offset 7200 -> acquire_and_stage_pilot_native).
+```
+
 ## 2026-12-03 — Strategy Lab HTF pullback Part 40: operator path proven end-to-end + CI greened (SAME REVIEW-ONLY PR #748 on `feat/tim-htf-native-candle-path`, DARK, NOT merged) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 addendum; additive to Part 39; evaluator idle)
 
 ```

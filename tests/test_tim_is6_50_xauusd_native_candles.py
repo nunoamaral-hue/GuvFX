@@ -431,5 +431,72 @@ class StageAcceptanceBindingTests(unittest.TestCase):
                                 bound["releases"][slot]["manifest_digest"])
 
 
+def _server_pages(off_sec=7200, good=None):
+    """Build bridge-shape native pages (MT5 server-time epoch 'time' + OHLC) from true-UTC GOOD rows: a bar's
+    server-time epoch = true-UTC epoch + off_sec (server = UTC + offset)."""
+    good = good or GOOD
+    out = {}
+    for slot, rows in good.items():
+        out[slot] = [{"time": (CAL._epoch_min(r["open_time"]) * 60) + off_sec,
+                      "open": r["open"], "high": r["high"], "low": r["low"], "close": r["close"]}
+                     for r in rows]
+    return out
+
+
+class NativeBridgePagesToUtcTests(unittest.TestCase):
+    def test_server_time_converts_to_true_utc_and_feeds_staging(self):
+        pages = _server_pages(7200)
+        native = N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=7200)
+        # Exactly-once conversion: a server-midnight daily bar -> true 22:00Z prior day (matches GOOD).
+        self.assertEqual([r["open_time"] for r in native["D"]], [r["open_time"] for r in GOOD["D"]])
+        self.assertEqual(native["H4"][0]["open_time"], GOOD["H4"][0]["open_time"])
+        self.assertEqual(native["M15"][0]["open_time"], GOOD["M15"][0]["open_time"])
+        # The converted rows then pass the full native gate under the broker-midnight boundary (0).
+        prepared = N.prepare_pilot_native_candles(native, calendar=CANDIDATE,
+                                                  acceptance_evidence=_acceptance(0), identity_probe=_probe())
+        self.assertEqual(set(prepared), set(FW.TF_LABELS))
+
+    def test_offset_must_be_explicit_int(self):
+        pages = _server_pages(7200)
+        for bad in (None, 7200.0, True):
+            with self.assertRaises(N.NativeCandleError):
+                N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=bad)
+
+    def test_offset_zero_rejected_in_pilot_window(self):
+        # 0 would mean "the bridge axis is already true-UTC" — contradicts the pinned +2 calendar: fail closed.
+        pages = _server_pages(7200)
+        with self.assertRaises(N.NativeCandleError):
+            N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=0)
+
+    def test_wrong_offset_rejected(self):
+        pages = _server_pages(7200)
+        with self.assertRaises(N.NativeCandleError):
+            N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=3600)
+
+    def test_pretransition_regime_rejected(self):
+        # A late-Oct server bar converted with +7200 lands in the +3 (10800s) regime -> reconcile fails closed.
+        pages = _server_pages(7200)
+        pages["D"] = [{"time": (CAL._epoch_min("2026-10-31T00:00:00Z") * 60) + 7200, **_ohlc()}]
+        with self.assertRaises(N.NativeCandleError):
+            N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=7200)
+
+    def test_malformed_time_rejected(self):
+        pages = _server_pages(7200)
+        pages["M15"][0]["time"] += 1  # not a minute-aligned epoch second
+        with self.assertRaises(N.NativeCandleError):
+            N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=7200)
+
+    def test_missing_slot_rejected(self):
+        pages = _server_pages(7200); del pages["H4"]
+        with self.assertRaises(N.NativeCandleError):
+            N.native_bridge_pages_to_utc_rows(pages, calendar=CANDIDATE, server_utc_offset_seconds=7200)
+
+    def test_wrong_calendar_rejected(self):
+        pages = _server_pages(7200)
+        cal = copy.deepcopy(CANDIDATE); cal["calendar_id"] = "is6_xauusd_std_v1"
+        with self.assertRaises(N.NativeCandleError):
+            N.native_bridge_pages_to_utc_rows(pages, calendar=cal, server_utc_offset_seconds=7200)
+
+
 if __name__ == "__main__":
     unittest.main()

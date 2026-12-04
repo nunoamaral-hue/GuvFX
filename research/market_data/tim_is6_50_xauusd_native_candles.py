@@ -457,3 +457,75 @@ def acquire_and_stage_pilot_native(native_by_tf: dict, dest_root, *, calendar: d
     for slot, candles in prepared.items():
         staged["releases"][slot]["prepared_bars"] = len(candles)
     return staged
+
+
+# ---- the native server-time -> UTC transfer adapter (the operator handoff) ----------------------
+def native_bridge_pages_to_utc_rows(pages_by_tf: dict, *, calendar: dict,
+                                    server_utc_offset_seconds: int) -> dict:
+    """Convert the ONLY timeframe-capable #50 export — the deployed :8807 bridge ``fetch_ohlc_rates`` native
+    D1/H4/M15 pages — into the TRUE-UTC ``native_by_tf`` rows :func:`acquire_and_stage_pilot_native` consumes.
+    This is the previously-absent handoff from the operator's native read to the staging function.
+
+    Timestamp axis. The bridge forwards each bar's ``time`` as the raw MT5 ``copy_rates_from_pos`` epoch. The
+    approved, in-repo convention for THIS #50 terminal — established by :mod:`tim_is6_50_mt5_tick_adapter`
+    (ADR-0140), whose docstring states MT5 reports times in BROKER-SERVER time — is that such an epoch is on
+    the broker-server clock, and true UTC is reached by SUBTRACTING the seasonal, operator-evidenced offset
+    (evidenced in ``docs/evidence/broker_timezone_evidence_v1.md`` / ``..._v2_winter.md``; NEVER hard-coded).
+    The governed M1 candle readers (:mod:`tim_is6_50_bridge_reader`, :mod:`tim_is6_50_sealed_capture`) instead
+    reinterpret the same MT5 epoch AS UTC with no offset — an inconsistency with the tick adapter that is a
+    recorded architectural finding for the PM, NOT resolved here. This adapter follows the tick adapter's
+    evidenced broker-server convention.
+
+    The offset is applied EXACTLY ONCE, here and only here (the downstream
+    :func:`map_source_open_to_event_start_utc` stays the identity map): each bar's true-UTC open is
+    ``server_epoch_seconds - server_utc_offset_seconds``. ``server_utc_offset_seconds`` is REQUIRED, explicit,
+    and has NO default (mirroring the tick adapter). It is reconciled against the pinned pilot calendar: for
+    every converted bar, the calendar's offset in force at the RESULTING UTC instant must equal it — so a wrong
+    offset, a non-minute offset, or a span crossing a DST change fails closed (the conversion is single-regime
+    and self-consistent). Fail-closed and value-blind. Input rows are the bridge's
+    ``{"time": <epoch s>, "open","high","low","close"[, "tick_volume"]}``; output rows are the staging shape
+    ``{"open_time": "<UTC Z>", "open","high","low","close"[, "tick_volume"]}`` keyed by ``D``/``H4``/``M15``.
+
+    NOTE: this adapter does NOT read a live broker, page the bridge, sign, admit, or stage. It transforms rows
+    the operator has already read. Retrieval stays HELD pending the Sponsor-gated live read.
+    """
+    bind_pilot_calendar(calendar)
+    if isinstance(server_utc_offset_seconds, bool) or not isinstance(server_utc_offset_seconds, int):
+        raise NativeCandleError(
+            "server_utc_offset_seconds must be an explicit integer from approved broker timezone evidence "
+            "(no default; see docs/evidence/broker_timezone_evidence_*.md)")
+    if set(pages_by_tf) != set(_fw.TF_LABELS):
+        raise NativeCandleError("pages_by_tf must have exactly the slots %r" % (sorted(_fw.TF_LABELS),))
+    rules = calendar["utc_offset_rules"]
+    out: dict = {}
+    for slot in _fw.TF_LABELS:
+        rows = pages_by_tf[slot]
+        if not isinstance(rows, list) or not rows:
+            raise NativeCandleError("%s: at least one native bridge bar is required" % slot)
+        converted: list[dict] = []
+        for bar in rows:
+            if not isinstance(bar, dict) or "time" not in bar:
+                raise NativeCandleError("%s: native bridge bar must be an object with an epoch 'time'" % slot)
+            t = bar["time"]
+            if isinstance(t, bool) or not isinstance(t, int) or t % 60 != 0:
+                raise NativeCandleError("%s: bridge bar time is not a minute-aligned epoch second" % slot)
+            utc_sec = t - server_utc_offset_seconds
+            if utc_sec % 60 != 0:
+                raise NativeCandleError("%s: server_utc_offset_seconds is not minute-aligned" % slot)
+            utc_min = utc_sec // 60
+            # Reconcile the operator-supplied offset against the pinned calendar AT the resulting UTC instant:
+            # single-regime + self-consistent, else fail closed (wrong offset, or a span crossing a DST change).
+            if _cal._offset_at(rules, utc_min) != server_utc_offset_seconds:
+                raise NativeCandleError(
+                    "%s: server_utc_offset_seconds does not equal the pinned calendar offset in force at the "
+                    "converted instant (wrong offset, or a span crossing a DST change)" % slot)
+            for k in ("open", "high", "low", "close"):
+                if k not in bar:
+                    raise NativeCandleError("%s: native bridge bar is missing an OHLC field" % slot)
+            row = {"open_time": _fw._iso_from_min(utc_min), "open": bar["open"], "high": bar["high"],
+                   "low": bar["low"], "close": bar["close"]}
+            if "tick_volume" in bar:
+                row["tick_volume"] = bar["tick_volume"]
+            converted.append(row)
+        out[slot] = converted
+    return out

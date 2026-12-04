@@ -1,5 +1,30 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — #748 MERGED + #50→STAGING HANDOFF PROVEN, SMALLEST UTC ADAPTER BUILT & FIXTURE-TESTED, RETRIEVAL HELD (Part 41; NEW REVIEW-ONLY / DARK PR on `feat/tim-native-bridge-utc-adapter`, NOT merged); GOLD RUN STILL BLOCKED ON PM/SPONSOR + OPERATOR (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 41; ADR-0149 Part-41 addendum)
+**DONE this packet (additive to Part 40):** **(Task 1)** merged PR #748 at the exact reviewed head `3fca185b`
+(`--match-head-commit`; merge `fbb4f3a9`; branch preserved) after requiring all five checks to finish successfully on that
+head; re-verified native staging **42 OK**, sig-verify+admission **20 OK**, replay **2 OK** on merged `main`. **(Task 2)**
+proved the #50 handoff: the only timeframe-capable export is the `:8807` bridge `fetch_ohlc_rates`, which emits bars on the
+**MT5 server-time** epoch; recorded an **Amber architectural finding** (the approved tick adapter subtracts an offset to reach
+UTC while the candle readers treat the same epoch as UTC — both cannot be correct; surfaced, not fixed — RULE 2); built the
+smallest reviewed adapter `native_bridge_pages_to_utc_rows` (explicit no-default evidence-sourced offset, subtracted exactly
+once, reconciled against the pinned calendar, fail-closed on 0/wrong/DST-crossing offsets) and **fixture-tested it only —
+retrieval HELD** (Part 41: "prepare and fixture-test the smallest adapter and hold retrieval"). Pinned the exact per-TF read
+bounds (D1 broker days 11-02…11-24; H4/M15 open `2026-11-03T22:00:00Z` → close **<** `2026-11-26T00:00:00Z`; all inside the
+floor/cap). Updated `docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md` (export procedure, step 2b conversion, per-TF bounds,
+architectural note). Native staging suite **50 OK** (+8); governance scan **141 OK**; backend end-to-end **2 OK**; full
+`tim_*` **803 OK** (skip 1). **(Tasks 3 & 4) HELD — structurally not mine:** the bounded native read is the named #50
+operator's step (credential/production access); operational signing uses the managed signer in place (I never hold the
+operational key); the pin-store write is PM-owned. The three admitted releases cannot exist without the live read + managed
+signature, so the pilot RUN holds. Posture held: adapter PR NOT to be merged; evaluator idle; scheduling/trading off; EURUSD +
+frozen holdout sealed; gold calendar PENDING.
+
+**ONE bounded next action (PM/Sponsor + operator; out of this packet):** grant the four approvals in
+`docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md` — (a) bounded native-read authorisation (strictly `< 2026-11-26`),
+(b) operational-signing GO + operational **public-key** pin, (c) approved pilot-calendar pin placement (digest `e04bb1d7…`),
+(d) the Part-41 adapter PR merge decision — then the authorised #50 operator runs the checklist (read via `:8807`
+`fetch_ohlc_rates` → `native_bridge_pages_to_utc_rows` with the evidenced +2 offset `7200` → `acquire_and_stage_pilot_native`).
+
 ## ★ STRATEGY LAB HTF PULLBACK — OPERATOR PATH PROVEN END-TO-END + CI GREENED (Part 40; SAME REVIEW-ONLY PR #748, DARK, NOT merged); GOLD RUN STILL BLOCKED ON 4 PM/SPONSOR APPROVALS (2026-12-03; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 40; ADR-0149 addendum)
 **DONE this packet (repository-only, review-only; additive to Part 39):** (1) fixed the `market-data-foundation` CI failure on
 `0d899741` — the governance text-scan tripped on two *prose* `UTC+2` mentions in the module docstring (the code reads the

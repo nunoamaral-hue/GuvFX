@@ -1,5 +1,44 @@
 # GuvFX — Project Status
 
+> **2026-12-04 — Strategy Lab HTF pullback Part 41: #748 MERGED + bounded #50→staging handoff proven, smallest UTC
+> adapter built & fixture-tested, retrieval HELD (new REVIEW-ONLY / DARK PR on `feat/tim-native-bridge-utc-adapter`,
+> base merged main `fbb4f3a9`; evaluator idle; trading/scheduling off; EURUSD + frozen holdout sealed; gold calendar
+> PENDING) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 41; ADR-0149 Part-41 addendum; additive to Part 40).**
+> **(Task 1 — merge, DONE.** Reconciled PR #748 at `3fca185b` against `main` via authoritative `gh` reads; required all
+> five checks to finish successfully on the exact reviewed head; merged with `--match-head-commit 3fca185b` (merge commit
+> `fbb4f3a9`); branch `feat/tim-htf-native-candle-path` preserved. Re-verified on merged `main`: native staging
+> `test_tim_is6_50_xauusd_native_candles` **42 OK**; signature-verify + admission (`test_tim_native_release_adapter`)
+> **20 OK**; replay/reproduce **2 OK**.
+> **Task 2 — handoff proof + adapter, DONE; retrieval HELD.** Proved the only timeframe-capable export at the authorised
+> #50 terminal is the `:8807` bridge `fetch_ohlc_rates(symbol, timeframe, count, start_pos, bind_identity=True)` →
+> `{time, open, high, low, close, tick_volume}` + identity echo; no governed D1/H4/M15 reader exists (M1-pinned by
+> `InstrumentSpec.__post_init__`, by design). **Architectural finding (Amber, for PM — RULE 2):** the bridge `time` is the
+> raw MT5 epoch on the **broker-server** clock; the approved tick adapter (`tim_is6_50_mt5_tick_adapter`, ADR-0140)
+> subtracts an evidence-sourced offset to reach true UTC, while the governed candle readers reinterpret the same epoch *as*
+> UTC with no offset — both cannot be correct. Recorded as a finding, **not** silently fixed. Because the native path axis
+> must be true UTC, built the smallest reviewed adapter `native_bridge_pages_to_utc_rows(pages_by_tf, *, calendar,
+> server_utc_offset_seconds)` (appended to `tim_is6_50_xauusd_native_candles.py`): mirrors the tick-adapter convention —
+> offset is an explicit int with **no default** (evidence-sourced), subtracted **exactly once** (`utc = server − offset`),
+> then reconciled against the pinned calendar at every converted instant (offset 0 / wrong offset / a span crossing the
+> +3→+2 change all fail closed). Per Part 41 ("if there is no usable approved transfer method, prepare and fixture-test
+> the smallest adapter and hold retrieval") the adapter is fixture-tested only; **no live read performed**.
+> **Pinned per-TF read bounds (Task 3 prerequisite, pinned; read NOT performed):** from the frozen spec (2 warm-up dailies
+> 2026-11-02/03, window `[2026-11-04,2026-11-24)`, ≤6-H4 variant-B exit tail <2026-11-26) under the pinned +2 regime —
+> D1 broker days 2026-11-02…2026-11-24 (true-UTC opens `2026-11-01T22:00:00Z`…`2026-11-23T22:00:00Z`, closes ≤
+> `2026-11-24T22:00:00Z`); H4 & M15 earliest open `2026-11-03T22:00:00Z`, latest close **<** `2026-11-26T00:00:00Z`; all
+> strictly inside `[2026-11-01T00:00:00Z, 2026-11-26T00:00:00Z)`. (See `docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md`.)
+> **Tasks 3 & 4 — HELD (structurally not mine).** The bounded native read is the named #50 **operator's** step (real-broker
+> OHLC = credential/production access, operator-gated); operational signing uses the **managed signer** in place (I never
+> hold the operational key); the operational pin-store write is **PM-owned**/out-of-band. The three admitted releases cannot
+> exist without the live read + managed signature, so the pilot RUN holds. **Verification:** native staging suite **50 OK**
+> (was 42, +8 bridge-adapter fixtures); module clean of forbidden offset literals; governance scan
+> `test_market_data_foundation` **141 OK**; backend end-to-end **2 OK**; full `tim_*` discovery **803 OK** (skip 1).
+> **Posture held:** review-only; adapter PR NOT authorised to merge; no retrieval / operational-signing / pin-write / NAS /
+> deploy / dealing-desk outreach; evaluator idle; EURUSD `[2026-11-30,2026-12-19)` + frozen study holdout sealed; gold
+> `is6_xauusd_std_v1` PENDING.)**
+>
+> ---
+>
 > **2026-12-03 — Strategy Lab HTF pullback Part 40: operator path proven end-to-end + CI greened (same REVIEW-ONLY PR #748
 > on `feat/tim-htf-native-candle-path`; DARK; NOT merged; evaluator idle; trading/scheduling off; EURUSD sealed; gold calendar
 > PENDING) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 40; ADR-0149 addendum; additive to Part 39).**
