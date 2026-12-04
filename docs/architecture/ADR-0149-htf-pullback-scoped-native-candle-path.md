@@ -300,3 +300,76 @@ The adapter reads nothing, pages no bridge, signs nothing, admits nothing, stage
 rows the operator has already read, so **retrieval stays HELD** pending the Sponsor-gated live read. This
 addendum's change is additive (one new function + fixtures) on a new review-only branch; #748 remains the
 merged work and this adapter PR is **not** authorized to merge on this packet.
+
+## Addendum — Part 42 (correct the request to a bounded date range; establish the axis from dated evidence; authorize the #749 repo-only merge)
+
+Part 42 authorizes a repository-only merge of #749 after the conditions below, and one bounded XAUUSD run
+through the approved #50 route. It corrects the **request** the operator checklist described, establishes the
+timestamp convention from **dated** evidence, and keeps the live retrieval HELD. The change is additive (one
+new request-builder + its fixtures + a docstring/checklist correction) on the same review-only branch.
+
+### Correction 1 — the read is a date-anchored range, not a count from the latest bar
+
+Part 40/41 described the export as `fetch_ohlc_rates(..., count, start_pos=0)`. That is wrong for this pilot:
+`start_pos=0` is the **most recent** bar and `count` walks *backwards* from it, so a count-based read returns
+today's candles (≈ December 2026) — it overshoots the hard cap `2026-11-26T00:00:00Z` and cannot reach the
+November window by date at all. The authorized read must be a **source-side historical range** per timeframe,
+covering the approved warm-up and exit tail and **proven to stay within the authorized bounds**.
+
+`build_bounded_native_range_request(slot, *, calendar, server_utc_offset_seconds)` (and the three-slot
+convenience `build_bounded_native_range_requests`) build that request and prove the bounds fail-closed,
+reading nothing:
+
+- `date_to` = hard cap **minus one timeframe duration** — the latest bar-open whose close is still ≤ the cap.
+- `date_from` = `max(acquisition floor, +2-regime-start)`. The floor `2026-11-01T00:00:00Z` lies in the prior
+  +3 regime; the pinned calendar's pilot offset becomes effective at `2026-11-01T06:00:00Z`. A single-regime
+  request is required for the offset reconciliation to hold, so `date_from` clamps **up** to the regime start
+  (derived from the calendar rules via `_regime_start_min`, never hard-coded). Resulting per-TF true-UTC
+  request bounds: D1 `[2026-11-01T06:00:00Z, 2026-11-25T00:00:00Z]`, H4 `[…, 2026-11-25T20:00:00Z]`,
+  M15 `[…, 2026-11-25T23:45:00Z]` — all strictly inside `[floor, cap)`.
+- Both endpoints are run through the existing per-bar `assert_read_window`; by monotonicity, both in-bounds ⇒
+  every returnable bar in-bounds (open ≥ floor, open < cap, close ≤ cap). A wrong/zero/pre-transition offset,
+  a non-minute offset, an unknown slot, or a span crossing the +3→+2 change raises **before any network call**.
+- The request also carries server-local echoes `date_from_server_epoch`/`date_to_server_epoch` = true-UTC
+  **+** offset — the exact inverse of the response-side subtraction, so the single-conversion invariant is
+  explicit on both sides.
+
+**The deployed `:8807` route cannot express this request.** `fetch_ohlc_rates` wraps
+`copy_rates_from_pos` only; there is no `copy_rates_range`/date-anchored form on the bridge. So the
+request-bounding adapter is built and fixture-tested, but the **live native read remains HELD** pending a
+range-capable retrieval path at the #50 terminal. The checklist no longer offers a `start_pos`/`count`
+substitute.
+
+**Where bounds are enforced (checklist wording corrected).** The raw `:8807` route applies **no** bounds of
+its own. The authorized interval is enforced *downstream* — first by this request builder's bounds proof, then
+by `assert_read_window` inside `native_bridge_pages_to_utc_rows`/prepare. Part 40/41 checklist text that read
+as though "the code refuses" at the route is corrected to attribute the refusal to the downstream gate.
+
+### Correction 2 — the axis, established from dated evidence (RULE 11)
+
+Part 41 recorded the axis as an unresolved inconsistency. Part 42 resolves the **mechanism** from dated
+read-only probes: `docs/evidence/broker_timezone_evidence_v1.md` (summer, +3) and
+`..._v2_winter.md` (winter, +2, VERIFIED) each measured a real MT5 terminal's `copy_rates` bar epoch **ahead**
+of an independent NTP-UTC instant by exactly the server offset. That proves MT5 `copy_rates` epochs are
+**server-local**, and true UTC is reached by **subtracting** the offset once — the direction
+`native_bridge_pages_to_utc_rows` already takes, and the one the approved tick adapter takes.
+
+Scope honesty (RULE 11 / RULE 7): those two probes are on a **TradersWay-Demo** terminal, so they prove the
+`copy_rates` *mechanism*, not the #50 axis itself. The #50 pilot offset (+2 this window) is
+first-hand/pin-corroborated; the authoritative #50-native axis anchor remains the operator's step-1
+`utc_axis_anchor` acceptance evidence, which admission still requires. Native daily-boundary and H4/M15
+alignment are confirmed by the module's grid gates; the shared M1 and tick readers are **unchanged**.
+
+The Part-41 "both cannot be correct" finding stands as a **PM-owned Amber** item: the governed candle readers
+(`tim_is6_50_bridge_reader`, deals endpoint) still treat the same epoch *as* UTC. Characterising those paths
+as "on the wrong side" is an **extrapolation from the mechanism evidence**, not a dated probe of those exact
+code paths — flagged for the PM, not fixed here (the sealed EURUSD M1 path stays sealed).
+
+### Posture
+
+Scheduling and trading stay off; the prospective evaluator stays idle; the EURUSD forward window and the
+frozen study holdout stay sealed; no dealing-desk outreach, no deployment. #749 is authorized to merge
+**repository-only** once Corrections 1–2 land and the five required CI checks pass, with the branch preserved.
+Everything live beyond that — the operator's range-capable retrieval of the three datasets, the managed
+signature, the scoped pin placement (`…7926e7a`), admission to internal research storage, and the single
+named pilot run — remains **HELD** on the operator / managed-signer / PM.

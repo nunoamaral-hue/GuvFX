@@ -1,6 +1,46 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
-## 2026-12-04 — Strategy Lab HTF pullback Part 41: #748 MERGED + #50→staging handoff proven, smallest UTC adapter built & fixture-tested, retrieval HELD (NEW REVIEW-ONLY / DARK PR on `feat/tim-native-bridge-utc-adapter`, NOT merged) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 Part-41 addendum; additive to Part 40; evaluator idle)
+## 2026-12-04 — Strategy Lab HTF pullback Part 42: read corrected to a bounded date range + axis established from dated evidence; #749 authorized to merge repo-only after CI green; live retrieval HELD (SAME REVIEW-ONLY / DARK PR on `feat/tim-native-bridge-utc-adapter`) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 Part-42 addendum; additive to Part 41; evaluator idle)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P42
+Packet ID:  GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 42)
+Status: PASS (Task 1 read corrected + bounded-range request adapter built & fixture-tested, live read HELD; Task 2 axis mechanism established from dated evidence; Task 3 #749 authorized to merge repo-only after 5 green CI checks, branch preserved). No live/broker retrieval, operational signing, approved pin-store write, NAS/research-storage admission, pilot run, deployment, or dealing-desk outreach this packet.
+
+Initial branch/HEAD/status: feat/tim-native-bridge-utc-adapter @ 46b4d145 (Part-41 head; PR #749 open, review-only).
+Convergence base: main @ fbb4f3a9 (#748 merge commit; #749 branches from it).
+Convergence branch: feat/tim-native-bridge-utc-adapter (Part-42 changes — bounded-range request adapter + its 10 tests + ADR-0149 Part-42 addendum + operator-checklist correction + handoff docs — UNCOMMITTED in the working tree at the time of this block; the Part-42 commit SHA is recorded in PR #749 and in Programme Control once pushed).
+Preservation cherry-pick commit: None (no history rewrite; additive commit on the same branch).
+Governance commit: the Part-42 commit on feat/tim-native-bridge-utc-adapter (SHA recorded in PR #749 once pushed).
+Files added: None (no new source/test files; additions are new functions in existing files).
+Files modified: research/market_data/tim_is6_50_xauusd_native_candles.py (build_bounded_native_range_request(s) + _regime_start_min; axis docstring cites dated evidence); tests/test_tim_is6_50_xauusd_native_candles.py (BoundedNativeRangeRequestTests, 10 tests); docs/architecture/ADR-0149-...md (Part-42 addendum); docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md (date-anchored request; per-TF request bounds; "code refuses"→downstream gate; axis from dated evidence); docs/STATUS.md; docs/NEXT.md; docs/KNOWN_ISSUES.md; docs/HANDOFF.md.
+Exact ignored local .claude files: None touched.
+Original draft hash verification: N/A (no signed artefact produced; no release built).
+Scoped rules verification: read .claude/rules/{architecture,data,research,security,evidence,handoff,notion} — honoured (no live read, no secrets, no Notion lifecycle advance, shared M1/tick readers unchanged, point-in-time bounds enforced, evidence stated with limitations).
+Secret-scan result: no secrets added; module clean of forbidden literals (UTC+2 / +02:00 / 7200) per TestNoHardcodedOffset.
+Unit-test result: native staging test_tim_is6_50_xauusd_native_candles 60 OK (+10); full tim_* discover 813 OK (skipped 1); TestNoHardcodedOffset OK. (venv py3.11.14; `python`/`python3` on PATH are pyenv-shimmed and unusable — backend/.venv/bin/python used.)
+Make governance-check result: Not run this packet (no governance-gate change; literal guard run directly, OK).
+Make check result: Not run (backend DB-dependent; Part-42 change is research-module + docs only).
+Evidence/privacy validation: value-blind throughout (no raw price in code, tests, docs or messages); RULE 11 scope stated (TradersWay-Demo probes prove mechanism, not the #50 axis).
+Commit identity/message validation: Nuno Amaral; Co-Authored-By: Claude Opus 4.8 (pending at the time of this block; confirmed on push).
+Final branch/HEAD/status: feat/tim-native-bridge-utc-adapter (Part-42 commit; PR #749 review-only).
+Flow A ref unchanged: Yes (no production/release ref touched).
+Branch pushed: pending (plain HTTPS; no workflow-file change on this branch).
+
+Commands executed: grep (adapter presence + forbidden-literal scan); backend/.venv/bin/python -m unittest (native suite 60 OK, tim_* 813 OK, TestNoHardcodedOffset OK); Edit (module docstring already done Part-41; checklist, ADR, handoff docs).
+Verified facts: start_pos=0/count reads the LATEST bars and overshoots the hard cap; the :8807 bridge wraps copy_rates_from_pos only (no date-range form); the bounded date-anchored request proves both endpoints in-bounds fail-closed; MT5 copy_rates epochs are server-local (subtract once) per two dated probes; native suite 60 OK, tim_* 813 OK, literal guard OK.
+Assumptions made: the #50 pilot offset is +2 this window (first-hand/pin-corroborated, not re-probed this packet); a range-capable retrieval path at the #50 terminal does not yet exist (no such export found in scripts/mt5_signal_bridge.py).
+Deviations from packet: none in scope. The packet's "the authorized operator can retrieve the three pilot datasets ... run the named pilot once" could NOT be executed because the approved route is count/position-only; per Task 1's fallback ("if the approved route cannot enforce those bounds, build and fixture-test a focused adapter and hold the live read") the adapter is built and the live read is HELD.
+Amber decisions proposed: the MT5-epoch axis inconsistency (governed candle readers / deals endpoint treat a server-local epoch as UTC) — surfaced for a repo-wide PM decision, not fixed here.
+Red decisions requiring Nuno: provide a range-capable retrieval path; authorize the bounded live read (< 2026-11-26); operational-signing GO + public-key pin; pilot-calendar pin placement (e04bb1d7…7926e7a); the #749 repo-only merge.
+Risks discovered: a self-consistently wrong axis that still lands on the native grid would pass the alignment gate — the step-1 utc_axis_anchor acceptance is the human control that closes that gap (unchanged from Part 41).
+Out-of-scope access performed: No.
+Rollback/recovery: all changes additive on a review-only branch; #749 not merged until authorized; revert = drop the Part-42 commit (no production/runtime effect).
+Recommended next packet: once a range-capable #50 retrieval path and the four approvals exist, the authorised operator runs docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md end to end (bounded read → native_bridge_pages_to_utc_rows → acquire_and_stage_pilot_native → managed signature → admission → single pilot run → reproduce).
+```
+
 
 ```
 PM HANDOFF

@@ -1,5 +1,30 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — READ CORRECTED TO A BOUNDED DATE RANGE + AXIS ESTABLISHED FROM DATED EVIDENCE; #749 AUTHORIZED TO MERGE REPO-ONLY AFTER 5 GREEN CI CHECKS; LIVE RETRIEVAL HELD (Part 42; SAME REVIEW-ONLY / DARK PR on `feat/tim-native-bridge-utc-adapter`); GOLD RUN STILL BLOCKED ON PM/SPONSOR + OPERATOR (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 42; ADR-0149 Part-42 addendum)
+**DONE this packet (additive to Part 41):** **(Task 1)** corrected the operator read: the Part 40/41
+`fetch_ohlc_rates(count, start_pos=0)` reads the **latest** bars and overshoots the hard cap, so it can never reach the
+November window by date. Replaced with a **source-side historical range** per TF — new `build_bounded_native_range_request(s)`
+(`date_to` = cap − one TF; `date_from` = `max(floor, +2-regime-start = 2026-11-01T06:00:00Z)`, regime start derived from the
+calendar, so the request is single-regime; both endpoints proven in-bounds via `assert_read_window`, fail-closed on
+wrong/zero/pre-transition/non-minute offset, unknown slot, or a +3→+2-crossing span, **before any network call**). Per-TF
+true-UTC request bounds: D1 `[…06:00Z, 2026-11-25T00:00:00Z]`, H4 `[…, 2026-11-25T20:00:00Z]`, M15 `[…, 2026-11-25T23:45:00Z]`.
+The deployed `:8807` route wraps `copy_rates_from_pos` only (no date-range form), so the adapter is **fixture-tested and the
+live read stays HELD**. Corrected the checklist's "code refuses" wording to attribute bounds to the downstream gate, not the
+raw route. **(Task 2)** established the axis from dated evidence: the two probes prove MT5 `copy_rates` epochs are
+**server-local** (subtract once); RULE 11 scope — the probes are TradersWay-Demo (mechanism, not the #50 anchor), so the #50
+axis stays the operator's `utc_axis_anchor`; M1 + tick readers unchanged; the "both axes can't be correct" finding stays
+PM-owned Amber, the "wrong side" characterisation flagged as extrapolation (RULE 7). **(Task 3)** #749 authorized to merge
+**repository-only** after Corrections 1–2 land and the five required CI checks pass, branch preserved. Verification: native
+staging **60 OK** (+10), full `tim_*` **813 OK** (skip 1), hard-coded-offset guard OK. **Everything live beyond the merge —
+operator range-capable retrieval, managed signature, scoped pin placement (`…7926e7a`), admission, the single pilot run —
+remains HELD on operator / managed-signer / PM.**
+
+**ONE bounded next action (PM/Sponsor + operator; out of this packet):** provide a **range-capable** retrieval path at the
+#50 terminal (the deployed `:8807` bridge is count/position-only and cannot honour the authorized date bounds), then grant the
+checklist approvals — bounded native-read authorisation (strictly `< 2026-11-26`), operational-signing GO + operational
+**public-key** pin, approved pilot-calendar pin placement (digest `e04bb1d7…7926e7a`), and the #749 repo-only merge — so the
+authorised #50 operator can run the checklist end to end.
+
 ## ★ STRATEGY LAB HTF PULLBACK — #748 MERGED + #50→STAGING HANDOFF PROVEN, SMALLEST UTC ADAPTER BUILT & FIXTURE-TESTED, RETRIEVAL HELD (Part 41; NEW REVIEW-ONLY / DARK PR on `feat/tim-native-bridge-utc-adapter`, NOT merged); GOLD RUN STILL BLOCKED ON PM/SPONSOR + OPERATOR (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 41; ADR-0149 Part-41 addendum)
 **DONE this packet (additive to Part 40):** **(Task 1)** merged PR #748 at the exact reviewed head `3fca185b`
 (`--match-head-commit`; merge `fbb4f3a9`; branch preserved) after requiring all five checks to finish successfully on that

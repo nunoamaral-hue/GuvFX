@@ -33,24 +33,40 @@ in the last section. No LLM and no automation places, sizes, or approves anythin
 
 ### Pinned per-timeframe read bounds
 
-Derived from two in-repo authorities: the frozen spec's window + warm-up + exit tail
+Derived from three in-repo authorities: the frozen spec's window + warm-up + exit tail
 (`backtests/htf_pullback_pilots.py` — 2 warm-up dailies **2026-11-02 Mon** + **2026-11-03 Tue**, setup
-window `[2026-11-04, 2026-11-24)`, ≤6-H4 variant-B exit tail that ends before 2026-11-26) and the pinned
-scoped calendar (digest `e04bb1d7…`), whose **only** offset in force across the whole pilot window is
-**+2** (the +3 October rule is present-but-inert). Under +2 the broker server-day / H4 / M15 grid opens at
-true-UTC **22:00Z** of the prior calendar day. The true-UTC columns below are therefore the *pinned model*;
-the **step-1 acceptance** is the positive, operator-evidenced confirmation that the live #50 grid matches
-it, and the native-alignment gate + floor/cap checks fail closed on any disagreement.
+window `[2026-11-04, 2026-11-24)`, ≤6-H4 variant-B exit tail that ends before 2026-11-26); the pinned scoped
+calendar (digest `e04bb1d7…`), whose offset in force from **2026-11-01T06:00:00Z** across the whole pilot
+window is **+2** (the +3 October rule is present-but-inert); and the hard cap `2026-11-26T00:00:00Z`.
 
-| TF | Broker days to read | Earliest bar open (true-UTC, +2 model) | Latest bar close (true-UTC, +2 model) |
-|----|---------------------|-----------------------------------------|----------------------------------------|
-| D1 | 2026-11-02 … 2026-11-24 (2 warm-up + window frame) | `2026-11-01T22:00:00Z` | `2026-11-24T22:00:00Z` |
-| H4 | first H4 of 2026-11-04 → the ≤6-H4 variant-B exit tail | `2026-11-03T22:00:00Z` | **<** `2026-11-26T00:00:00Z` |
-| M15 | setup-window M15 across 2026-11-04 … exit tail | `2026-11-03T22:00:00Z` | **<** `2026-11-26T00:00:00Z` |
+**The read is a DATE-ANCHORED historical range, not a count from the latest bar (Part 42 correction).**
+Build it with `build_bounded_native_range_requests(calendar=<pilot calendar>, server_utc_offset_seconds=<+2>)`,
+which returns, per timeframe, the bounded request below **and proves fail-closed that every bar it can
+return is in-bounds**. `date_from` clamps to the **+2 regime start** `2026-11-01T06:00:00Z` — **not** the
+acquisition floor `2026-11-01T00:00:00Z`, which lies in the prior +3 regime (a single-regime request is
+required, so the offset reconciliation holds). `date_to` = the hard cap minus the timeframe duration (the
+latest bar-open whose close is still ≤ the cap).
 
-Every bound sits strictly inside `[2026-11-01T00:00:00Z, 2026-11-26T00:00:00Z)`. Reading a few extra
-*complete* in-cap bars is harmless: the evaluator windows internally by the calendar + spec, and the floor
-/ cap checks reject anything outside the interval.
+| TF | `date_from` (true-UTC) | `date_to` (true-UTC) = cap − TF |
+|----|------------------------|----------------------------------|
+| D1 | `2026-11-01T06:00:00Z` | `2026-11-25T00:00:00Z` |
+| H4 | `2026-11-01T06:00:00Z` | `2026-11-25T20:00:00Z` |
+| M15 | `2026-11-01T06:00:00Z` | `2026-11-25T23:45:00Z` |
+
+By monotonicity, both endpoints in-bounds ⇒ every bar with an open in the closed interval passes the per-bar
+`assert_read_window` gate (open ≥ floor, open **<** cap, close ≤ cap). The window contains the two warm-up
+dailies (opens `2026-11-01T22:00Z`/`2026-11-02T22:00Z`), the setup window and the exit tail, and **excludes**
+the broker-day-2026-11-01 daily (open `2026-10-31T22:00Z`, before the floor and in the +3 regime). Reading the
+few extra complete in-regime bars before the first warm-up daily is harmless — the evaluator windows
+internally by the calendar + spec.
+
+**Axis (Part 42, established from dated evidence).** The `:8807` bridge forwards each bar's `time` as the raw
+MT5 `copy_rates` epoch. The dated read-only probes `docs/evidence/broker_timezone_evidence_v1.md` (summer) and
+`..._v2_winter.md` (winter) measured a real MT5 terminal's bar epoch **ahead** of an independent NTP-UTC
+instant by exactly the server offset — proving MT5 `copy_rates` epochs are **server-local** and that true UTC
+is reached by **subtracting** the offset (step 2b). Scope honesty (RULE 11): those probes are on a
+TradersWay-Demo terminal, so they prove the `copy_rates` *mechanism*, not the #50 axis itself; the #50 offset
+is first-hand/pin-corroborated, and the final #50-native anchor is your step-1 `utc_axis_anchor` evidence.
 
 ---
 
@@ -83,20 +99,33 @@ out-of-range boundary raises here.
 - [ ] Read native **D1/H4/M15** XAUUSD at the **#50 terminal read surface** (the application's
       terminal-access page embedding the #50 RemoteApp — not Guacamole). This is operator-performed; there
       is no governed programmatic HTF reader (by design — see ADR-0149 addendum).
-- [ ] **Export procedure.** The only timeframe-capable export at the #50 terminal is the `:8807` bridge
-      `fetch_ohlc_rates(symbol="XAUUSD.std", timeframe=<D1|H4|M15>, count=…, start_pos=0, bind_identity=True)`.
-      It returns `{time, open, high, low, close, tick_volume}` per bar with an identity echo. Read the
-      bounds pinned in the per-timeframe table above, per timeframe, as `pages_by_tf = {"D":…, "H4":…, "M15":…}`.
-- [ ] **Architectural note (read before trusting `time`).** The bridge's `time` is the **raw MT5 epoch**,
-      which is on the **broker-server clock**, not UTC. The approved tick adapter
-      (`tim_is6_50_mt5_tick_adapter`, ADR-0140) treats this epoch as server-time and subtracts an
+- [ ] **Build the bounded request (Part 42).** Before any read, construct the date-anchored request set with
+      `build_bounded_native_range_requests(calendar=<pilot calendar>, server_utc_offset_seconds=<+2 = 7200>)`.
+      It returns, per timeframe, a `historical_range` request carrying `date_from_utc`/`date_to_utc` (the
+      per-timeframe table above), their server-local echoes (`date_from_server_epoch`/`date_to_server_epoch`
+      = true-UTC **+** offset), and the floor/cap. The builder proves fail-closed that both endpoints — and
+      therefore every returnable bar — sit inside `[floor, cap)`; a wrong/zero/pre-transition offset or a
+      span crossing the +3→+2 change raises here, before any network call.
+- [ ] **HELD — the deployed `:8807` route cannot express this request.** The bridge exposes only
+      `fetch_ohlc_rates(symbol, timeframe, count, start_pos, bind_identity)` →
+      `mt5.copy_rates_from_pos(...)`, a **count from the most recent bar** (`start_pos=0` = the *latest*
+      candles, i.e. ≈ December 2026 — it overshoots the hard cap and cannot reach the pilot window by date).
+      It has **no** `copy_rates_range`/date-anchored form. The request-bounding adapter above is built and
+      fixture-tested, but **the live native read is HELD** pending a range-capable retrieval path at the #50
+      terminal (operator-performed; see the ADR-0149 Part-42 addendum). Do **not** substitute a
+      `start_pos`/`count` read — it cannot honour the authorized bounds.
+- [ ] **Architectural note (read before trusting `time`).** When a range-capable read exists, the returned
+      `time` is still the **raw MT5 epoch**, which is on the **broker-server clock**, not UTC. The approved
+      tick adapter (`tim_is6_50_mt5_tick_adapter`, ADR-0140) treats this epoch as server-time and subtracts an
       evidence-sourced offset to reach true UTC; the current governed candle readers instead reinterpret the
       same epoch *as* UTC with no offset. Both cannot be correct — this is a recorded Amber architectural
-      finding for the PM (ADR-0149 Part-41 addendum). On the native path the axis **must** be true UTC, so
+      finding for the PM (ADR-0149 Part-41/42 addenda). On the native path the axis **must** be true UTC, so
       step 2b applies the offset exactly once (mirroring the tick adapter). Do **not** feed raw bridge rows
       straight into staging.
-- [ ] Every bar strictly within `[2026-11-01T00:00:00Z, 2026-11-26T00:00:00Z)` — the code refuses anything
-      at/after the hard cap or before the floor.
+- [ ] Every bar strictly within `[2026-11-01T00:00:00Z, 2026-11-26T00:00:00Z)`. This is enforced **downstream**
+      by the request builder (bounds proof) and then by the per-bar `assert_read_window` gate inside
+      `native_bridge_pages_to_utc_rows`/prepare, which refuses any converted bar at/after the hard cap or
+      before the floor — **not** by the raw `:8807` route, which applies no bounds of its own.
 - [ ] Keep the warm-up daily bars and the latest variant-B M15 entry + its H4 exit tail.
 
 ### 2b. Convert bridge server-time pages to true-UTC rows (exactly once)

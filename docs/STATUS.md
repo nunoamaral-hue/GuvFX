@@ -1,5 +1,37 @@
 # GuvFX — Project Status
 
+> **2026-12-04 — Strategy Lab HTF pullback Part 42: request corrected to a bounded date range + axis established from
+> dated evidence; #749 authorized to merge repo-only after CI green; live retrieval HELD (same REVIEW-ONLY / DARK PR on
+> `feat/tim-native-bridge-utc-adapter`; evaluator idle; trading/scheduling off; EURUSD + frozen holdout sealed) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 42; ADR-0149 Part-42 addendum; additive to Part 41).**
+> **(Task 1 — correct the read, DONE; live read HELD.** The Part 40/41 export used `fetch_ohlc_rates(count, start_pos=0)`,
+> which reads the **latest** bars (≈ Dec 2026) and overshoots the hard cap — it can never reach the November window by date.
+> Replaced it with a **source-side historical range** per TF via new `build_bounded_native_range_request(s)` (appended to
+> `tim_is6_50_xauusd_native_candles.py`): `date_to` = hard cap − one TF duration; `date_from` = `max(acquisition floor,
+> +2-regime-start)` — the floor `2026-11-01T00:00:00Z` sits in the prior +3 regime, so `date_from` clamps **up** to the
+> regime start `2026-11-01T06:00:00Z` (derived from the calendar rules, never hard-coded) so the request is single-regime.
+> Per-TF true-UTC request bounds: D1 `[2026-11-01T06:00:00Z, 2026-11-25T00:00:00Z]`, H4 `[…, 2026-11-25T20:00:00Z]`,
+> M15 `[…, 2026-11-25T23:45:00Z]` — all strictly inside `[floor, cap)`; both endpoints run through `assert_read_window`, so
+> by monotonicity every returnable bar is in-bounds. Wrong/zero/pre-transition/non-minute offset, unknown slot, or a
+> +3→+2-crossing span all raise **before any network call**. The request also carries server-local echoes (true-UTC + offset)
+> = the inverse of the response subtraction. **The deployed `:8807` route cannot express a date range** (it wraps
+> `copy_rates_from_pos` only, no `copy_rates_range`), so the request-bounding adapter is fixture-tested and the **live native
+> read remains HELD** pending a range-capable retrieval path. Corrected the checklist's "the code refuses" wording: bounds
+> are enforced **downstream** (request builder + `assert_read_window`), **not** by the raw route.
+> **Task 2 — axis established from dated evidence, DONE.** The two dated read-only probes (`broker_timezone_evidence_v1.md`
+> summer +3; `..._v2_winter.md` winter +2, VERIFIED) each measured a real MT5 terminal's `copy_rates` epoch **ahead** of an
+> independent NTP-UTC instant by exactly the server offset ⇒ MT5 `copy_rates` epochs are **server-local**; true UTC = subtract
+> once (the direction `native_bridge_pages_to_utc_rows` and the tick adapter already take). RULE 11 scope: the probes are on
+> **TradersWay-Demo**, so they prove the `copy_rates` *mechanism*, not the #50 axis — the authoritative #50-native anchor
+> stays the operator's step-1 `utc_axis_anchor` evidence. Native daily boundary + H4/M15 alignment confirmed by the module's
+> grid gates; shared **M1 + tick readers unchanged**. The Part-41 "both axes can't be correct" finding stands as **PM-owned
+> Amber**; calling the governed candle readers / deals endpoint "wrong side" is extrapolation from the mechanism evidence, not
+> a dated probe of those exact paths (RULE 7).
+> **Task 3 — #749 merge: authorized repo-only after 5 green CI checks, branch preserved.** Everything live beyond the merge —
+> operator range-capable retrieval, managed signature, scoped pin placement (`…7926e7a`), admission, the single named pilot
+> run — remains HELD on operator / managed-signer / PM.
+> Verification (venv py3.11): native staging `test_tim_is6_50_xauusd_native_candles` **60 OK** (+10); full `tim_*` **813 OK**
+> (skip 1); hard-coded-offset guard `TestNoHardcodedOffset` **OK** (module clean of `UTC+2`/`+02:00`/`7200`).)**
+
 > **2026-12-04 — Strategy Lab HTF pullback Part 41: #748 MERGED + bounded #50→staging handoff proven, smallest UTC
 > adapter built & fixture-tested, retrieval HELD (new REVIEW-ONLY / DARK PR on `feat/tim-native-bridge-utc-adapter`,
 > base merged main `fbb4f3a9`; evaluator idle; trading/scheduling off; EURUSD + frozen holdout sealed; gold calendar

@@ -2,6 +2,43 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟠 Strategy Lab HTF pullback Part 42 — the approved `:8807` route cannot express a date range (live read HELD); axis mechanism now proven server-local; count/start_pos=0 read corrected (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-42 addendum; same review-only / DARK PR on `feat/tim-native-bridge-utc-adapter`)
+
+Additive to Part 41. No shared application file modified; the native module + its fixtures + the ADR + handoff docs + the
+operator checklist changed only.
+- **🟥→HELD BLOCKER — the authorized `:8807` bridge route is position/count-only and cannot honour the authorized date
+  bounds.** `fetch_ohlc_rates(symbol, timeframe, count, start_pos, bind_identity)` wraps `mt5.copy_rates_from_pos` only;
+  `start_pos=0` is the **most recent** bar and `count` walks backwards, so a count-based read returns ≈ December 2026 and
+  overshoots the hard cap — it can never reach the November pilot window by date. There is **no** `copy_rates_range`/
+  date-anchored form on the bridge. *Workaround:* the request is now built date-anchored via
+  `build_bounded_native_range_request(s)` and proven in-bounds fail-closed, but the **live native read is HELD** until a
+  range-capable retrieval path exists at the #50 terminal (operator-performed). Do **not** substitute a `start_pos`/`count`
+  read — it cannot honour the bounds. *Repro:* `scripts/mt5_signal_bridge.py` `fetch_ohlc_rates` → `copy_rates_from_pos(...)`
+  (no range variant); handler `/mt5/snapshots/rates` parses only `symbol/timeframe/count/start_pos/bind_identity`.
+- **CORRECTED (Part 40/41 checklist defect) — "the code refuses at the route" was wrong.** The raw `:8807` route applies
+  **no** bounds. The authorized interval `[2026-11-01T00:00:00Z, 2026-11-26T00:00:00Z)` is enforced **downstream**: first by
+  `build_bounded_native_range_request` (bounds proof), then by the per-bar `assert_read_window` gate inside
+  `native_bridge_pages_to_utc_rows`/prepare. Checklist wording fixed accordingly.
+- **SHARP EDGE — single-regime request required.** The acquisition floor `2026-11-01T00:00:00Z` is in the prior +3 regime;
+  the pinned calendar's pilot offset starts at `2026-11-01T06:00:00Z`. `date_from` therefore clamps **up** to the regime
+  start (via `_regime_start_min`, derived from the calendar rules — never hard-coded), or offset reconciliation fails closed.
+- **🟠 ARCHITECTURAL FINDING UPDATE (still Amber, PM-owned) — the `copy_rates` axis mechanism is now proven server-local
+  (subtract once), but the repo is still internally inconsistent.** Part 42's two dated probes
+  (`broker_timezone_evidence_v1.md` summer +3; `..._v2_winter.md` winter +2) each measured a real MT5 terminal's
+  `copy_rates` epoch **ahead** of NTP-UTC by exactly the server offset ⇒ MT5 `copy_rates` epochs are **server-local**; true
+  UTC = subtract once (what `native_bridge_pages_to_utc_rows` and the tick adapter do). **RULE 11 scope:** the probes are on
+  **TradersWay-Demo**, so they prove the `copy_rates` *mechanism*, not the #50 axis — the #50 anchor stays the operator's
+  `utc_axis_anchor`. The governed candle readers (`tim_is6_50_bridge_reader._min_iso`, sealed capture) and the deals endpoint
+  still treat the same epoch *as* UTC; characterising those paths as "on the wrong side" is **extrapolation from the mechanism
+  evidence, not a dated probe of those exact code paths** (RULE 7). Picking a convention repo-wide stays a PM-gated
+  architectural decision — not fixed this packet; the sealed EURUSD M1 path stays sealed. *Repro:* compare
+  `tim_is6_50_mt5_tick_adapter` (`ms − self._offset_s * 1000`) against `tim_is6_50_bridge_reader._min_iso`
+  (`datetime.fromtimestamp(epoch_min*60, utc)`).
+- **UNCHANGED dependency — the gold run is blocked on PM/Sponsor + operator, not on code:** a range-capable retrieval path,
+  the bounded-read authorisation (strictly `< 2026-11-26`), the operational-signing GO + operational public-key pin, the
+  approved pilot-calendar pin placement (digest `e04bb1d7…7926e7a`), and the #749 repo-only merge. See
+  `docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md`.
+
 ## 🟠 Strategy Lab HTF pullback Part 41 — timestamp-axis architectural inconsistency surfaced (Amber, PM-owned); #50→staging handoff proven + smallest UTC adapter built, retrieval HELD (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-41 addendum; NEW review-only / DARK PR on `feat/tim-native-bridge-utc-adapter`, NOT merged)
 
 Additive to Part 40. PR #748 is MERGED (`fbb4f3a9`). No shared application file modified; the native module +
