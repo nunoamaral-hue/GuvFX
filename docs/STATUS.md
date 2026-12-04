@@ -1,5 +1,28 @@
 # GuvFX — Project Status
 
+> **2026-12-04 — Strategy Lab HTF pullback Part 48: authorized merge of #752 DONE; live pilot FAILS CLOSED on unmet
+> preconditions — NO broker read; gate left disabled (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 48; ADR-0149 Part-48 addendum).**
+> Nuno (Sponsor) authorized — via the Part-48 chat packet — the repository merge of #752 and the single Part-45 XAUUSD
+> pipeline batch (scoped-pin install, managed signing in place, admission of the three releases). **Phase 1 DONE / GREEN:**
+> #752 reconciled at `42a4cc6d` (clean superset of `main`; 5/5 checks green on the exact reviewed head), merged to `main`
+> at merge commit `03b25f2d` with the branch `feat/tim-p46-native-pilot-runner` **preserved**; post-merge CI on `main`
+> **success**. **Phase 2 preconditions (read-only, gate off):** live #50 bridge hash `87d3a3e1…f5f4e7` **matches** the
+> Part-45 receipt; `GuvFX_TenantBridge_50` Running, `:8807` listening, watchdog `GuvFX_TenantBridgeWatchdog_50` Ready,
+> **gate disabled** (`MT5_RATES_RANGE_PILOT_ENABLED` absent → route 403), `:8788` untouched; managed signer
+> `GuvFX_TimBatchSigner` Ready, approved operational key `ed25519-ff37421d…` active (valid 2026-11-26→2027-11-26, prior
+> real signing recorded Packet-AA 2026-12-01). The hard cap `2026-11-26T00:00:00Z` is a DATA bound (per-bar
+> `assert_read_window`), **not** a wall-clock deadline, so running now over historical bars is code-consistent (matches
+> the Part-48 intent). **BLOCKED — fail closed, no fabrication:** (A) the three step-1 operator **acceptance-evidence
+> refs** (`utc_axis_anchor` / `d1_server_day_boundary`+evidenced boundary-minute / `native_grid_alignment`) are **not
+> recorded** — they are the explicit human axis-safety control, and the `utc_axis_anchor` true-UTC claim rests on the
+> PM-owned Amber axis finding ("both cannot be correct") an LLM must not adjudicate; (B) the production `GUVFX_DATA_ROOT`
+> destination is **UNVERIFIED / UNDECLARED** (no data-root pin store exists to install the scoped pin into); (C) the
+> contract/validator bundle digests are **unresolved** to real values. **Phase 3 NOT performed:** no gate enable, **NO
+> broker read**, no signing, no admission, pin NOT installed. Scheduling/trading OFF; evaluator IDLE; EURUSD forward
+> window + frozen holdout SEALED; broad gold PENDING. Lifecycle PM-owned (recorded, **not advanced**). Deliverable
+> (study id / replay verdict / 3 release ids / coverage / unresolved setups) = **NONE** — the pipeline stopped before the
+> read, which Part 48 accepts ("insufficient evidence is acceptable for this pipeline check").**
+
 > **2026-12-04 — Strategy Lab HTF pullback Part 47: hardened the Part-46 runner on the same REVIEW-ONLY / DARK PR
 > (#752, `feat/tim-p46-native-pilot-runner`) — durable one-shot acquisition, verified admission reuse, and signer/
 > deploy doc reconciliation; no merge, live read, operational signing, pin-store write, or gate change

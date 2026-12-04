@@ -1,5 +1,24 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — #752 MERGED (authorized); LIVE PILOT FAILS CLOSED on unmet preconditions — NO broker read (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 48; ADR-0149 Part-48 addendum)
+**DONE this packet:** #752 merged to `main` at `03b25f2d` (branch preserved; reconciled `42a4cc6d`, 5/5 checks green;
+post-merge CI success). Verified gate-off preconditions firsthand: bridge hash matches the Part-45 receipt; bridge
+Running / `:8807` up / watchdog Ready / gate disabled / `:8788` untouched; managed signer Ready + approved operational
+key active. **No gate enabled, NO broker read, nothing signed/admitted, pin NOT installed.**
+
+**Why the live pilot stopped (fail closed; Part 48 accepts insufficient evidence):** three preconditions cannot be met
+with real evidence and must not be fabricated — (A) the step-1 operator acceptance evidence (`utc_axis_anchor` /
+`d1_server_day_boundary`+minute / `native_grid_alignment`) is unrecorded and is the human axis-safety control (the
+`utc_axis_anchor` true-UTC claim rests on the PM-owned Amber axis finding); (B) the production `GUVFX_DATA_ROOT`
+destination is UNVERIFIED/UNDECLARED; (C) the contract/validator bundle digests are unresolved.
+
+**ONE bounded next action (PM/Sponsor + authorized operator):** resolve the axis Amber and record the three step-1
+#50-native acceptance-evidence refs + the evidenced D1 server-day boundary minute, **and** declare the sealed
+repo-external `GUVFX_DATA_ROOT` (host + path) with its contract/validator bundle digests. With those in hand the
+authorized operator enables the #50 gate via `set_range_gate_env.ps1 … -Action enable` + `GuvFX_TenantBridge_50`
+restart (confirm OFF→403 / out-of-scope→400 first), installs the scoped pin, and runs the single command, then
+disables the gate and re-verifies `:8807`/watchdog. Until then PR scope is merged-but-inert; nothing live proceeds.
+
 ## ★ STRATEGY LAB HTF PULLBACK — PART-46 RUNNER HARDENED (Part 47): durable one-shot acquisition + verified admission reuse + signer/deploy doc reconciliation; REVIEW-ONLY / DARK; same PR #752; LIVE READ STILL HELD on operator deploy+enable (Part 45) + 4 APPROVALS (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 47; ADR-0149 Part-47 addendum)
 **DONE this packet (additive; pipeline + command + docs + tests; no reused contract changed):** (1) **One-shot
 acquisition** — `acquire_stage_sign_admit` atomically claims a durable per-root marker (`acquisition.oneshot.json`,

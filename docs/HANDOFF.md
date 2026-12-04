@@ -1,5 +1,38 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-04 — Strategy Lab HTF pullback Part 48: authorized #752 merge EXECUTED; live pilot FAILS CLOSED on unmet preconditions (acceptance evidence / destination / bundle digests); NO broker read; gate left disabled (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK Part 48; ADR-0149 Part-48 addendum)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P48
+Packet ID:  GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 48)
+Status: PARTIAL. Phase 1 (authorized #752 merge) PASS. Phase 2 (gate-off preconditions) PASS for what is resolvable; three preconditions UNMET. Phase 3 (live pilot) NOT performed — fails closed; NO broker read. Deliverables (study id / replay verdict / 3 release ids / coverage / unresolved setups) = NONE, the Part-48-accepted "insufficient evidence" outcome. Posture preserved: scheduling/trading OFF; evaluator IDLE; EURUSD forward window + frozen holdout SEALED; broad gold PENDING; #50 gate disabled; :8788 untouched.
+
+Verified fact vs assumption:
+  * VERIFIED (firsthand this session): #752 merged (main @ 03b25f2d, branch preserved, post-merge CI success); live #50 bridge SHA 87d3a3e1…f5f4e7 == Part-45 receipt; GuvFX_TenantBridge_50 Running + :8807 listening + GuvFX_TenantBridgeWatchdog_50 Ready + gate disabled (flag absent) + :8788 listening/untouched; GuvFX_TimBatchSigner Ready + C:\ProgramData\GuvFX\TIM\{batch,signing} present; approved operational key ed25519-ff37421d… active in the committed trust store (valid 2026-11-26→2027-11-26); hard cap is a data bound (per-bar assert_read_window), not a wall-clock deadline.
+  * NOT DONE / UNRESOLVED: operator acceptance-evidence refs (utc_axis_anchor / d1_server_day_boundary+minute / native_grid_alignment) — unrecorded, not fabricated (human axis-safety control; utc_axis_anchor rests on the PM-owned Amber axis finding); production GUVFX_DATA_ROOT destination — UNVERIFIED/UNDECLARED (pin NOT installed); contract/validator bundle digests — unresolved. Operator-facing signer handoff (wf_sign.ps1 + staging dir) not yet on the host.
+
+Branch/HEAD/status:
+  * Merge: PR #752 head 42a4cc6d (reconciled; 5/5 checks green) → merged to main at merge commit 03b25f2d with --match-head-commit guard; branch feat/tim-p46-native-pilot-runner preserved.
+  * This closeout (docs only): branch docs/tim-p48-pilot-closeout off origin/main @ 03b25f2d; commit SHA recorded on push; opens a PR; NOT merged by the agent.
+
+Files modified (docs only; no code, no reused contract touched):
+  * docs/STATUS.md, docs/NEXT.md, docs/KNOWN_ISSUES.md, docs/HANDOFF.md — Part-48 record (merge done; preconditions; fail-closed blockers; no broker read).
+  * docs/architecture/ADR-0149-...md — Part-48 addendum.
+
+Deviations from the packet: Phases 2–3 stopped before the live read at the three unmet preconditions above (Part 48 explicitly accepts insufficient evidence and asks for the exact blocker + whether a broker read occurred: NONE occurred). The scoped pin was NOT installed because no production data-root pin store is declared (no-assumption rule). The checklist's "read strictly before the 2026-11-26 cap" prose now reads as past; reconciled in-code as a data-bound cap (run-now is valid) and flagged for Sponsor wording reconciliation.
+
+Scoped rules verification: read .claude/rules/{architecture,data,research,security,evidence,handoff,notion}. architecture: No LLM live-trading authority honoured — the model did not assert the human acceptance evidence. security: no secrets handled/printed (value-blind host probes; login/token never entered context); RULE 1 honoured (no service started over SSH); gate untouched. data: no raw evidence written; point-in-time cap respected. notion: Programme Control updated as a RECORD only, lifecycle not advanced (PM-owned). evidence: PASS claimed only for what ran; UNMET preconditions stated, not papered over.
+Secret-scan result: PASS (no secrets added; docs only).
+Unit-test result: N/A this closeout (no code changed). Pre-merge check of #752: 5/5 GitHub checks green on head 42a4cc6d; post-merge CI on main success.
+Make check result: N/A (docs-only closeout; no code changed since Part 47, whose make-check result stands).
+Commit identity/message validation: commit message ends with the Co-Authored-By trailer; PR body ends with the Generated-with trailer.
+Branch pushed: recorded on push.
+
+ONE bounded next action (PM/Sponsor + authorized operator): resolve the PM-owned axis Amber and RECORD the three step-1 #50-native acceptance-evidence refs + the evidenced D1 server-day boundary minute; DECLARE the sealed repo-external GUVFX_DATA_ROOT (host + absolute path) and the contract/validator bundle digests. Then (and only then) the operator enables the #50 gate (set_range_gate_env.ps1 -Action enable + GuvFX_TenantBridge_50 restart; confirm OFF→403 / out-of-scope→400), installs the scoped pin (digest e04bb1d7…), runs the single command before admitting the three releases, reproduces, disables the gate, and re-verifies :8807 + watchdog.
+```
+
 ## 2026-12-04 — Strategy Lab HTF pullback Part 47: hardened the Part-46 runner (durable one-shot acquisition; verified admission reuse against the pinned operational key; signer/deploy doc reconciliation); REVIEW-ONLY / DARK; same PR #752; no merge, live read, operational signing, pin-store write, or gate change (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 Part-47 addendum; evaluator idle)
 
 ```

@@ -675,3 +675,40 @@ only, so a fresh CI checkout does not see it.
 Unchanged from Part 44/45/46: the operator re-enables the already-deployed gate, the four PM/Sponsor approvals are
 unchanged, and the first governed read stays HELD. Part 47 is review-only; the Part-41 axis finding remains a
 PM-owned Amber item, not touched here.
+
+## Addendum — Part 48 (authorized #752 merge executed; live pilot fails closed on unmet preconditions; no broker read; 2026-12-04)
+
+Part 48 (Nuno / Sponsor chat packet) is the first authorization to go beyond review-only: it authorizes the repository
+merge of #752 and execution of the single Part-45 XAUUSD pipeline batch (scoped-pin install, managed signing in place,
+admission of the three releases), and reaffirms this session as the authorized #50 Windows operator.
+
+**Phase 1 — merge (DONE).** #752 was reconciled at `42a4cc6d` (a clean superset of `main @ db80748b`; merge-base ==
+main head; 2 commits — Part 46 `daeba5ff` + Part 47 `42a4cc6d` — +2169 additive over 12 files), with all five required
+checks green on that exact reviewed head (backend / frontend / governance / market-data-foundation /
+research-foundation). Merged with an exact-head guard (`--match-head-commit 42a4cc6d`) preserving the branch; `main` is
+now merge commit `03b25f2d`; the post-merge push CI on `main` = success. The stale "[REVIEW-ONLY / DARK]" PR title
+marker was cleared first (Part-45 precedent).
+
+**Phase 2 — preconditions (read-only, gate off).** Confirmed firsthand on `WIN-RD8VDS93DK7`: the live
+`C:\GuvFX\tenants\50\mt5_signal_bridge.py` SHA-256 `87d3a3e1…f5f4e7` matches the Part-45 receipt; `GuvFX_TenantBridge_50`
+Running, `:8807` listening, watchdog `GuvFX_TenantBridgeWatchdog_50` Ready, gate disabled
+(`MT5_RATES_RANGE_PILOT_ENABLED` absent in `bridge.env.bat` → route 403), `:8788` untouched; managed signer
+`GuvFX_TimBatchSigner` Ready with `C:\ProgramData\GuvFX\TIM\{batch,signing}` present; the approved operational key
+`ed25519-ff37421d…` is active in the committed trust store (valid 2026-11-26→2027-11-26). The hard cap is a data bound
+(per-bar `assert_read_window`), not a wall-clock deadline, so running now over historical bars is code-consistent.
+
+**Phase 3 — HELD; NOT performed; no broker read.** The live pilot fails closed at three real preconditions that cannot
+be met with recorded evidence and must not be fabricated:
+  * **(A)** the step-1 operator acceptance-evidence refs (`utc_axis_anchor`, `d1_server_day_boundary` + the evidenced
+    boundary minute, `native_grid_alignment`) are unrecorded; they are the explicit human axis-safety control, and the
+    `utc_axis_anchor` true-UTC assertion rests on the still-open PM-owned Amber axis finding, which the model will not
+    adjudicate;
+  * **(B)** the production `GUVFX_DATA_ROOT` destination is UNVERIFIED / UNDECLARED (no data-root pin store to receive
+    the scoped pin, so the pin was not installed — installing to a guessed path would breach the no-assumption rule);
+  * **(C)** the contract/validator bundle digests are unresolved to real values.
+No gate was enabled, no `:8807` range route was called, nothing was signed or admitted. Deliverables (study id, replay
+verdict, three release ids, coverage, unresolved setups) are NONE — the accepted "insufficient evidence is acceptable"
+outcome. The checklist's time-relative "read strictly before the cap" wording now reads as past and is flagged for
+Sponsor reconciliation against the data-bound cap. Posture preserved throughout: scheduling/trading OFF; evaluator
+IDLE; EURUSD forward window + frozen holdout SEALED; broad gold PENDING. Lifecycle PM-owned (recorded in Programme
+Control, not advanced).

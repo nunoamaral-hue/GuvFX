@@ -2,6 +2,38 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟠 Strategy Lab HTF pullback Part 48 — live pilot BLOCKED on unmet preconditions (acceptance evidence / destination / bundle digests); #752 merged but inert; NO broker read (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-48 addendum)
+
+Part 48 (Nuno/Sponsor chat packet) authorized the #752 merge **and** the single Part-45 pilot batch. The merge is done
+(`main` @ `03b25f2d`, branch preserved, post-merge CI success). The live pilot then **failed closed** at real preconditions
+and was **not** run. No gate was enabled and **no broker read occurred**.
+
+- **BLOCKER A (governance firewall) — the step-1 operator acceptance evidence is unrecorded and must not be fabricated.**
+  `build_native_acceptance_record` requires non-empty `utc_axis_anchor_ref`, `d1_server_day_boundary_ref` +
+  `server_day_boundary_local_min`, and `native_grid_alignment_ref`; Programme Control records only the field names, never
+  concrete operator-evidenced refs. These are the explicit human axis-safety control. The `utc_axis_anchor` ("the #50
+  source timestamps are true UTC") claim rests on the **PM-owned Amber** finding that the governed candle readers treat the
+  server-local epoch *as* UTC while the mechanism evidence says it is +2 and must be subtracted ("both cannot be correct");
+  an LLM must not adjudicate that. **Workaround:** PM resolves the axis Amber; the authorized operator records the three
+  refs + the evidenced D1 boundary minute from #50-native evidence. Not performable by the model.
+- **BLOCKER B — production `GUVFX_DATA_ROOT` is UNVERIFIED/UNDECLARED.** `settings.py` reads it with no default (config
+  validates absolute + repo-external but pins no value/host); the dev value is `/Users/nunoamaral/GuvFXData`; the sealed
+  production root is "pending a Sponsor-named operator/host". With no data-root there is no pin store to install the scoped
+  pin (`is6_xauusd_std_pilot_20261104_20261124_v1`, digest `e04bb1d7…`) into, so the pin was **not** installed (installing
+  to a guessed path would violate the no-assumption rule). **Workaround:** Sponsor declares the host + absolute sealed root.
+- **BLOCKER C — contract/validator bundle digests unresolved.** `--contract-bundle-digest` / `--validator-bundle-digest`
+  bind into the v3 signing material; no concrete recorded values were found. **Workaround:** operator supplies the real
+  sha256 of the contract + validator bundles at run time.
+- **NON-BLOCKER (reconciled) — the hard cap is a DATA bound, not a run-by deadline.** `assert_read_window` compares each
+  bar's open/close to `HARD_READ_CAP_UTC=2026-11-26T00:00:00Z`; there is no `datetime.now()` gate. Running now
+  (2026-12-04) over historical Nov-1→25 bars is code-consistent — matching the Part-48 instruction — even though the
+  checklist's time-relative "perform the read strictly before the cap" prose now reads as past. Flagged for Sponsor
+  reconciliation of the checklist wording.
+- **GOTCHA (host) — the operator-facing signer handoff is not yet installed on `WIN-RD8VDS93DK7`.** `GuvFX_TimBatchSigner`
+  (task) + `C:\ProgramData\GuvFX\TIM\{batch,signing}` exist, but `C:\GuvFX\signer\wf_sign*.ps1` and the staging dir
+  `C:\Users\administrator\activation_stage\wf` are absent — the repo's `ops/tim_release_workflow/wf_sign.ps1` must be
+  placed (and RULE 9 AST-parse-validated) on the host before out-of-band signing.
+
 ## 🟠 Strategy Lab HTF pullback Part 47 — Part-46 runner hardened (durable one-shot acquisition; verified admission reuse; signer/deploy doc reconciliation); review-only / DARK; live read still HELD on operator enable + 4 approvals (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-47 addendum; same PR #752 on `feat/tim-p46-native-pilot-runner`)
 
 Additive to Part 46. Pipeline + command + docs + tests only; no new files, no reused contract changed.
