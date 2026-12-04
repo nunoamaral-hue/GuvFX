@@ -3,9 +3,11 @@
 An authenticated, READ-ONLY HTTP client to the #50 bridge that satisfies the transport contract the capture
 library expects: ``account_snapshot()`` and ``rates(symbol, timeframe, count, start_pos, timeout_s)``.
 
-> **Prepared, NOT wired.** The one-shot runner's ``--source live-bridge`` still raises ``NotImplementedError``, so
-> there is no CLI path to a live read. An operator uses this transport only through
-> ``run_oneshot(transport=LiveBridgeTransport(...), ...)`` under a SEPARATE Sponsor-gated step (fresh UTC bounds,
+> **Wired but DISABLED by default.** The one-shot runner's ``--source live-bridge`` connects this transport, but
+> only after explicit operator activation (``--activate-live-read``), a provisioned ``--bridge-url``, the agent
+> token in ``$GUVFX_AGENT_TOKEN`` (never a CLI argument), the pinned #50 binding and an approved calendar pin --
+> every precondition validated BEFORE any transport is constructed, so a failed preflight makes zero network calls.
+> The real live read against a real bridge remains a SEPARATE Sponsor-gated operator step (fresh UTC bounds,
 > provisioned host). This module performs no live call on import and none in its tests.
 
 Design (fail-closed):

@@ -16,16 +16,24 @@ It requires, and fails closed without, all of:
 
 Output is METADATA ONLY (coverage verdict, counts, hashes, bounds, reason codes) -- never a bar row or price.
 
-SOURCES. For this packet only the ``synthetic`` source is wired (deterministic fabricated bars; no network, no
-MT5, no broker, no live identity or rates read). The ``live-bridge`` source is Sponsor-gated and intentionally
-NOT implemented here, so this module cannot perform a live read. Tests inject their own fixture transport into
-``run_oneshot`` directly.
+SOURCES. ``synthetic`` (default) uses deterministic fabricated bars -- no network, MT5, broker, or live read.
+``live-bridge`` is wired to the merged ``tim_is6_50_live_bridge_transport`` but is **DISABLED by default**: it
+requires EXPLICIT operator activation (``--activate-live-read``), a ``--bridge-url`` whose full endpoint (scheme +
+host + effective port) is PINNED by the ``GUVFX_BRIDGE_ALLOWED_ENDPOINT`` environment variable and must be
+**https** (authenticated transport), so the credential can never be sent to a non-approved host, a different port,
+or in cleartext; and the agent token in the ``GUVFX_AGENT_TOKEN`` environment variable (never a CLI argument).
+EVERY live precondition is checked by ``_live_preflight`` BEFORE any transport is constructed -- the endpoint is
+pinned before the token is even read -- so a failed preflight makes ZERO network calls. The token is never printed
+nor placed in output/receipts. Tests exercise both sources against injected fixtures with external network
+disabled; this module performs no live read in its tests.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+from urllib.parse import urlsplit
 
 from . import config as CFG
 from . import tim_calendar_pin_store as PIN
@@ -140,10 +148,126 @@ def _build_store(sealed_root: str) -> S.FilesystemSealedStore:
     return S.FilesystemSealedStore(str(path))
 
 
+# -- live-bridge wiring (DISABLED by default; explicit operator activation required) --------------------------
+AGENT_TOKEN_ENV = "GUVFX_AGENT_TOKEN"
+# Approved bridge ENDPOINT(s), PINNED via the environment (comma-separated scheme://host[:port]). The agent token
+# is never read or sent until the --bridge-url's full endpoint -- scheme + normalized host + effective port --
+# matches one of these AND the transport is authenticated (https); so a scheme downgrade, a different port, or a
+# foreign host can never receive the credential. Operator/Sponsor-provisioned (not committed), like the token.
+BRIDGE_ALLOWED_ENDPOINT_ENV = "GUVFX_BRIDGE_ALLOWED_ENDPOINT"
+_SCHEME_DEFAULT_PORT = {"https": 443, "http": 80}
+
+
+class LivePreflightError(RunnerError):
+    """A live-mode precondition failed. Raised BEFORE any transport is built or any network call is made."""
+
+
+def _canon_endpoint(value: str):
+    """Canonical ``(scheme, host, effective_port)`` of a URL or a ``scheme://host[:port]`` entry (a bare
+    ``host[:port]`` is read as https); ``None`` when it cannot be parsed or has no host. ``scheme`` is lowercased;
+    ``host`` is the lowercased connection hostname (userinfo and one trailing dot stripped, so ``https://ok@evil``
+    resolves to ``evil`` and is rejected); ``port`` is the explicit port or the scheme default. A malformed
+    authority yields ``None`` (fail closed), never an exception. Pinning the full tuple stops a scheme downgrade or
+    a port swap on the approved host from receiving the token, while tolerating case/trailing-dot/default-port
+    spelling differences."""
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        parts = urlsplit(text if "://" in text else "https://" + text)
+        if parts.username or parts.password:
+            return None   # reject userinfo: the gate host must equal the host urllib would actually connect to
+        host = (parts.hostname or "").lower().rstrip(".")
+        scheme = (parts.scheme or "").lower()
+        if not host or not scheme:
+            return None
+        port = parts.port if parts.port is not None else _SCHEME_DEFAULT_PORT.get(scheme)
+        if port is None:
+            return None
+        return (scheme, host, port)
+    except ValueError:
+        return None
+
+
+def _live_preflight(args):
+    """Validate EVERY live-read precondition OFFLINE, before any transport is constructed or any network call is
+    made -- so a failed preflight performs ZERO network calls. Raises ``LivePreflightError`` on the first failure.
+    Only inspects whether the agent token is PRESENT and non-blank in the environment; it never returns, logs, or
+    prints the token value. Returns ``(approved calendar pin store, canonical https bridge URL)`` -- both offline."""
+    if not getattr(args, "activate_live_read", False):
+        raise LivePreflightError("live mode is DISABLED by default; pass --activate-live-read to explicitly enable it")
+    if not args.bridge_url or "://" not in str(args.bridge_url):
+        raise LivePreflightError("--bridge-url must be an https:// URL for --source live-bridge")
+    # PIN the full ENDPOINT (scheme + normalized host + effective port) BEFORE the token is read, and REQUIRE
+    # authenticated transport (https) -- so a scheme downgrade, a different port, a foreign host, or userinfo
+    # smuggling cannot receive the token, and the token is never sent in cleartext.
+    url_ep = _canon_endpoint(args.bridge_url)
+    if url_ep is None:
+        raise LivePreflightError("--bridge-url is not a parseable endpoint (a valid host, and no userinfo, is required)")
+    if url_ep[0] != "https":
+        raise LivePreflightError("the agent token requires authenticated transport: --bridge-url must be https")
+    allowed_eps = set()
+    for entry in os.environ.get(BRIDGE_ALLOWED_ENDPOINT_ENV, "").split(","):
+        ep = _canon_endpoint(entry)
+        if ep is None:
+            continue
+        if ep[0] != "https":
+            raise LivePreflightError(
+                f"a {BRIDGE_ALLOWED_ENDPOINT_ENV} entry is not https and can never authorize a token")
+        allowed_eps.add(ep)
+    if not allowed_eps:
+        raise LivePreflightError(
+            f"the approved bridge endpoint(s) must be pinned via the {BRIDGE_ALLOWED_ENDPOINT_ENV} environment "
+            "variable before any token can be sent")
+    if url_ep not in allowed_eps:
+        raise LivePreflightError("--bridge-url is not an approved, pinned bridge endpoint (scheme/host/port)")
+    if os.environ.get(AGENT_TOKEN_ENV, "").strip() == "":
+        raise LivePreflightError(
+            f"the agent token must be supplied via the {AGENT_TOKEN_ENV} environment variable, never a CLI argument")
+    if args.confirm_binding != APPROVED_BINDING:
+        raise LivePreflightError("confirmed binding does not equal the pinned #50 account/server/symbol binding")
+    if not args.calendar_pin or not args.calendar_id:
+        raise LivePreflightError("--calendar-pin and --calendar-id (an approved pin) are required for live mode")
+    if not (isinstance(args.page_rows, int) and C.DEFAULT_OVERLAP_ROWS < args.page_rows <= C.DEFAULT_PAGE_ROWS):
+        raise LivePreflightError(
+            f"--page-rows must be {C.DEFAULT_OVERLAP_ROWS + 1}..{C.DEFAULT_PAGE_ROWS} (bounded; must exceed overlap)")
+    if not (isinstance(args.max_pages, int) and 1 <= args.max_pages <= C.DEFAULT_MAX_PAGES):
+        raise LivePreflightError(f"--max-pages must be 1..{C.DEFAULT_MAX_PAGES} (bounded requests)")
+    if isinstance(args.timeout_s, bool) or not isinstance(args.timeout_s, (int, float)) or args.timeout_s <= 0:
+        raise LivePreflightError("--timeout-s must be a positive number")
+    C.validate_cutoff(C.OPENING_START_UTC, args.cutoff_utc, args.as_of_utc)   # cutoff/window, offline (no network)
+    CFG._validate_root_path(args.sealed_root)                                 # absolute + repo-external, no creation
+    try:                                                                      # load + approve the pin OFFLINE
+        pin_store = PIN.load(args.calendar_pin)
+    except (OSError, ValueError, PIN.CalendarPinError, CAL.CalendarError) as exc:
+        raise LivePreflightError(f"the approved calendar pin could not be loaded ({type(exc).__name__})") from exc
+    if pin_store.approved(args.calendar_id) is None:
+        raise LivePreflightError("--calendar-id is not an approved pin in --calendar-pin")
+    # The transport is given a CANONICAL https URL rebuilt from the pinned endpoint (lowercased scheme, bracketed
+    # IPv6, explicit port, no userinfo), so the host it actually connects to is provably the approved host.
+    _h = f"[{url_ep[1]}]" if ":" in url_ep[1] else url_ep[1]
+    return pin_store, f"https://{_h}:{url_ep[2]}"
+
+
+def _require_agent_token() -> str:
+    """Return the agent token from the environment (never a CLI argument). Caller must not print or log it."""
+    tok = os.environ.get(AGENT_TOKEN_ENV, "")
+    if not tok.strip():
+        raise LivePreflightError(f"the agent token must be supplied via the {AGENT_TOKEN_ENV} environment variable")
+    return tok
+
+
+def _build_live_transport(bridge_url: str, agent_token: str, timeout_s: float, page_rows: int):
+    """Construct the merged LiveBridgeTransport. No network occurs here (only on account_snapshot/rates)."""
+    from . import tim_is6_50_live_bridge_transport as LB
+    return LB.LiveBridgeTransport(base_url=bridge_url, agent_token=agent_token, timeout_s=timeout_s,
+                                  max_count=page_rows)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="One-shot TIM IS6FX #50 sealed opening capture (manual; metadata-only).")
     ap.add_argument("--source", choices=["synthetic", "live-bridge"], default="synthetic",
-                    help="synthetic (this packet) or live-bridge (Sponsor-gated; not implemented here).")
+                    help="synthetic (default) or live-bridge (DISABLED by default; requires --activate-live-read).")
     ap.add_argument("--cutoff-utc", required=True, help="Explicit minute-aligned EXCLUSIVE cutoff (completed bars only).")
     ap.add_argument("--as-of-utc", required=True, help="Explicit completed-bar anchor; cutoff must be <= floor(as_of).")
     ap.add_argument("--sealed-root", required=True, help="Absolute, repo-external sealed destination root.")
@@ -158,12 +282,33 @@ def main(argv=None) -> int:
                     help="Approved synthetic calendar for --source synthetic.")
     ap.add_argument("--calendar-pin", help="Path to an approved calendar pin store (required for --source live-bridge).")
     ap.add_argument("--calendar-id", help="Approved calendar id (required for --source live-bridge).")
+    ap.add_argument("--activate-live-read", action="store_true",
+                    help="EXPLICIT operator activation for --source live-bridge (live mode is disabled without it).")
+    ap.add_argument("--bridge-url", help=f"Live bridge base URL (http/https). The agent token comes from "
+                                         f"${AGENT_TOKEN_ENV}, never a CLI argument.")
     args = ap.parse_args(argv)
 
     if args.source == "live-bridge":
-        raise NotImplementedError(
-            "the live-bridge transport is Sponsor-gated and intentionally not provided in this packet; "
-            "no live identity or rates read is performed here")
+        # Live mode is DISABLED by default and gated by --activate-live-read. _live_preflight validates EVERY
+        # precondition BEFORE any transport is built, so a failed preflight makes ZERO network calls. The agent
+        # token comes from the environment and is never printed or placed in output.
+        from . import tim_is6_50_live_bridge_transport as LB
+        try:
+            pin_store, bridge_url = _live_preflight(args)   # validates OFFLINE; returns pin + canonical https URL
+            agent_token = _require_agent_token()
+            transport = _build_live_transport(bridge_url, agent_token, args.timeout_s, args.page_rows)
+            store = _build_store(args.sealed_root)
+            receipt = run_oneshot(
+                transport=transport, store=store, calendar_pin_store=pin_store, calendar_id=args.calendar_id,
+                cutoff_utc=args.cutoff_utc, as_of_utc=args.as_of_utc, code_commit=args.code_commit,
+                confirm_binding=args.confirm_binding, timeout_s=args.timeout_s, page_rows=args.page_rows,
+                max_pages=args.max_pages)
+        except (RunnerError, C.CaptureError, S.SealedStoreError, CFG.DataRootError, LB.LiveBridgeError) as exc:
+            print(json.dumps({"ok": False, "error_type": type(exc).__name__, "error": str(exc)}), file=sys.stderr)
+            return 1
+        print(json.dumps({"ok": True, "source": "live-bridge", "binding": APPROVED_BINDING, "receipt": receipt},
+                         indent=2, sort_keys=True))
+        return 0
 
     # synthetic source: build + run INSIDE the try so a malformed --cutoff-utc or --sealed-root produces the
     # clean machine-readable error path (rc=1) rather than an uncaught traceback. max_failed_pages stays 0.
