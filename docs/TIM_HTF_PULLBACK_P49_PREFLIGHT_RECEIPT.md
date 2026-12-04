@@ -45,11 +45,21 @@ triple (raw server epoch − independent NTP-UTC epoch = 7200 s, residuals ≤3 
 **mechanism** (epochs are server-local; true UTC = subtract the offset), **not the #50 axis, not XAUUSD/gold, not any
 D1/H4/M15 boundary or grid, and not via the range route.**
 
-**UNVERIFIED for gold native D1/H4/M15 on #50** (carried only by the operator-evidence acceptance checks, i.e.
-Blocker A): (a) the **D1 server-day boundary minute** (`server_day_boundary_local_min`; "never assumed
-server-midnight"); (b) the **H4/M15 native grid**; (c) an **independent in-band true-UTC anchor** for #50 XAUUSD.
-These require the authorized MT5 **terminal inspection** (see §6 access decision) — or the proposed, un-run range
-calibration (§7).
+**UPDATE 2026-12-04 — gathered firsthand via the authorized terminal inspection** (Nuno authenticated; agent
+read-only, value-blind). New record: `docs/evidence/broker_timezone_evidence_v3_is6live_xauusd_terminal.md`. On
+`IS6Technologies-Live` / `XAUUSD.std`: (a) **D1 server-day boundary = 00:00 server** (`d1_boundary_local_min = 0`;
+daily bar `2026.11.26 00:00`); (b) **H4 grid 00/04/08/12/16/20**, **M15 grid :00/:15/:30/:45** (bars `2026.11.24 12:00`,
+`2026.12.04 14:15` + axis labels; the 04:00/20:00 and :30/:45 points are *entailed* by the pinned interval, not each
+separately observed); (c) **independent in-band UTC anchor = +2** (real UTC `15:10:20Z` vs server display clock
+`17:10:21`, skew-corrected 7200 s). 3-refuter adversarial check: offset + grid CONFIRMED (high); governance refuter
+required two caveats, both applied below. **Two scope limits (do not treat the evidence as "#50-direct"):** (1) the
+viewer connected to a **different IS6Technologies-Live account, not the TIM #50 terminal** (logins differ by last
+digit; the inspected one matches a separate workstream) — the facts transfer only because the offset/boundary/grid are
+**server+symbol properties**, and #50 is on `IS6Technologies-Live`/`XAUUSD.std` **per record** (operator to confirm
+that binding); (2) the anchor reads the **server display clock**, so it corroborates the **server-offset premise** the
+staging `−7200` subtraction relies on — **consistent with** the "+2-must-be-subtracted" side and **inconsistent with**
+the "treat-as-UTC" side — stated as a **measurement/consistency note, not a verdict** on the PM-owned Amber (not
+adjudicated here). The operator still formally asserts the three acceptance refs against the reconciled #50 binding.
 
 ## 2. Host + approved destination
 
@@ -129,17 +139,18 @@ pin store (gated on the declared data root per §2; a pin-store write is explici
 
 | # | Blocker | Owner | To clear |
 |---|---------|-------|----------|
-| A | Gold native D1/H4/M15 **axis evidence** (D1 boundary minute, H4/M15 grid, independent in-band UTC anchor) unverified | operator + PM | the authorized **terminal inspection** (access-blocked — **access decision** below) **or** the proposed range calibration (§7) + resolve the PM-owned axis Amber |
+| A | Gold native D1/H4/M15 **axis evidence** — **GATHERED firsthand 2026-12-04** (D1 boundary 00:00 server; H4 00/04/08/12/16/20; M15 :00/:15/:30/:45; UTC anchor +2). Residual: viewed a *different* IS6Technologies-Live account (not #50-direct); PM axis Amber not adjudicated | operator + PM | operator confirms #50's `IS6Technologies-Live`/`XAUUSD.std` binding + formally asserts the 3 acceptance refs from the new evidence record; PM adjudicates the axis Amber |
 | B | Sealed production **`GUVFX_DATA_ROOT`** undeclared | Sponsor | declare host + absolute repo-external path |
 | C | Authoritative **contract/validator bundle** undeclared (v0.3 vs v0.4 inconsistency) + digests to be computed | Sponsor + operator | declare the authoritative bundle; operator computes the two sha256 at run time |
 | — | Signer out-of-band wrapper + staging dir not on host | operator | place `wf_sign.ps1` + dirs (RULE 9 AST-validate) |
 | — | Scoped pin not installed | operator | install into the declared data-root `approved_calendars` (gated on B) |
 
-**Specific missing access decision (Part 49-sanctioned, see the chat question):** the authorized read-only MT5
-terminal inspection needs an **authenticated #50 terminal session** — `guvfx.com` loaded as the **public,
-unauthenticated** landing page, and credentials must not be entered by the agent. Nuno to authenticate the #50
-terminal in the browser pane for a read-only inspection, OR authorize the gate-on range calibration (§7) as the
-evidence path, OR defer the gold evidence.
+**Access decision — RESOLVED 2026-12-04.** Nuno chose "sign in, inspect now" and authenticated; the authorized
+read-only, value-blind terminal inspection was performed in the user's Chrome (agent entered no credentials).
+Outcome in §1 + the new evidence record. **New residual (not an access block):** the terminal-access viewer bound to a
+**different `IS6Technologies-Live` account, not the TIM #50 terminal**, so the axis facts stand as **server-wide**
+evidence that transfers to #50 pending the operator's confirmation of #50's server/symbol binding (a #50-direct viewer,
+if one exists, or the proposed gate-on calibration §7, would remove the transfer step).
 
 ## 7. Proposed (NOT run) smallest in-scope range calibration
 

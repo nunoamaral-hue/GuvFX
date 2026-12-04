@@ -1,6 +1,6 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
-## 2026-12-04 — Strategy Lab HTF pullback Part 49: evidence collection + fixture preflight (gate OFF); ONE preflight receipt produced; gold axis evidence ACCESS-BLOCKED; NO live range read (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK Part 49; `docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md`)
+## 2026-12-04 — Strategy Lab HTF pullback Part 49: evidence collection + fixture preflight (gate OFF); ONE preflight receipt produced; gold axis evidence GATHERED firsthand (server-wide, not #50-direct); NO live range read (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK Part 49; `docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md`)
 
 ```
 PM HANDOFF
@@ -29,6 +29,10 @@ Make check result: N/A (docs-only closeout; no code changed since Part 47).
 Commit identity/message validation: commit message ends with the Co-Authored-By trailer; PR body ends with the Generated-with trailer.
 
 One bounded next action: Nuno/Sponsor makes the single gold-axis access decision (authenticate the #50 terminal in the pane for the read-only inspection / authorize the proposed gate-on range calibration §7 / defer), and declares the sealed GUVFX_DATA_ROOT + authoritative bundle — closing Part-48 Blockers A/B/C.
+
+ADDENDUM (same session, post-inspection — access decision RESOLVED): Nuno chose "sign in, inspect now" and authenticated; the authorized read-only, value-blind MT5 terminal inspection WAS performed (agent entered no credentials; chart timeframe switched to read bar times, then restored to H4). New dated evidence record: docs/evidence/broker_timezone_evidence_v3_is6live_xauusd_terminal.md. On IS6Technologies-Live / XAUUSD.std: D1 server-day boundary = 00:00 server (d1_boundary_local_min=0; daily bar 2026.11.26 00:00); H4 grid 00/04/08/12/16/20; M15 grid :00/:15/:30/:45; independent in-band UTC anchor = +2 (real UTC 2026-12-04T15:10:20Z vs server display clock 17:10:21, skew-corrected 7200 s). A 3-refuter adversarial check CONFIRMED offset + grid (high); the governance refuter required two caveats, both applied.
+  Revised Verified/assumption: the three gold-axis facts (boundary minute / H4+M15 grid / UTC anchor) are now MEASURED firsthand, superseding the earlier "UNVERIFIED" line — BUT (1) the terminal-access viewer bound to a DIFFERENT IS6Technologies-Live account, NOT the TIM #50 terminal (logins differ by last digit; the inspected one matches a separate workstream), so the facts stand as SERVER-WIDE properties that transfer to #50 only once the operator confirms #50's IS6Technologies-Live/XAUUSD.std binding; and (2) the anchor reads the server DISPLAY clock, so it corroborates the server-offset premise as a measurement/consistency note — consistent with the "+2-must-be-subtracted" side, inconsistent with "treat-as-UTC" — and does NOT adjudicate the PM-owned axis Amber (no code changed; no side pronounced "wrong"). GUVFX_DATA_ROOT host+path and the authoritative v0.3/v0.4 bundle remain UNDECLARED.
+  Revised next action: operator confirms #50's server/symbol binding + formally asserts the three acceptance refs from the new record; PM adjudicates the axis Amber; Sponsor declares GUVFX_DATA_ROOT + the authoritative bundle. Those close Part-48 Blockers A/B/C.
 ```
 
 ## 2026-12-04 — Strategy Lab HTF pullback Part 48: authorized #752 merge EXECUTED; live pilot FAILS CLOSED on unmet preconditions (acceptance evidence / destination / bundle digests); NO broker read; gate left disabled (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK Part 48; ADR-0149 Part-48 addendum)

@@ -20,6 +20,16 @@
 > enter credentials) or the proposed un-run range calibration (receipt §7); (B) sealed `GUVFX_DATA_ROOT` undeclared;
 > (C) authoritative bundle undeclared. Gate OFF; no live range read / image rebuild / operational signing / pin-store
 > write / NAS publication performed. Posture SEALED. Lifecycle PM-owned.**
+>
+> **UPDATE (same day) — Blocker A axis evidence GATHERED firsthand.** Nuno authenticated and authorized the read-only
+> terminal inspection (agent entered no credentials, value-blind). On `IS6Technologies-Live` / `XAUUSD.std`: D1
+> server-day boundary = **00:00 server** (`d1_boundary_local_min=0`), H4 grid **00/04/08/12/16/20**, M15 grid
+> **:00/:15/:30/:45**, independent UTC anchor **+2** (real UTC `15:10:20Z` vs server `17:10:21`). New record
+> `docs/evidence/broker_timezone_evidence_v3_is6live_xauusd_terminal.md`; 3-refuter check CONFIRMED offset+grid.
+> **Two caveats:** (1) the viewer bound to a **different IS6Technologies-Live account, not the #50 terminal** — facts
+> transfer as **server-wide** properties, operator to confirm #50's server/symbol binding; (2) the anchor reads the
+> server **display** clock and is a **measurement/consistency note**, NOT an adjudication of the PM-owned axis Amber.
+> Residual A = operator confirms #50 binding + formally asserts the 3 acceptance refs; PM adjudicates the Amber.
 
 > **2026-12-04 — Strategy Lab HTF pullback Part 48: authorized merge of #752 DONE; live pilot FAILS CLOSED on unmet
 > preconditions — NO broker read; gate left disabled (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 48; ADR-0149 Part-48 addendum).**

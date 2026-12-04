@@ -2,7 +2,7 @@
 
 List active problems with reproduction steps and workarounds.
 
-## 🟠 Strategy Lab HTF pullback Part 49 — preflight receipt; gold axis evidence access-blocked; bundle-selection ambiguity surfaced (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; `docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md`)
+## 🟠 Strategy Lab HTF pullback Part 49 — preflight receipt; gold axis evidence GATHERED firsthand (server-wide, not #50-direct); bundle-selection ambiguity surfaced (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; `docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md`)
 
 Part 49 (Nuno/Sponsor chat packet) authorized evidence collection + fixture preflight only; the full Part-45 batch stays
 unused. Gate left OFF; no live range read, image rebuild, operational signing, pin-store write, or NAS publication.
@@ -14,12 +14,19 @@ unused. Gate left OFF; no live range read, image rebuild, operational signing, p
   v0.4 schema-file list exists. Which set the #50 v0.4 pilot must hash is a Sponsor/operator decision, unrecorded.
   **Workaround:** Sponsor declares the authoritative bundle; operator computes the two sha256 at run time. Keep separate
   from the calendar pin `e04bb1d7…` (a calendar pin, not a bundle digest).
-- **Gold native D1/H4/M15 axis evidence access-blocked.** The authorized read-only terminal inspection needs an
-  authenticated #50 session; `guvfx.com` loads as the public unauthenticated landing page and the agent will not enter
-  credentials. The retained `broker_timezone_evidence_v1/v2` artefacts are TradersWay-Demo / EURUSD / M1 / count-route —
-  they establish the normalization *mechanism* (RULE 11 positive control) but NOT the #50 gold D1 boundary minute, H4/M15
-  grid, or an independent in-band UTC anchor. **Workaround:** Nuno authenticates the #50 terminal in the pane for a
-  value-blind inspection, OR authorizes the proposed gate-on range calibration (receipt §7), OR defers the gold axis.
+- **Gold native D1/H4/M15 axis evidence — GATHERED firsthand 2026-12-04 (was access-blocked).** Nuno authenticated and
+  authorized the read-only, value-blind terminal inspection (agent entered no credentials). On `IS6Technologies-Live` /
+  `XAUUSD.std`: D1 server-day boundary = **00:00 server** (`d1_boundary_local_min=0`), H4 grid **00/04/08/12/16/20**,
+  M15 grid **:00/:15/:30/:45**, independent UTC anchor **+2** (real UTC `15:10:20Z` vs server `17:10:21`, skew-corrected
+  7200 s). New record `docs/evidence/broker_timezone_evidence_v3_is6live_xauusd_terminal.md`; 3-refuter check CONFIRMED
+  offset+grid (high). **Two residuals (do NOT treat as #50-direct):** (1) the terminal-access viewer bound to a
+  **different IS6Technologies-Live account, not the TIM #50 terminal** (logins differ by last digit) — the facts transfer
+  only because offset/boundary/grid are **server+symbol properties** and #50 is on `IS6Technologies-Live`/`XAUUSD.std`
+  *per record*; operator must confirm that binding. (2) The anchor reads the server **display** clock, so it corroborates
+  the server-offset premise as a **measurement/consistency note**, NOT a verdict on the PM-owned axis Amber (not
+  adjudicated here). **Next:** operator confirms #50's server/symbol binding and formally asserts the three acceptance
+  refs; PM adjudicates the Amber. (The proposed gate-on calibration §7, or a #50-direct viewer, would give a #50-direct
+  read.)
 - **Wording conflation (proposed fix, NOT applied).** `map_source_open_to_event_start_utc` docstring equates the raw
   server-local instant with `event_start_utc` by analogy to the wrong-side M1 reader; the native-path behaviour is correct
   (input is the already-offset-corrected true-UTC open — identity normalization), the docstring wording is not. Proposed

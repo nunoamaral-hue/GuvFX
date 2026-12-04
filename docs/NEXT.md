@@ -15,10 +15,17 @@ host-installed. (5) **scoped pin** fixture-verified (NOT installed). (6) ONE doc
 (`map_source_open_to_event_start_utc`; behaviour correct). No live range read, image rebuild, operational signing,
 pin-store write, or NAS publication; gate OFF.
 
-**ONE bounded next action (Nuno/Sponsor):** make the single gold-axis access decision — authenticate the #50 terminal
-in the browser pane for the read-only value-blind inspection, OR authorize the proposed in-scope gate-on range
-calibration (receipt §7), OR defer the gold axis — AND, to unblock Part-48, declare the sealed `GUVFX_DATA_ROOT`
-(host + absolute path) and the authoritative contract/validator bundle. Those three close Part-48 Blockers A/B/C.
+**UPDATE (same day) — gold-axis inspection DONE.** Nuno authenticated and authorized the read-only, value-blind
+terminal inspection (agent entered no credentials). Axis facts on `IS6Technologies-Live`/`XAUUSD.std` recorded:
+D1 boundary 00:00 server (`d1_boundary_local_min=0`), H4 00/04/08/12/16/20, M15 :00/:15/:30/:45, UTC anchor +2
+(`docs/evidence/broker_timezone_evidence_v3_is6live_xauusd_terminal.md`; 3-refuter CONFIRMED). **Caveat:** the viewer
+bound to a *different* IS6Technologies-Live account, not #50 — facts transfer as server-wide properties; the PM axis
+Amber is NOT adjudicated.
+
+**ONE bounded next action (Nuno/Sponsor + operator):** (A) operator confirms #50's `IS6Technologies-Live`/`XAUUSD.std`
+binding and formally asserts the three acceptance refs from the new evidence record, and PM adjudicates the axis Amber;
+(B) declare the sealed `GUVFX_DATA_ROOT` (host + absolute path); (C) declare the authoritative contract/validator
+bundle (v0.3 vs v0.4). Those three close Part-48 Blockers A/B/C.
 
 ## ★ STRATEGY LAB HTF PULLBACK — #752 MERGED (authorized); LIVE PILOT FAILS CLOSED on unmet preconditions — NO broker read (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 48; ADR-0149 Part-48 addendum)
 **DONE this packet:** #752 merged to `main` at `03b25f2d` (branch preserved; reconciled `42a4cc6d`, 5/5 checks green;
