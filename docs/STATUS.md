@@ -1,5 +1,26 @@
 # GuvFX — Project Status
 
+> **2026-12-04 — Strategy Lab HTF pullback Part 49: evidence + fixture preflight (gate OFF) — one preflight receipt
+> produced; live gold axis evidence ACCESS-BLOCKED; no live range read (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 49;
+> `docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md`).**
+> Nuno (Sponsor) authorized evidence collection + fixture preflight; the full Part-45 batch stays unused. **Axis:**
+> confirmed the deployed #50 range route returns RAW server-local epochs (bridge adds no offset / makes no UTC claim);
+> staging NORMALIZES with a single −7200 subtraction (`native_bridge_pages_to_utc_rows`), calendar-reconciled,
+> fail-closed. All retained repo evidence (`broker_timezone_evidence_v1/v2`) is TradersWay-Demo / EURUSD / M1 /
+> count-route → proves the mechanism only (RULE 11), NOT the #50 gold axis; the gold D1 boundary minute, H4/M15 grid,
+> and an independent in-band UTC anchor remain UNVERIFIED. **Runner/destination:** merged `run_tim_is6_50_native_pilot`
+> executes at `03b25f2d` (imports resolve, wired; fixtures 22/0/0); destination = `--dest-root`→`GUVFX_DATA_ROOT`
+> (fail-closed absolute+repo-external), production value UNDECLARED; no prior `guvfx.nas_admission.v1` release
+> (writer↔reader reconciles structurally). **Bundle digests:** NOT pinned — operator-supplied run-time inputs; NEW
+> ambiguity — the repo disagrees on the authoritative bundle for a v0.4 manifest (v0.3 vs v0.4 validator module; no
+> v0.4 schema-file list) → Sponsor decision. **Signer:** `GuvFX_TimBatchSigner` Ready; transfer + resume fixtures pass
+> (22/0/0); real out-of-band `wf_sign.ps1` handoff not host-installed. **One wording conflation** proposed-for-review
+> (`map_source_open_to_event_start_utc` docstring; behaviour correct). **Blockers:** (A) gold axis evidence → needs the
+> authorized terminal inspection (ACCESS-BLOCKED: `guvfx.com` is the public unauthenticated landing page; agent won't
+> enter credentials) or the proposed un-run range calibration (receipt §7); (B) sealed `GUVFX_DATA_ROOT` undeclared;
+> (C) authoritative bundle undeclared. Gate OFF; no live range read / image rebuild / operational signing / pin-store
+> write / NAS publication performed. Posture SEALED. Lifecycle PM-owned.**
+
 > **2026-12-04 — Strategy Lab HTF pullback Part 48: authorized merge of #752 DONE; live pilot FAILS CLOSED on unmet
 > preconditions — NO broker read; gate left disabled (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 48; ADR-0149 Part-48 addendum).**
 > Nuno (Sponsor) authorized — via the Part-48 chat packet — the repository merge of #752 and the single Part-45 XAUUSD

@@ -2,6 +2,29 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟠 Strategy Lab HTF pullback Part 49 — preflight receipt; gold axis evidence access-blocked; bundle-selection ambiguity surfaced (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; `docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md`)
+
+Part 49 (Nuno/Sponsor chat packet) authorized evidence collection + fixture preflight only; the full Part-45 batch stays
+unused. Gate left OFF; no live range read, image rebuild, operational signing, pin-store write, or NAS publication.
+
+- **NEW — bundle-digest authoritative-selection ambiguity.** `--contract-bundle-digest` / `--validator-bundle-digest` are
+  operator-supplied run-time inputs, not pinned. The in-repo recipe scripts DISAGREE for a v0.4 manifest: the v0.3 smoke +
+  v3-operational-proof paths hash `tim_contracts_v0_3.py` as the validator bundle, while the v0.4 session builder hashes
+  `tim_contracts_v0_4.py`; all reuse the v0.3 schema-file list (`TIM_V0_3_SCHEMA_FILES`) for the contract bundle, and no
+  v0.4 schema-file list exists. Which set the #50 v0.4 pilot must hash is a Sponsor/operator decision, unrecorded.
+  **Workaround:** Sponsor declares the authoritative bundle; operator computes the two sha256 at run time. Keep separate
+  from the calendar pin `e04bb1d7…` (a calendar pin, not a bundle digest).
+- **Gold native D1/H4/M15 axis evidence access-blocked.** The authorized read-only terminal inspection needs an
+  authenticated #50 session; `guvfx.com` loads as the public unauthenticated landing page and the agent will not enter
+  credentials. The retained `broker_timezone_evidence_v1/v2` artefacts are TradersWay-Demo / EURUSD / M1 / count-route —
+  they establish the normalization *mechanism* (RULE 11 positive control) but NOT the #50 gold D1 boundary minute, H4/M15
+  grid, or an independent in-band UTC anchor. **Workaround:** Nuno authenticates the #50 terminal in the pane for a
+  value-blind inspection, OR authorizes the proposed gate-on range calibration (receipt §7), OR defers the gold axis.
+- **Wording conflation (proposed fix, NOT applied).** `map_source_open_to_event_start_utc` docstring equates the raw
+  server-local instant with `event_start_utc` by analogy to the wrong-side M1 reader; the native-path behaviour is correct
+  (input is the already-offset-corrected true-UTC open — identity normalization), the docstring wording is not. Proposed
+  reviewed correction in receipt §8; held for Sponsor review, not self-applied.
+
 ## 🟠 Strategy Lab HTF pullback Part 48 — live pilot BLOCKED on unmet preconditions (acceptance evidence / destination / bundle digests); #752 merged but inert; NO broker read (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-48 addendum)
 
 Part 48 (Nuno/Sponsor chat packet) authorized the #752 merge **and** the single Part-45 pilot batch. The merge is done

@@ -1,5 +1,25 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — PART-49 PREFLIGHT RECEIPT produced (gate OFF, read-only + fixtures); live gold axis evidence ACCESS-BLOCKED; one Sponsor access decision pending (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 49; `docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md`)
+**DONE this packet (evidence collection + fixture preflight; no state changed):** produced ONE preflight receipt —
+(1) **axis** raw-vs-normalized separated and confirmed: the deployed #50 range route returns RAW server-local epochs
+(bridge adds no offset, makes no UTC claim); staging normalizes with a single −7200 subtraction
+(`native_bridge_pages_to_utc_rows`), calendar-reconciled, fail-closed. All retained repo evidence is
+TradersWay-Demo/EURUSD/M1/count-route → proves the mechanism only (RULE 11), NOT the #50 gold axis. (2) **runner +
+destination** identified; merged `run_tim_is6_50_native_pilot` executes at `03b25f2d` (imports resolve, wired;
+fixtures 22/0/0); destination = `--dest-root`→`GUVFX_DATA_ROOT` (fail-closed absolute+repo-external), production value
+still UNDECLARED; no prior `guvfx.nas_admission.v1` release (writer↔reader reconciles structurally). (3) **bundle
+digests** = operator-supplied run-time inputs, not pinned; surfaced a NEW v0.3/v0.4 authoritative-bundle ambiguity.
+(4) **signer** `GuvFX_TimBatchSigner` Ready; transfer + resume fixtures pass; real `wf_sign.ps1` handoff not yet
+host-installed. (5) **scoped pin** fixture-verified (NOT installed). (6) ONE docstring wording correction proposed
+(`map_source_open_to_event_start_utc`; behaviour correct). No live range read, image rebuild, operational signing,
+pin-store write, or NAS publication; gate OFF.
+
+**ONE bounded next action (Nuno/Sponsor):** make the single gold-axis access decision — authenticate the #50 terminal
+in the browser pane for the read-only value-blind inspection, OR authorize the proposed in-scope gate-on range
+calibration (receipt §7), OR defer the gold axis — AND, to unblock Part-48, declare the sealed `GUVFX_DATA_ROOT`
+(host + absolute path) and the authoritative contract/validator bundle. Those three close Part-48 Blockers A/B/C.
+
 ## ★ STRATEGY LAB HTF PULLBACK — #752 MERGED (authorized); LIVE PILOT FAILS CLOSED on unmet preconditions — NO broker read (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 48; ADR-0149 Part-48 addendum)
 **DONE this packet:** #752 merged to `main` at `03b25f2d` (branch preserved; reconciled `42a4cc6d`, 5/5 checks green;
 post-merge CI success). Verified gate-off preconditions firsthand: bridge hash matches the Part-45 receipt; bridge
