@@ -618,3 +618,60 @@ artifact loads and its pinned digest is the approved pilot digest; the report ca
 Unchanged from Part 44/45: the gated route must be deployed to the #50 host and enabled by the operator, the four
 PM/Sponsor approvals are unchanged, and the first governed read stays HELD. Part 46 is review-only; the Part-41 axis
 finding remains a PM-owned Amber item, not touched here.
+
+## Part 47 addendum — durability, admission-reuse integrity, and signer/deploy reconciliation (2026-12-04)
+
+Review-only hardening of the Part-46 runner on the same branch / PR (#752). No merge, live read, operational
+signing, pin-store write, or gate change; scheduling/trading stay off; the EURUSD forward window and the frozen
+holdout stay sealed; the deployed #50 range gate stays disabled.
+
+**1. Durable one-shot acquisition (prevents a second broker read on an ordinary rerun).** The Part-46 guard read
+the broker whenever staged inputs were not *complete*, so a crash mid-stage (partial staging) would re-read on an
+ordinary rerun. `acquire_stage_sign_admit` now atomically claims a durable per-root marker
+(`acquisition.oneshot.json`, `os.O_EXCL`) **before** the first broker call. A rerun that finds the marker claimed
+but staging incomplete — an interrupted acquisition, or a concurrent start that lost the atomic race — **fails
+closed with a value-blind recovery report and never re-reads the broker**. Complete staging still short-circuits to
+sign/admit (resume / idempotent) without touching the marker. The marker is never silently removed: a genuine
+re-acquire is a deliberate operator action. The broker is therefore read at most once per research root, ever.
+
+**2. Verified admission reuse (a local hash match is insufficient).** Part-46 skipped re-admission when the admitted
+parquet merely matched the hash recorded *inside its own* admission manifest — self-consistent, but not bound to a
+trusted release. `_verify_admission_binding` now re-establishes the full release→admission binding before any reuse:
+the staged signed release re-verifies against the pinned **operational public key** (incl. the K-7 manifest↔envelope
+identity bind, the key resolved only from the trust store), the staged canonical parquet matches its signed digest,
+and the admitted parquet on disk equals that **same signed, trust-verified digest**. A mismatched, tampered, or
+self-consistent-only admission, or a reuse attempted without the pinned key, is **rejected** (never silently reused
+or overwritten). The owner-scoped Strategy Lab study stays idempotent on `(owner, idempotency_key)`.
+
+**3. Signer handoff + Part-45 deployment reconciliation.** The Part-46 `--signer-cmd` example implied a direct
+`tim_signing_provider.py sign-release` subprocess. It is reconciled to the **existing managed signer**: the on-demand
+Windows task `GuvFX_TimBatchSigner` on `WIN-RD8VDS93DK7`, whose Ed25519 private key stays in
+`C:\ProgramData\GuvFX\TIM\signing` (ADR-0124) and is never passed. The seam contract (fields-file in → envelope-file
+out) is unchanged; the approved invocation it wraps is the `ops/tim_release_workflow/wf_sign.ps1` stage→trigger→retrieve
+handoff. The runner doc and `set_range_gate_env.ps1` header now record the Part-45 receipt: the #50 bridge **code is
+already deployed**, the range gate is **disabled** (pristine env), and `GuvFX_TenantBridgeWatchdog_50` is **active** —
+so enabling the pilot is an operator **gate re-enable, not a redeploy**, and no watchdog change.
+
+### Fixture evidence (Part 47)
+
+`backtests/tests_tim_is6_50_native_pilot_runner.py` — now **22 tests, all passing**. New coverage: one-shot marker
+(partial staging / interrupted acquisition / concurrent start each fail closed with no second read; fresh run
+persists the marker); admission binding (uninterrupted binds; valid resume reuses; tampered / self-consistent-only /
+un-pinned-key reuse each rejected; end-to-end tampered admission refused through the operator command); and the
+managed-signer handoff rehearsed with a disposable key producing a trust-verifiable v3 envelope. Broader regression:
+`backtests` 189 and `tests/` market-data/native/adapter/pilot 270, all green. The `set_range_gate_env.ps1` change was
+a comment-only, ASCII-only edit; the RULE 9 host AST-parse gate is unchanged and still required before first run.
+
+Full `make check` (CI parity) exits 2, RED only on the SAME pre-existing/environmental issues as Part 46, none touching
+Part-47 code (verified by failing-test identity, RULE 11): the backend suite ran 9391 tests (11 more than Part 46 = the
++11 Part-47 tests, all passing) with 4 failures — `core.tests_adr_governance.test_no_new_duplicate_adr_numbers`
+(untracked macOS-duplicate ADR-0086 files), two `hosted_workspace.tests_observer_attach` CIM/WMI tests (macOS), and
+`trade_copier.emitter.tests_bundle` (untracked `oneshot_attest_task_template 2.xml`). make halts at backend-test, so
+frontend steps were not reached; this packet changed no frontend files. The untracked clutter is local-working-tree
+only, so a fresh CI checkout does not see it.
+
+### Remaining before it can run (unchanged)
+
+Unchanged from Part 44/45/46: the operator re-enables the already-deployed gate, the four PM/Sponsor approvals are
+unchanged, and the first governed read stays HELD. Part 47 is review-only; the Part-41 axis finding remains a
+PM-owned Amber item, not touched here.

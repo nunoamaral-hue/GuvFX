@@ -32,13 +32,22 @@ Modes
           --contract-bundle-digest <sha256> --validator-bundle-digest <sha256> \
           --utc-axis-anchor-ref <ref> --d1-boundary-ref <ref> --d1-boundary-local-min 0 \
           --native-grid-alignment-ref <ref> \
-          --signer-cmd 'python C:/GuvFX/signer/tim_signing_provider.py sign-release --fields-file {fields} --out {out}'
+          --signer-cmd 'powershell -File C:/GuvFX/signer/wf_sign_fields.ps1 -FieldsFile {fields} -OutFile {out}'
 
-* Stage-only, then sign out-of-band, then resume (when the managed signer is not reachable inline)::
+  ``--signer-cmd`` wraps the APPROVED managed-signer handoff, it is NOT a direct signing command. The
+  existing managed signer is the on-demand Windows task ``GuvFX_TimBatchSigner`` on ``WIN-RD8VDS93DK7``
+  under ``guvfx_tim_producer``; its Ed25519 PRIVATE key stays in ``C:\\ProgramData\\GuvFX\\TIM\\signing``
+  and is never exported, never passed here, and never seen by this process. The wrapper named by
+  ``--signer-cmd`` stages ``{fields}`` into the signer's batch inbox, triggers ``GuvFX_TimBatchSigner``
+  (the approved ``ops/tim_release_workflow/wf_sign.ps1`` invocation: ``Start-ScheduledTask`` then retrieve
+  the single-slot ``release.signature.json``), and writes that returned envelope to ``{out}``. This process
+  only ever reads the resulting value-blind signature envelope back.
+
+* Stage-only, then sign out-of-band, then resume (the usual shape -- the managed signer runs out-of-band)::
 
       python manage.py run_tim_is6_50_native_pilot ... --stage-only      # reads + stages, then stops
-      # operator hands each staging/<release>/{manifest.json,request.fields.json} to the managed signer,
-      # which writes staging/<release>/manifest.sig.json
+      # operator hands each staging/<release>/{manifest.json,request.fields.json} to GuvFX_TimBatchSigner
+      # (via wf_sign.ps1); the task writes staging/<release>/manifest.sig.json using the in-place key
       python manage.py run_tim_is6_50_native_pilot ... --resume           # no broker read; admit + study + reproduce
 """
 from __future__ import annotations
@@ -66,9 +75,12 @@ DEFAULT_OFFSET_SECONDS = 7200  # +2 (the pilot window's only in-force pinned-cal
 
 
 def _subprocess_signer(template: str):
-    """A managed-signer seam that invokes an OUT-OF-BAND audited host signer per release. The signer reads
-    ``{fields}`` (the staged request.fields.json) and writes ``{out}`` (the signature envelope); this
-    process never sees the signing key. Returns the parsed envelope dict."""
+    """A managed-signer seam that drives the OUT-OF-BAND audited host signer per release. ``template`` is a
+    thin wrapper around the approved ``GuvFX_TimBatchSigner`` handoff (``ops/tim_release_workflow/wf_sign.ps1``):
+    it reads ``{fields}`` (the staged request.fields.json), triggers the on-demand signer task whose
+    private key stays in ``C:\\ProgramData\\GuvFX\\TIM\\signing``, and writes the returned envelope to
+    ``{out}``. This process never sees, holds, or passes the signing key -- only the value-blind signature
+    envelope comes back. Returns the parsed envelope dict."""
     def sign_fields(fields: dict) -> dict:
         with tempfile.TemporaryDirectory() as td:
             fpath = os.path.join(td, "request.fields.json")
@@ -112,8 +124,10 @@ class Command(BaseCommand):
         parser.add_argument("--validator-bundle-digest", help="sha256 of the operator's validator bundle.")
         parser.add_argument("--producer-identity", default="guvfx-tim-is6-50-native")
         parser.add_argument("--signer-cmd", default=None,
-                            help="Template invoking the out-of-band host signer, with {fields} and {out} "
-                                 "placeholders. Omit to stage-only or to resume over already-written signatures.")
+                            help="Template wrapping the approved GuvFX_TimBatchSigner handoff (wf_sign.ps1), "
+                                 "with {fields} and {out} placeholders; the signer's private key stays in "
+                                 "place and is never passed. Omit to stage-only or to resume over "
+                                 "already-written signatures.")
         # Operator-evidence acceptance (step 1).
         parser.add_argument("--utc-axis-anchor-ref")
         parser.add_argument("--d1-boundary-ref")

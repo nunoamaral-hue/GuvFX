@@ -1,5 +1,26 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — PART-46 RUNNER HARDENED (Part 47): durable one-shot acquisition + verified admission reuse + signer/deploy doc reconciliation; REVIEW-ONLY / DARK; same PR #752; LIVE READ STILL HELD on operator deploy+enable (Part 45) + 4 APPROVALS (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 47; ADR-0149 Part-47 addendum)
+**DONE this packet (additive; pipeline + command + docs + tests; no reused contract changed):** (1) **One-shot
+acquisition** — `acquire_stage_sign_admit` atomically claims a durable per-root marker (`acquisition.oneshot.json`,
+`os.O_EXCL`) before the first broker call; a rerun with the marker claimed but staging incomplete (interrupted
+acquisition / concurrent start) fails closed with a recovery report and **never re-reads the broker**; complete
+staging still short-circuits (resume / idempotent). (2) **Verified admission reuse** — `_verify_admission_binding`
+rebinds an existing admission to the staged, signed release **verified against the pinned operational public key**
+(a local-manifest hash match alone is now insufficient); mismatched / self-consistent-only / un-pinned-key reuse is
+rejected; study stays idempotent. (3) **Signer + deploy reconciliation** — `--signer-cmd`, the runner doc, and the
+`set_range_gate_env.ps1` header now match the existing managed signer `GuvFX_TimBatchSigner` (key stays in
+`C:\ProgramData\GuvFX\TIM\signing`, never passed; `wf_sign.ps1` handoff) and the Part-45 receipt (code deployed, gate
+off, watchdog active → **re-enable, not redeploy**). Verification: `backtests.tests_tim_is6_50_native_pilot_runner`
+**22 OK**; `backtests` **189 OK**; `tests/` market-data/native/adapter/pilot **270 OK**.
+
+**ONE bounded next action (PM/Sponsor + operator; out of this packet):** unchanged from Part 46 — the live pilot is
+gated on the Part-45 operator step (**deploy is done; operator must enable** the #50 range gate, confirm OFF → `403`
+/ out-of-scope → `400`) and the four PM/Sponsor approvals in `docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md`.
+Once granted, the operator installs the scoped pin artifact on the host and runs the single command (before the
+`2026-11-26T00:00:00Z` cap), then disables the gate. PR #752 stays review-only; nothing live proceeds without
+operator / managed-signer / PM action.
+
 ## ★ STRATEGY LAB HTF PULLBACK — OPERATOR-INVOKED PILOT RUNNER BUILT + FIXTURE-TESTED (Part 46); REVIEW-ONLY / DARK; LIVE READ STILL HELD on operator deploy+enable (Part 45) + 4 APPROVALS (new PR on `feat/tim-p46-native-pilot-runner`) (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 46; ADR-0149 Part-46 addendum)
 **DONE this packet (additive; all new files, no reused module changed):** The one command that walks the operator
 through the whole pilot — `python manage.py run_tim_is6_50_native_pilot` — now exists and is fixture-tested end to end:

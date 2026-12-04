@@ -1,5 +1,57 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-04 — Strategy Lab HTF pullback Part 47: hardened the Part-46 runner (durable one-shot acquisition; verified admission reuse against the pinned operational key; signer/deploy doc reconciliation); REVIEW-ONLY / DARK; same PR #752; no merge, live read, operational signing, pin-store write, or gate change (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 Part-47 addendum; evaluator idle)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P47
+Packet ID:  GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 47)
+Status: PASS for the packet deliverables (one-shot acquisition marker, verified admission-reuse binding, and signer/deploy doc reconciliation are built, documented, and fixture-tested; all reused contracts unchanged; no merge / live read / operational signing / pin-store write / gate change). Repo-wide `make check` result recorded under "Make check result" (same PRE-EXISTING, unrelated RED as Part 46 if present). Scheduling/trading OFF; evaluator IDLE; EURUSD forward window + frozen holdout SEALED; broad gold calendar PENDING; the deployed #50 range gate stays disabled.
+
+Initial branch/HEAD/status: feat/tim-p46-native-pilot-runner @ daeba5ff (the Part-46 commit; PR #752 open, review-only), working tree carrying Part-47 edits.
+Convergence base: origin/main @ db80748b (unchanged; Part 47 builds on the Part-46 commit).
+Convergence branch: feat/tim-p46-native-pilot-runner (Part-47 changes committed here; amends PR #752; commit SHA recorded on push + in Programme Control).
+Preservation cherry-pick commit: None.
+Governance commit: the Part-47 commit on feat/tim-p46-native-pilot-runner (SHA recorded on push).
+
+Files modified (no new files, no reused contract changed):
+  * research/market_data/tim_is6_50_native_pilot_pipeline.py — added the durable one-shot acquisition marker (ACQUISITION_MARKER_NAME, os.O_EXCL claim before the first broker call; _claim_single_acquisition) and replaced _already_admitted with _signed_canonical_parquet + _verify_admission_binding (rebinds admitted→staged signed release verified against the pinned operational public key). The admission loop now verifies the binding before reuse and rejects a mismatch.
+  * backtests/management/commands/run_tim_is6_50_native_pilot.py — reconciled the --signer-cmd example + help + _subprocess_signer docstring to the existing managed signer GuvFX_TimBatchSigner (key stays in C:\ProgramData\GuvFX\TIM\signing, never passed; wf_sign.ps1 handoff). No behaviour change to the seam contract (fields-file in → envelope-file out).
+  * backtests/tests_tim_is6_50_native_pilot_runner.py — +11 tests (now 22): one-shot (partial/interrupted/concurrent fail closed with no second read + fresh-run marker), admission binding (uninterrupted/valid-resume/mismatched/self-consistent-only/un-pinned-key + end-to-end tampered refusal), signer-handoff disposable-key rehearsal.
+  * docs/TIM_HTF_PULLBACK_NATIVE_PILOT_RUNNER.md — Part-45 deployment-state reconciliation (code deployed / gate off / watchdog active → re-enable not redeploy); a "Managed-signer handoff" section reconciled to GuvFX_TimBatchSigner; the Part-47 one-shot + admission-binding invariants; CI evidence 11→22.
+  * deploy/tim-50-range-gate/set_range_gate_env.ps1 — comment-only, ASCII-only header note reconciling the Part-45 receipt (gate re-enable, not redeploy; watchdog left as-is). No executable line changed.
+  * docs/architecture/ADR-0149-...md (Part-47 addendum); docs/STATUS.md; docs/NEXT.md; docs/KNOWN_ISSUES.md; docs/HANDOFF.md.
+Exact ignored local .claude files: None touched.
+Original draft hash verification: N/A (code packet, no PM draft).
+Scoped rules verification: read .claude/rules/{architecture,data,research,security,evidence,handoff,notion} — honoured. Architecture: additive hardening; separation preserved; the Windows-primitive boundary untouched (no primitive added or changed). Data: immutable raw evidence respected — the one-shot marker prevents a second broker read, the admission binding refuses tampered/stale releases rather than overwriting (quarantine-not-destroy); dest_root stays configurable + repo-external; value-blind throughout. Research: study still pinned to the frozen spec; idempotent. Security: no secrets committed; signer private key stays host-side in GuvFX_TimBatchSigner custody and is never passed; auth/verify fail closed (reuse without the pinned key refuses); RULE 1 + RULE 9 honoured (the PS edit is comment-only + ASCII-only; AST-parse gate on the host still required before first run); no forbidden offset literal added to research/market_data/*.py (the one-shot marker records server_utc_offset_seconds as a passed value, not a literal). Notion: no lifecycle advance; Programme Control updated as a record only.
+Secret-scan result: PASS (no secrets added).
+Unit-test result: PASS — backtests.tests_tim_is6_50_native_pilot_runner 22 OK; backtests app 189 OK; tests (market-data-foundation incl. the "7200" scan + native-candles + native-release-adapter + pilot) 270 OK.
+Make governance-check result: PASS (`make check` ran governance-check first and proceeded to backend-test).
+Make check result: PARTIAL — `make check` exits 2, RED only on PRE-EXISTING issues unrelated to Part 47 (proven by failing-test identity, RULE 11); the Part-47 scope is green. Full backend run: 9391 tests (11 more than Part 46 = the +11 Part-47 tests, all discovered and passing), 4 failures, 16 skipped — the SAME four as Part 46, none touching Part-47 code: (1) core.tests_adr_governance.test_no_new_duplicate_adr_numbers (untracked macOS-duplicate ADR files, keyed on ADR-0086 — NOT ADR-0149, which I edited in place); (2,3) hosted_workspace.tests_observer_attach.{test_all_enumerators_unavailable_returns_none_fail_closed,test_cim_positive_and_negative_controls} (macOS CIM/WMI observer tests); (4) trade_copier.emitter.tests_bundle.test_no_appledouble_trailing_dot_or_unlisted_top_level_files (untracked `oneshot_attest_task_template 2.xml`). make halts at backend-test (Error 1), so frontend-parity/lint/build were NOT reached this run; this packet changed ZERO frontend files, so the Part-46 frontend posture (verify:parity + next build pass; prelint=vitest localStorage-polyfill env failure) is unchanged. The untracked clutter is local-working-tree only (git ls-files confirms) → a fresh CI checkout does not see it. Packet scope green: runner suite 22 OK, backtests 189 OK, tests/ market-data+native+adapter+pilot 270 OK.
+Evidence/privacy validation: new tests assert value-blind failure messages (stage/field labels only); the one-shot recovery report names slot labels + counts only; no raw price in any record.
+Commit identity/message validation: commit message ends with the Co-Authored-By trailer; PR body ends with the Generated-with trailer (applied on push).
+Final branch/HEAD/status: feat/tim-p46-native-pilot-runner (Part-47 SHA recorded on push); PR #752 review-only; NOT merged.
+Flow A ref unchanged: Yes (main untouched; no deploy).
+Branch pushed: recorded on push.
+
+Commands executed (backend/.venv/bin/python unless noted):
+  * manage.py test backtests.tests_tim_is6_50_native_pilot_runner --noinput    → 22 OK
+  * manage.py test backtests --noinput                                         → 189 OK
+  * python -m unittest tests.test_market_data_foundation tests.test_tim_is6_50_xauusd_native_candles tests.test_tim_native_release_adapter tests.test_tim_is6_50_xauusd_pilot → 270 OK
+  * make check                                                                 → <recorded below>
+
+Verified facts:
+  * The one-shot marker is claimed with os.O_EXCL BEFORE the single broker read; a rerun with the marker claimed but staging incomplete fails closed and the fake transport is never re-called (tests: partial / interrupted / concurrent → transport.calls unchanged or empty).
+  * Admission reuse re-verifies the staged signed release against the pinned operational public key (verify_operational_release_signature_v3 with the trust store + K-7 manifest bind) and binds the admitted parquet to the SIGNED digest — a self-consistent local-manifest hash is proven insufficient (test_self_consistent_admission_hash_is_insufficient), and a reuse without the pinned key refuses.
+  * The signer handoff matches the existing managed signer GuvFX_TimBatchSigner (wf_sign.ps1 stage→trigger→retrieve; key in C:\ProgramData\GuvFX\TIM\signing, never passed); rehearsed with a disposable key producing a trust-verifiable v3 envelope.
+  * The set_range_gate_env.ps1 edit is comment-only and byte-ASCII (verified); no executable line changed; the RULE 9 host AST-parse gate is unchanged (pwsh absent on this dev host, so not run here).
+Assumptions made:
+  * The approved per-signature invocation of the managed signer is the wf_sign.ps1 stage→trigger→retrieve handoff documented in ops/tim_release_workflow/ (read from source); the `--signer-cmd` wrapper name (wf_sign_fields.ps1) is illustrative — the operator supplies the host's actual approved wrapper that satisfies the fields-in/envelope-out contract.
+Deviations from the packet: None.
+One bounded next action: PM/Sponsor + operator — unchanged from Part 46: enable the already-deployed #50 gate, grant the four approvals, install the scoped pin, run the one command before the 2026-11-26 cap, then disable the gate. PR #752 stays review-only.
+```
+
 ## 2026-12-04 — Strategy Lab HTF pullback Part 46: built + fixture-tested the operator-invoked runner that wires the whole Part-45 pilot into ONE command (preflight → bounded D1/H4/M15 read → stage → managed signing → verified admission → save → reproduce); REVIEW-ONLY / DARK; no live read, signing, pin-store write, or gate change (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 Part-46 addendum; new PR on `feat/tim-p46-native-pilot-runner`; evaluator idle)
 
 ```

@@ -1,4 +1,11 @@
-# set_range_gate_env.ps1 -- GuvFX-TIM ADR-0149 Part 46 (DARK / review-only).
+# set_range_gate_env.ps1 -- GuvFX-TIM ADR-0149 Part 46 / Part 47 (DARK / review-only).
+#
+# Part-45 deployment state (reconciled): the reviewed #50 bridge CODE is already deployed on
+# WIN-RD8VDS93DK7; the range-gate route is currently DISABLED (the tenant env was restored to its
+# pristine backup, so the route answers 403 rates_range_pilot_disabled); the tenant watchdog
+# GuvFX_TenantBridgeWatchdog_50 is re-enabled and active; :8788 is untouched. Enabling the pilot is
+# therefore a GATE RE-ENABLE, NOT a redeploy: this script only flips the three gate env keys below and
+# ships no code; the watchdog is left exactly as it is. Enable, do the single authorised read, disable.
 #
 # Safely ENABLE or DISABLE the #50 native range-gate pilot by editing ONLY the gate's three
 # environment keys in the GuvFX_TenantBridge_50 tenant env file:

@@ -28,14 +28,32 @@ Fail-closed and value-blind throughout: every emitted record carries ids, digest
 counts only -- never a raw price, login, key, or signature byte. All pre-broker scope checks run in
 :func:`preflight`; the only broker interaction is the one range read inside
 :func:`acquire_stage_sign_admit`, and it is reached only after :func:`preflight` has passed and only when
-no complete staged inputs already exist (so a signing/admission retry resumes from the staged files with
-NO second broker read, NO duplicate publication, and NO second study).
+no complete staged inputs already exist.
+
+Two durable, fail-closed invariants protect that single read and the published release (Part 47):
+
+  * **One-shot acquisition (Part 47 task 1).** Before the first broker call the pipeline atomically claims
+    a durable per-root marker (``O_EXCL``). A rerun that finds the marker already claimed but staging
+    incomplete -- an interrupted acquisition, or a concurrent start that lost the race -- fails closed with
+    a value-blind recovery report and NEVER re-reads the broker; a rerun that finds complete staging skips
+    the read and marker entirely (resume / idempotent). The broker is therefore read at most once per
+    research root, ever.
+  * **Verified admission reuse (Part 47 task 2).** A resume reuses an already-admitted release ONLY after
+    re-establishing the full release->admission binding: the staged signed release re-verifies against the
+    pinned OPERATIONAL public key, the staged canonical parquet matches its signed digest, and the admitted
+    parquet on disk equals that same signed, trust-verified digest. A matching hash recorded inside a local
+    admission manifest alone is NOT sufficient; a mismatch is rejected (never silently reused or
+    overwritten). The Strategy Lab study stays idempotent on ``(owner, idempotency_key)`` upstream.
+
+So a signing/admission retry resumes from the staged files with NO second broker read, NO duplicate
+publication, and NO second study.
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
 import json
+import os
 from pathlib import Path
 
 from . import config as _cfg
@@ -51,6 +69,13 @@ from . import tim_release_signing_v3 as _sig
 _SLOT_TF = {"D": "D1", "H4": "H4", "M15": "M15"}
 
 ED25519_ALGORITHM = "ed25519-v1"
+
+# Durable one-shot acquisition marker (Part 47 task 1). A single file at the research root claims the one
+# broker read for this pilot. It is value-blind (ids / counts / the signing time only) and, once written,
+# never silently removed: a genuine re-acquire is a deliberate operator action (remove the marker + any
+# partial staging), never an implicit second read.
+ACQUISITION_MARKER_NAME = "acquisition.oneshot.json"
+ACQUISITION_MARKER_SCHEMA_ID = "guvfx.tim.native_pilot.acquisition_marker.v1"
 
 
 class PilotPipelineError(RuntimeError):
@@ -79,6 +104,48 @@ def _slot_staged(staging_dir: Path, slot: str) -> bool:
     return ((staging_dir / "manifest.json").is_file()
             and (staging_dir / "request.fields.json").is_file()
             and (staging_dir / stem).is_file())
+
+
+def _claim_single_acquisition(root: Path, staging_dirs: dict, *, created_at_utc,
+                              server_utc_offset_seconds) -> None:
+    """Atomically claim the one broker acquisition for this research root, BEFORE any broker call.
+
+    Reached only on the fresh path (staging incomplete and not a resume). Writes
+    ``ACQUISITION_MARKER_NAME`` with ``O_EXCL`` so exactly one caller can ever win. If the marker already
+    exists, acquisition was already claimed -- an interrupted acquisition or a concurrent start that lost
+    the race -- so this FAILS CLOSED with a value-blind recovery report and the broker is NOT read. Raising
+    here, before :func:`tim_is6_50_xauusd_native_candles.acquire_pilot_native_range`, is what guarantees at
+    most one broker read per root."""
+    marker = root / ACQUISITION_MARKER_NAME
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        raise PilotPipelineError("acquire/one_shot: cannot prepare the research root for acquisition") from None
+    payload = _c.canonical_json_bytes({
+        "schema_id": ACQUISITION_MARKER_SCHEMA_ID,
+        "pilot": _native.PILOT_NAME,
+        "calendar_id": _native.PILOT_CALENDAR_ID,
+        "release_ids": _release_ids(),
+        "created_at_utc": created_at_utc,
+        "server_utc_offset_seconds": int(server_utc_offset_seconds),
+    })
+    try:
+        fd = os.open(str(marker), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        have = [_SLOT_TF[s] for s in _SLOT_TF if _slot_staged(staging_dirs[s], s)]
+        missing = [_SLOT_TF[s] for s in _SLOT_TF if not _slot_staged(staging_dirs[s], s)]
+        raise PilotPipelineError(
+            "acquire/one_shot: this pilot's single acquisition is already claimed (marker present) but "
+            "staged inputs are incomplete (%d of %d slots staged: have=%s missing=%s). Refusing a second "
+            "broker read -- this is an interrupted acquisition or a concurrent start. Recovery: let a "
+            "concurrent acquisition finish and then resume sign/admit, or deliberately remove the "
+            "acquisition marker and any partial staging to re-acquire."
+            % (len(have), len(_SLOT_TF), ",".join(have) or "none", ",".join(missing) or "none")) from None
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(payload)
+    except OSError:
+        raise PilotPipelineError("acquire/one_shot: could not persist the acquisition marker") from None
 
 
 def preflight(*, calendar_pinstore_path, dest_root, signing_key_id, trust_store,
@@ -186,20 +253,86 @@ def _sign_staged(staging_dir: Path, *, sign_fields) -> bool:
     return True
 
 
-def _already_admitted(admitted_dir: Path) -> bool:
-    """True iff ``admitted_dir`` holds a complete admitted release whose on-disk parquet matches its
-    admission manifest digest -- so a resume can skip re-admission without a duplicate publication."""
-    man = admitted_dir / _fw.ADMISSION_MANIFEST_NAME
-    pq = admitted_dir / _fw.ADMITTED_PARQUET_NAME
-    if not (man.is_file() and pq.is_file()):
-        return False
+def _signed_canonical_parquet(manifest) -> tuple:
+    """(relative_path, sha256) of the ONE ``canonical_parquet`` file the staged signed manifest authorises.
+    The signed manifest is the authority for which parquet and what digest the admission must carry. Uses
+    the adapter's public role constant so the two stay in lock-step. Raises (value-blind) on any defect."""
+    files = manifest.get("files") if isinstance(manifest, dict) else None
+    entries = ([f for f in files if isinstance(f, dict)
+                and f.get("logical_role") == _adapter.CANONICAL_PARQUET_ROLE]
+               if isinstance(files, list) else [])
+    if len(entries) != 1:
+        raise PilotPipelineError(
+            "admit/reuse: signed manifest must carry exactly one canonical_parquet file")
+    entry = entries[0]
+    rel = entry.get("relative_path")
+    digest = entry.get("digest")
+    value = digest.get("value") if isinstance(digest, dict) else None
+    if not (isinstance(rel, str) and rel and not rel.startswith("/") and ".." not in rel.split("/")):
+        raise PilotPipelineError("admit/reuse: signed canonical_parquet path is absent or escapes the release dir")
+    if not (isinstance(value, str) and len(value) == 64):
+        raise PilotPipelineError("admit/reuse: signed canonical_parquet digest is not a sha256 value")
+    return rel, value
+
+
+def _verify_admission_binding(*, staging_dir: Path, admitted_dir: Path, trust_store) -> None:
+    """Re-establish the full release->admission binding before an existing admission may be reused.
+
+    A matching hash recorded inside the admitted manifest is NOT sufficient (it is self-consistent, not
+    bound to a trusted release). This re-verifies, fail-closed and value-blind:
+      1. the STAGED signed release verifies against the pinned OPERATIONAL public key (``trust_store``),
+         including the K-7 manifest<->envelope identity bind -- the public key comes only from the store;
+      2. the STAGED canonical parquet hashes to its signed digest (the release-to-admission binding the
+         adapter asserted at admission time);
+      3. the admitted manifest is a ``guvfx.nas_admission.v1`` record whose recorded digest the admitted
+         parquet matches, AND that admitted parquet equals the SIGNED, trust-verified digest.
+    Returns ``None`` iff the binding holds; otherwise raises :class:`PilotPipelineError`."""
+    # 1. staged signed release must verify against the pinned operational trust store.
+    man_path = staging_dir / "manifest.json"
+    sig_path = staging_dir / "manifest.sig.json"
     try:
-        m = json.loads(man.read_text(encoding="utf-8"))
-        cp = m.get("canonical_parquet") if isinstance(m, dict) else None
-        want = cp.get("sha256") if isinstance(cp, dict) else None
-        return isinstance(want, str) and hashlib.sha256(pq.read_bytes()).hexdigest() == want
-    except (ValueError, OSError):
-        return False
+        manifest_bytes = man_path.read_bytes()
+        manifest = json.loads(manifest_bytes)
+        signature = json.loads(sig_path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, OSError, ValueError):
+        raise PilotPipelineError(
+            "admit/reuse: staged signed release is missing or unreadable; cannot verify the existing "
+            "admission") from None
+    result = _sig.verify_operational_release_signature_v3(
+        signature, manifest_bytes, trust_store=trust_store, manifest=manifest)
+    if not result.ok:
+        raise PilotPipelineError(
+            "admit/reuse: the staged release does not verify against the pinned operational trust store "
+            "(%s); refusing to reuse the admission" % result.reason)
+
+    # 2. staged canonical parquet matches its signed digest (the release-to-admission binding).
+    rel, signed_digest = _signed_canonical_parquet(manifest)
+    try:
+        staged_sha = hashlib.sha256((staging_dir / rel).read_bytes()).hexdigest()
+    except (FileNotFoundError, OSError):
+        raise PilotPipelineError("admit/reuse: the staged canonical parquet is missing") from None
+    if not hmac.compare_digest(staged_sha, signed_digest):
+        raise PilotPipelineError("admit/reuse: the staged canonical parquet does not match its signed digest")
+
+    # 3. admitted record: nas_admission.v1, recorded digest matches the admitted bytes, AND the admitted
+    #    bytes are the signed, trust-verified release (binding, not mere local self-consistency).
+    try:
+        adm = json.loads((admitted_dir / _fw.ADMISSION_MANIFEST_NAME).read_text(encoding="utf-8"))
+    except (FileNotFoundError, OSError, ValueError):
+        raise PilotPipelineError("admit/reuse: the admitted manifest is missing or unreadable") from None
+    if not (isinstance(adm, dict) and adm.get("schema_id") == _fw.NAS_ADMISSION_SCHEMA_ID):
+        raise PilotPipelineError("admit/reuse: the admitted manifest is not a guvfx.nas_admission.v1 record")
+    cp = adm.get("canonical_parquet")
+    recorded = cp.get("sha256") if isinstance(cp, dict) else None
+    try:
+        admitted_sha = hashlib.sha256((admitted_dir / _fw.ADMITTED_PARQUET_NAME).read_bytes()).hexdigest()
+    except (FileNotFoundError, OSError):
+        raise PilotPipelineError("admit/reuse: the admitted parquet is missing") from None
+    if not (isinstance(recorded, str) and hmac.compare_digest(recorded, admitted_sha)):
+        raise PilotPipelineError("admit/reuse: the admitted parquet does not match its admission manifest digest")
+    if not hmac.compare_digest(admitted_sha, signed_digest):
+        raise PilotPipelineError(
+            "admit/reuse: the admitted parquet is not the signed, trust-verified release (binding mismatch)")
 
 
 def acquire_stage_sign_admit(*, calendar, transport, identity_probe, acceptance_evidence, dest_root,
@@ -234,6 +367,11 @@ def acquire_stage_sign_admit(*, calendar, transport, identity_probe, acceptance_
         if resume:
             raise PilotPipelineError(
                 "resume: complete staged inputs are required to resume (refusing to read the broker)")
+        # Durable one-shot claim BEFORE any broker call. An interrupted acquisition or a concurrent start
+        # (marker already present, staging incomplete) fails closed here with a recovery report and NO
+        # broker read. Winning the atomic claim is the sole gate to the single read below.
+        _claim_single_acquisition(root, staging_dirs, created_at_utc=created_at_utc,
+                                  server_utc_offset_seconds=server_utc_offset_seconds)
         # ---- THE single broker interaction (bounds + identity enforced before any page is accepted) ----
         read = _native.acquire_pilot_native_range(
             calendar=calendar, server_utc_offset_seconds=server_utc_offset_seconds,
@@ -266,7 +404,15 @@ def acquire_stage_sign_admit(*, calendar, transport, identity_probe, acceptance_
         if not do_admit:
             admitted_this_run[slot] = False
             continue
-        if _already_admitted(admitted_root / rid):
+        admitted_dir = admitted_root / rid
+        present = ((admitted_dir / _fw.ADMISSION_MANIFEST_NAME).is_file()
+                   and (admitted_dir / _fw.ADMITTED_PARQUET_NAME).is_file())
+        if present:
+            # Reuse an existing admission ONLY after re-binding it to the staged, trust-verified release.
+            # A self-consistent local hash is NOT enough; a mismatch is rejected (never silently reused or
+            # overwritten) so a tampered or stale admission cannot pass as this release's.
+            _verify_admission_binding(staging_dir=staging_dirs[slot], admitted_dir=admitted_dir,
+                                      trust_store=trust_store)
             admitted_this_run[slot] = False
             continue
         # Verified admission: signature verified vs the pinned trust store, parquet re-hashed, scope +
