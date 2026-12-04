@@ -75,6 +75,19 @@ class FakeBridge:
                 for k in ("account_login", "account_server", "trade_mode"):
                     resp.pop(k, None)
             return 200, json.dumps(resp).encode()
+        if p.path.endswith("/mt5/snapshots/rates_range"):
+            if self.broken in ("http500", "rates_range_http500"):
+                return 500, b'{"ok": false}'
+            df = int(q["date_from"][0])
+            dt = int(q["date_to"][0])
+            page = [{"time": df, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "tick_volume": 1},
+                    {"time": dt, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "tick_volume": 1}]
+            resp = {"ok": True, "symbol": q["symbol"][0], "timeframe": q["timeframe"][0], "mode": "range",
+                    "date_from": df, "date_to": dt, "count": len(page), "data": page, **self.identity}
+            if "bind_identity" not in q:
+                for k in ("account_login", "account_server", "trade_mode"):
+                    resp.pop(k, None)
+            return 200, json.dumps(resp).encode()
         return 404, b'{"ok": false}'
 
 
@@ -233,6 +246,62 @@ class TestEndToEndViaCapture(_NetworkDisabled):
             _run(f, store=st)
         with self.assertRaises(S.SealedStoreError):
             st.read_receipt(artifact_key=C._artifact_key(START_MIN, CUTOFF_MIN))
+
+
+class TestRatesRange(_NetworkDisabled):
+    """Part-43: the date-bounded rates_range transport method. Fail-closed on bad bounds BEFORE any request;
+    identity echo always requested; params transported verbatim; the count/position rates path is untouched."""
+
+    def test_params_and_bind_identity_sent(self):
+        f = FakeBridge(minutes=range(START_MIN, CUTOFF_MIN))
+        page = _transport(f).rates_range(symbol="XAUUSD.std", timeframe="D1",
+                                         date_from=100, date_to=200, timeout_s=5.0)
+        self.assertTrue(page["ok"])
+        self.assertEqual(page["mode"], "range")
+        self.assertIn("account_login", page)              # present only because bind_identity=1 was sent
+        url = f.calls[-1][0]
+        for frag in ("date_from=100", "date_to=200", "bind_identity=1", "timeframe=D1", "symbol=XAUUSD.std"):
+            self.assertIn(frag, url)
+
+    def test_non_integer_bounds_rejected_before_request(self):
+        f = FakeBridge(minutes=range(START_MIN, CUTOFF_MIN))
+        t = _transport(f)
+        for df, dt in ((1.5, 200), (100, "x"), (None, 200), (True, 200), (100, 2.0)):
+            with self.assertRaises(LB.LiveBridgeError):
+                t.rates_range(symbol="XAUUSD.std", timeframe="D1", date_from=df, date_to=dt, timeout_s=5.0)
+        self.assertEqual(f.calls, [])                     # rejected before any http_get
+
+    def test_non_increasing_bounds_rejected_before_request(self):
+        f = FakeBridge(minutes=range(START_MIN, CUTOFF_MIN))
+        t = _transport(f)
+        for df, dt in ((200, 200), (300, 200)):
+            with self.assertRaises(LB.LiveBridgeError):
+                t.rates_range(symbol="XAUUSD.std", timeframe="D1", date_from=df, date_to=dt, timeout_s=5.0)
+        self.assertEqual(f.calls, [])
+
+    def test_timeout_passed_and_revalidated(self):
+        f = FakeBridge(minutes=range(START_MIN, CUTOFF_MIN))
+        _transport(f).rates_range(symbol="XAUUSD.std", timeframe="D1", date_from=100, date_to=200, timeout_s=3.5)
+        self.assertEqual(f.last_timeout, 3.5)
+        g = FakeBridge(minutes=range(START_MIN, CUTOFF_MIN))
+        t = _transport(g)
+        for to in (0, -1):
+            with self.assertRaises(LB.LiveBridgeError):
+                t.rates_range(symbol="XAUUSD.std", timeframe="D1", date_from=100, date_to=200, timeout_s=to)
+        self.assertEqual(g.calls, [])
+
+    def test_auth_sent_and_wrong_token_rejected(self):
+        f = FakeBridge(minutes=range(START_MIN, CUTOFF_MIN))
+        _transport(f).rates_range(symbol="XAUUSD.std", timeframe="D1", date_from=100, date_to=200, timeout_s=5.0)
+        self.assertEqual(f.calls[-1][1].get(LB.AGENT_TOKEN_HEADER), GOOD_TOKEN)
+        with self.assertRaises(LB.LiveBridgeError):
+            _transport(f, token="nope").rates_range(symbol="XAUUSD.std", timeframe="D1",
+                                                    date_from=100, date_to=200, timeout_s=5.0)
+
+    def test_http_error_fails_closed(self):
+        f = FakeBridge(minutes=range(START_MIN, CUTOFF_MIN), broken="rates_range_http500")
+        with self.assertRaises(LB.LiveBridgeError):
+            _transport(f).rates_range(symbol="XAUUSD.std", timeframe="D1", date_from=100, date_to=200, timeout_s=5.0)
 
 
 class TestDefaultPathNeedsNetwork(_NetworkDisabled):

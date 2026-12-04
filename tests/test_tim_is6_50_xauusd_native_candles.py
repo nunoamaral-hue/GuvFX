@@ -568,5 +568,272 @@ class BoundedNativeRangeRequestTests(unittest.TestCase):
         self.assertEqual(r["date_to_server_epoch"] - self.OFF, FW._epoch_min(r["date_to_utc"]) * 60)
 
 
+# ---- Part 43: the governed, bounds-enforced range READ ------------------------------------------
+_OFF = 7200
+_SERVER = REG.resolve_instrument("XAUUSD").server_identity
+
+
+def _srv(iso):
+    """Server-local epoch for a true-UTC iso (server = UTC + offset); mirrors _server_pages."""
+    return (CAL._epoch_min(iso) * 60) + _OFF
+
+
+def _rbar(iso):
+    return {"time": _srv(iso), **_ohlc()}
+
+
+# Within-bounds, grid-valid bridge pages keyed by TIMEFRAME LABEL (what rates_range is called with).
+# Includes the warm-up daily, body, and the exit-tail bars at each timeframe's date_to.
+_HAPPY = {
+    "D1": [_rbar("2026-11-01T22:00:00Z"), _rbar("2026-11-09T22:00:00Z"),
+           _rbar("2026-11-10T22:00:00Z"), _rbar("2026-11-24T22:00:00Z")],
+    "H4": [_rbar("2026-11-11T02:00:00Z"), _rbar("2026-11-25T18:00:00Z")],
+    "M15": [_rbar("2026-11-11T08:15:00Z"), _rbar("2026-11-25T23:45:00Z")],
+}
+# GOOD-derived pages (label-keyed) that the converted output can feed straight into prepare.
+_PREPARE_FEED = {FW.TF_LABELS[s]: [_rbar(r["open_time"]) for r in GOOD[s]] for s in FW.TF_LABELS}
+
+
+class _FakeRangeTransport:
+    """In-process fake of LiveBridgeTransport.rates_range. Records every call and returns canned server-local
+    bridge pages with the opt-in identity echo. External network is never touched. Knobs drive fail-closed
+    cases (dropped echo, wrong server/trade_mode/login, echo mismatches, not-ok)."""
+
+    def __init__(self, pages, *, server=_SERVER, login="51763832", trade_mode=2, ok=True,
+                 drop_echo=False, bad_server=None, logins=None,
+                 force_symbol=None, force_timeframe=None, force_mode=None, bump_from=False):
+        self.pages = pages
+        self.server = server
+        self.login = login
+        self.trade_mode = trade_mode
+        self.ok = ok
+        self.drop_echo = drop_echo
+        self.bad_server = bad_server
+        self.logins = logins or {}
+        self.force_symbol = force_symbol
+        self.force_timeframe = force_timeframe
+        self.force_mode = force_mode
+        self.bump_from = bump_from
+        self.calls = []
+
+    def rates_range(self, *, symbol, timeframe, date_from, date_to, timeout_s):
+        self.calls.append({"symbol": symbol, "timeframe": timeframe, "date_from": date_from,
+                           "date_to": date_to, "timeout_s": timeout_s})
+        data = self.pages.get(timeframe, [])
+        resp = {
+            "ok": self.ok,
+            "symbol": self.force_symbol or symbol,
+            "timeframe": self.force_timeframe or timeframe,
+            "mode": self.force_mode if self.force_mode is not None else "range",
+            "date_from": date_from + (1 if self.bump_from else 0),
+            "date_to": date_to,
+            "count": len(data),
+            "data": data,
+        }
+        if not self.drop_echo:
+            resp["account_login"] = self.logins.get(timeframe, self.login)
+            resp["account_server"] = self.bad_server if self.bad_server is not None else self.server
+            resp["trade_mode"] = self.trade_mode
+        return resp
+
+
+def _acquire(transport, **kw):
+    return N.acquire_pilot_native_range(
+        calendar=kw.get("calendar", CANDIDATE),
+        server_utc_offset_seconds=kw.get("offset", _OFF),
+        identity_probe=kw.get("probe", _probe()),
+        transport=transport,
+        timeout_s=kw.get("timeout_s", 5),
+        pilot_name=kw.get("pilot_name", N.PILOT_NAME),
+    )
+
+
+class AcquirePilotNativeRangeTests(unittest.TestCase):
+    """Part-43: the executable, bounds-enforced range read. Scope is bound BEFORE any broker call; every
+    page is identity-bound and proven within the authorised [date_from, date_to]; the axis subtracts once."""
+
+    def test_happy_path_true_utc_and_feeds_prepare(self):
+        t = _FakeRangeTransport(_PREPARE_FEED)
+        res = _acquire(t)
+        self.assertEqual(set(res["native_by_tf"]), set(FW.TF_LABELS))
+        # Exactly-once conversion: the converted true-UTC opens equal the GOOD opens we encoded server-side.
+        self.assertEqual([r["open_time"] for r in res["native_by_tf"]["D"]],
+                         [r["open_time"] for r in GOOD["D"]])
+        self.assertEqual(res["native_by_tf"]["M15"][0]["open_time"], GOOD["M15"][0]["open_time"])
+        # One call per timeframe; identity bound.
+        self.assertEqual(len(t.calls), 3)
+        self.assertTrue(res["identity"]["account_identity_bound"])
+        self.assertEqual(res["identity"]["trade_mode"], 2)
+        # probe-DERIVED (not a hardcoded literal): the emitted server identity echoes the verified probe.
+        self.assertEqual(res["identity"]["server_identity"], _probe()["server_identity"])
+        # The converted rows pass the full native gate end-to-end.
+        prepared = N.prepare_pilot_native_candles(
+            res["native_by_tf"], calendar=CANDIDATE, acceptance_evidence=_acceptance(0), identity_probe=_probe())
+        self.assertEqual(set(prepared), set(FW.TF_LABELS))
+
+    def test_provenance_is_value_blind(self):
+        res = _acquire(_FakeRangeTransport(_PREPARE_FEED))
+        for slot, prov in res["provenance"].items():
+            self.assertNotIn("open", prov)
+            self.assertNotIn("close", prov)
+            self.assertNotIn("account_login", prov)
+            self.assertNotIn("login", prov)
+            self.assertIn("bar_count", prov)
+            self.assertEqual(prov["mode"], "historical_range")
+        # The emitted identity block carries no raw login either.
+        self.assertNotIn("account_login", res["identity"])
+
+    def test_calls_use_exact_server_epoch_bounds(self):
+        t = _FakeRangeTransport(_HAPPY)
+        _acquire(t)
+        reqs = N.build_bounded_native_range_requests(calendar=CANDIDATE, server_utc_offset_seconds=_OFF)
+        by_label = {reqs[s]["timeframe"]: reqs[s] for s in FW.TF_LABELS}
+        for call in t.calls:
+            req = by_label[call["timeframe"]]
+            self.assertEqual(call["date_from"], req["date_from_server_epoch"])
+            self.assertEqual(call["date_to"], req["date_to_server_epoch"])
+            self.assertEqual(call["symbol"], req["symbol"])
+
+    def test_warmup_and_exit_tails_present(self):
+        res = _acquire(_FakeRangeTransport(_HAPPY))
+        d_opens = [r["open_time"] for r in res["native_by_tf"]["D"]]
+        self.assertIn("2026-11-01T22:00:00Z", d_opens)   # warm-up Nov-2 server-day daily
+        self.assertIn("2026-11-24T22:00:00Z", d_opens)   # near-cap exit daily
+        self.assertIn("2026-11-25T18:00:00Z", [r["open_time"] for r in res["native_by_tf"]["H4"]])
+        self.assertIn("2026-11-25T23:45:00Z", [r["open_time"] for r in res["native_by_tf"]["M15"]])
+
+    def test_utc_mapping_subtracts_offset_exactly_once(self):
+        res = _acquire(_FakeRangeTransport(_HAPPY))
+        first = res["native_by_tf"]["D"][0]
+        self.assertEqual(CAL._epoch_min(first["open_time"]) * 60, _HAPPY["D1"][0]["time"] - _OFF)
+
+    def test_upper_bound_bar_past_date_to_rejected(self):
+        reqs = N.build_bounded_native_range_requests(calendar=CANDIDATE, server_utc_offset_seconds=_OFF)
+        pages = copy.deepcopy(_PREPARE_FEED)
+        pages["D1"].append({"time": reqs["D"]["date_to_server_epoch"] + 86400, **_ohlc()})
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(pages))
+
+    def test_lower_bound_bar_before_date_from_rejected(self):
+        reqs = N.build_bounded_native_range_requests(calendar=CANDIDATE, server_utc_offset_seconds=_OFF)
+        pages = copy.deepcopy(_PREPARE_FEED)
+        pages["D1"].insert(0, {"time": reqs["D"]["date_from_server_epoch"] - 86400, **_ohlc()})
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(pages))
+
+    def test_malformed_bar_rejected_at_acquire(self):
+        # The acquire-level per-bar guards (non-dict / missing 'time' / non-int time) must bite in acquire itself,
+        # before the converter's own duplicate guard. A FLOAT time at a WITHIN-bounds epoch reaches the type guard
+        # (which precedes the bounds check), so it proves the acquire-layer guard, not the converter backstop.
+        within = _PREPARE_FEED["D1"][0]["time"]  # a known in-bounds epoch
+        for bad in (float(within), None):  # float time; missing-time handled below
+            pages = copy.deepcopy(_PREPARE_FEED)
+            pages["D1"].append({"time": bad, **_ohlc()} if bad is not None else {**_ohlc()})
+            with self.subTest(bad=bad):
+                with self.assertRaises(N.NativeCandleError):
+                    _acquire(_FakeRangeTransport(pages))
+        pages = copy.deepcopy(_PREPARE_FEED)
+        pages["D1"].append("not-a-bar-object")
+        with self.subTest(bad="non-dict"):
+            with self.assertRaises(N.NativeCandleError):
+                _acquire(_FakeRangeTransport(pages))
+
+    def test_login_pin_enforced_when_probe_supplies_it(self):
+        # Value-blind by default (no login pin), but when the probe DOES carry an expected account_login the
+        # optional constant-time pin is enforced: a matching login passes, a mismatched login fails closed.
+        ok_probe = _probe(); ok_probe["account_login"] = "51763832"      # matches the fake's default login
+        res = _acquire(_FakeRangeTransport(_PREPARE_FEED), probe=ok_probe)
+        self.assertEqual(set(res["native_by_tf"]), set(FW.TF_LABELS))
+        bad_probe = _probe(); bad_probe["account_login"] = "99999999"    # != the fake's login
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(_PREPARE_FEED), probe=bad_probe)
+
+    # ---- scope bound BEFORE any broker call: the transport must NOT be touched ----
+    def test_wrong_pilot_name_fails_before_call(self):
+        t = _FakeRangeTransport(_PREPARE_FEED)
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(t, pilot_name="some-other-pilot")
+        self.assertEqual(t.calls, [])
+
+    def test_bad_probe_fails_before_call(self):
+        # Probe-binding failures surface as the registry's own IdentityBindingError (unwrapped, by convention),
+        # and must fire before any broker call.
+        t = _FakeRangeTransport(_PREPARE_FEED)
+        bad = _probe(); bad["trade_mode"] = 1  # demo, not live
+        with self.assertRaises(REG.IdentityBindingError):
+            _acquire(t, probe=bad)
+        self.assertEqual(t.calls, [])
+
+    def test_wrong_calendar_fails_before_call(self):
+        t = _FakeRangeTransport(_PREPARE_FEED)
+        cal = copy.deepcopy(CANDIDATE); cal["calendar_id"] = "is6_xauusd_std_v1"
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(t, calendar=cal)
+        self.assertEqual(t.calls, [])
+
+    def test_wrong_offset_fails_before_call(self):
+        t = _FakeRangeTransport(_PREPARE_FEED)
+        for bad in (0, 3600, 10800):
+            with self.assertRaises(N.NativeCandleError):
+                _acquire(t, offset=bad)
+        self.assertEqual(t.calls, [])
+
+    def test_bad_timeout_fails_before_call(self):
+        t = _FakeRangeTransport(_PREPARE_FEED)
+        for bad in (0, -1, 0.0, True):
+            with self.assertRaises(N.NativeCandleError):
+                _acquire(t, timeout_s=bad)
+        self.assertEqual(t.calls, [])
+
+    def test_missing_transport_fails(self):
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(None)
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(object())  # no rates_range attribute
+
+    # ---- per-page identity / echo binding ----
+    def test_missing_identity_echo_rejected(self):
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(_PREPARE_FEED, drop_echo=True))
+
+    def test_wrong_server_rejected(self):
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(_PREPARE_FEED, bad_server="SomeOther-Broker-Live"))
+
+    def test_non_live_trade_mode_rejected(self):
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(_PREPARE_FEED, trade_mode=0))
+
+    def test_cross_page_login_mismatch_rejected(self):
+        logins = {FW.TF_LABELS["D"]: "A", FW.TF_LABELS["H4"]: "A", FW.TF_LABELS["M15"]: "B"}
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(_PREPARE_FEED, logins=logins))
+
+    def test_not_ok_response_rejected(self):
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(_PREPARE_FEED, ok=False))
+
+    def test_empty_page_rejected(self):
+        pages = copy.deepcopy(_PREPARE_FEED); pages[FW.TF_LABELS["H4"]] = []
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(pages))
+
+    def test_symbol_echo_mismatch_rejected(self):
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(_PREPARE_FEED, force_symbol="XAUUSD.wrong"))
+
+    def test_timeframe_echo_mismatch_rejected(self):
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(_PREPARE_FEED, force_timeframe="H1"))
+
+    def test_mode_echo_mismatch_rejected(self):
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(_PREPARE_FEED, force_mode="count"))
+
+    def test_bounds_echo_mismatch_rejected(self):
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(_PREPARE_FEED, bump_from=True))
+
+
 if __name__ == "__main__":
     unittest.main()

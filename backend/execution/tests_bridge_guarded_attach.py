@@ -9,7 +9,7 @@ Proves the bridge's never-launch attach:
   initialize so a DOWN terminal is NEVER launched, requires broker-connected + an account identity, never
   calls mt5.login(), and releases (shutdown) any attach it opened on failure.
 - Structural never-launch invariant: probe precedes initialize, initialize is guarded by `running`, no
-  mt5.login in the wrapper, and all 10 bridge initialize sites route through guarded_initialize.
+  mt5.login in the wrapper, and all bridge initialize sites (currently 15) route through guarded_initialize.
 """
 import ast
 import copy
@@ -359,12 +359,16 @@ class GuardedAttachStructureTests(SimpleTestCase):
         self.assertNotIn("mt5.login(", self.guarded)
 
     def test_all_call_sites_route_through_guarded_initialize(self):
-        # 13 sites: +1 for fetch_account_snapshot (P0 data-isolation — the per-tenant /mt5/snapshots/account
+        # 15 sites: +1 for fetch_account_snapshot (P0 data-isolation — the per-tenant /mt5/snapshots/account
         # read must attach through the SAME guarded path as every other MT5 attach, never a raw initialize);
         # +1 for partial_close_position (ADR-0055 DEMO partial-close primitive attaches through the guard too);
         # +1 for _guard_follower_snapshot (ADR-0085 — the copier lifecycle-guard's follower pre/post snapshot
-        # read attaches through the SAME guarded path, never a raw initialize).
-        self.assertEqual(self.src.count("if not guarded_initialize(mt5, init_kwargs):"), 13)
+        # read attaches through the SAME guarded path, never a raw initialize);
+        # +1 for fetch_ohlc_rates_range (ADR-0149 Part 43 — the date-bounded native range read attaches through
+        # the SAME guarded path);
+        # +1 for _read_account_identity (ADR-0149 Part 44 — the #50 pilot gate's pre-fetch identity read attaches
+        # through the SAME guarded path, never a raw initialize).
+        self.assertEqual(self.src.count("if not guarded_initialize(mt5, init_kwargs):"), 15)
         # The only remaining raw mt5.initialize(**init_kwargs) calls are the two inside the wrapper.
         self.assertEqual(self.src.count("bool(mt5.initialize(**init_kwargs))"), 2)
         self.assertNotIn("if not mt5.initialize(**init_kwargs):", self.src)

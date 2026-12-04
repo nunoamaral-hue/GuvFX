@@ -120,3 +120,19 @@ class LiveBridgeTransport:
         params = {"symbol": symbol, "timeframe": timeframe, "count": count, "start_pos": start_pos,
                   "bind_identity": 1}
         return self._get_json("/mt5/snapshots/rates", params, timeout_s)
+
+    def rates_range(self, *, symbol, timeframe, date_from, date_to, timeout_s) -> dict:
+        """Date-bounded historical read: GET /mt5/snapshots/rates_range, identity echo always requested.
+
+        ``date_from``/``date_to`` are epoch SECONDS on the clock the bridge expects; this transport only transports
+        them and performs no timezone arithmetic. Fail closed on non-integer or non-increasing bounds before any
+        request. Every pilot-scope constraint (account, symbol, per-timeframe bounds) is the governed caller's
+        responsibility, applied before this is called. The shared ``rates`` (count/position) path is untouched."""
+        if isinstance(date_from, bool) or isinstance(date_to, bool) \
+                or not isinstance(date_from, int) or not isinstance(date_to, int):
+            raise LiveBridgeError("date_from and date_to must be integer epoch seconds")
+        if date_from >= date_to:
+            raise LiveBridgeError("date_from must be strictly less than date_to")
+        params = {"symbol": symbol, "timeframe": timeframe, "date_from": date_from,
+                  "date_to": date_to, "bind_identity": 1}
+        return self._get_json("/mt5/snapshots/rates_range", params, timeout_s)

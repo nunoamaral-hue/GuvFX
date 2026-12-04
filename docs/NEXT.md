@@ -1,5 +1,48 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — PILOT SCOPE NOW ENFORCED AT THE BRIDGE ROUTE TOO (disabled-by-default #50 gate; defence in depth) (Part 44); LIVE RETRIEVAL HELD on DEPLOY+ENABLE + 4 APPROVALS (same REVIEW-ONLY / DARK PR #750 on `feat/tim-native-range-read-path`) (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 44; ADR-0149 Part-44 addendum)
+**DONE this packet (additive to Part 43):** Closed the deployment gap. The deployed `GET /mt5/snapshots/rates_range`
+route is now the pilot gate `serve_pilot_rates_range` (`scripts/mt5_signal_bridge.py`): **disabled by default**
+(`MT5_RATES_RANGE_PILOT_ENABLED` unset → `403`), **fail-closed** `503` if enabled without the expected-identity env, and
+when enabled it requires the expected #50 account+server identity, `XAUUSD.std`, a `D1`/`H4`/`M15` timeframe, and a window
+inside the approved per-TF bounds (hard cap `2026-11-26T00:00Z`) — out-of-scope symbol/timeframe/window refused `400`
+**before any MT5 contact**; wrong/absent account refused `403`/`502` **before any rates call**. The reusable range
+**primitive stays generic/internal** (Windows-primitive boundary intact); count/M1/tick **untouched**; gate body
+emits **no logs** (no price ever logged), refusals value-blind. Fixture tests `TestPilotRatesRangeRoute` (19) +
+`TestPilotScopeConstants` (5) in the already-CI-wired `tests/test_mt5_bridge_rates_range.py` prove the fetcher is
+reached only on an allowed request and never on a refusal, pin `trade_mode==2` and the governance window/offset/cap
+to independent literals, and drive the real env `config=None` path. **4-dim adversarial review (verified): 0
+gate-bypass findings**; 9 nits/minors folded in (whitespace identity → `503`; corrected the "never logged" wording;
+test hardening, each load-bearing by positive control). Verification: `test_mt5_bridge_rates_range` **42 OK**;
+transport+native+market-data (forbidden-literal scan) **252 OK**; bridge-reader **17 OK**; no regressions.
+
+**ONE bounded next action (PM/Sponsor + operator; out of this packet):** act on the **consolidated approval request** in
+`docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md` — **deploy + enable** the #50 range gate
+(`MT5_RATES_RANGE_PILOT_ENABLED=1` + expected-identity env on the #50 host only), confirm it is gated via the
+route-confirmation probes (OFF → `403`; out-of-scope → `400`, no bars), then grant the bounded-read GO (before the
+`2026-11-26T00:00:00Z` cap). Signing GO + key pin, pilot-calendar pin placement `…7926e7a`, and the #750 merge remain
+their own gates. Everything live remains HELD on operator / managed-signer / PM; #750 stays review-only.
+
+## ★ STRATEGY LAB HTF PULLBACK — ONE EXECUTABLE, DATE-BOUNDED NATIVE READ PATH QUALIFIED (Part 43); LIVE RETRIEVAL HELD on DEPLOY + 4 APPROVALS (NEW REVIEW-ONLY / DARK PR off `main` @ `d7c2713e`) (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 43; ADR-0149 Part-43 addendum)
+**DONE this packet (additive to Part 42):** Confirmed the deployed `:8807` route (`copy_rates_from_pos`, count/position)
+**cannot** express a date range → built one focused, fixture-tested **DARK** path: a generic bridge
+`GET /mt5/snapshots/rates_range` (`fetch_ohlc_rates_range` → `mt5.copy_rates_range`; validation-first, bars-cap 5000, no
+pilot semantics — the Windows-primitive boundary holds), a `rates_range` transport method, and a governed
+`acquire_pilot_native_range(...)` reader enforcing the **full pilot scope before any broker call** (named pilot → registry
+identity bind → proven-in-bounds `build_bounded_native_range_requests`), then per-page identity binding (server +
+`trade_mode == 2` + non-empty login, same login across pages), symbol/timeframe/`mode`/bounds echo checks, **per-bar epoch
+within `[date_from, date_to]`** (upper bound tested), and the single UTC subtraction via the merged Part-41 adapter.
+Value-blind output. Shared M1 / count-position / tick paths untouched. Both new test files wired into CI; forbidden-literal
+scan still green. Verification: native **83 OK**, transport **26 OK** (`TestRatesRange`), bridge-range **10 OK**,
+`tim_is6_50_* 321 OK`, `market_data_* 184 OK`, no regressions.
+
+**ONE bounded next action (PM/Sponsor + operator; out of this packet):** **deploy** `GET /mt5/snapshots/rates_range` to the
+#50 bridge host (the deployment-approval change; test evidence = `test_mt5_bridge_rates_range.py` +
+`TestRatesRange`), then grant the four approvals (bounded-read GO before the `2026-11-26T00:00:00Z` cap; operational signing
+GO + public-key pin; pilot-calendar pin placement `…7926e7a`; merge of the Part-43 DARK PR) → the operator runs
+`docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md` step 2a (`acquire_pilot_native_range`) → steps 3–6. Everything live
+remains HELD on operator / managed-signer / PM.
+
 ## ★ STRATEGY LAB HTF PULLBACK — READ CORRECTED TO A BOUNDED DATE RANGE + AXIS ESTABLISHED FROM DATED EVIDENCE; #749 AUTHORIZED TO MERGE REPO-ONLY AFTER 5 GREEN CI CHECKS; LIVE RETRIEVAL HELD (Part 42; SAME REVIEW-ONLY / DARK PR on `feat/tim-native-bridge-utc-adapter`); GOLD RUN STILL BLOCKED ON PM/SPONSOR + OPERATOR (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 42; ADR-0149 Part-42 addendum)
 **DONE this packet (additive to Part 41):** **(Task 1)** corrected the operator read: the Part 40/41
 `fetch_ohlc_rates(count, start_pos=0)` reads the **latest** bars and overshoots the hard cap, so it can never reach the

@@ -649,3 +649,154 @@ def build_bounded_native_range_requests(*, calendar: dict, server_utc_offset_sec
     return {slot: build_bounded_native_range_request(
         slot, calendar=calendar, server_utc_offset_seconds=server_utc_offset_seconds)
         for slot in _fw.TF_LABELS}
+
+
+# ---- the governed, bounds-enforced range READ (Part 43) -----------------------------------------
+_PAGE_IDENTITY_FIELDS = ("account_login", "account_server", "trade_mode")
+
+
+def _assert_native_page_identity(page: dict, *, probe: dict) -> str:
+    """Bind ONE bridge range page to the verified #50 terminal (fail-closed, value-blind). Returns the
+    page's observed login string for cross-page consistency — the caller never emits it.
+
+    The bridge echoes ``account_login``/``account_server``/``trade_mode`` only when the request opted into
+    ``bind_identity`` (the transport always does). An echo that is missing, a ``trade_mode`` that is not the
+    live ``2``, an empty login, or a server that does not match the identity the probe already verified each
+    fails closed — so a page from the wrong terminal, or an unbound page, can never be treated as bound. If
+    the probe additionally pins an expected login, it is compared constant-time. Mirrors the M1 engine's
+    per-page binding; adds nothing executable."""
+    if not isinstance(page, dict):
+        raise NativeCandleError("native range page must be an object")
+    for f in _PAGE_IDENTITY_FIELDS:
+        if f not in page:
+            raise NativeCandleError(
+                "native range page is missing the read-only identity echo (unbound page refused)")
+    if page.get("trade_mode") != 2:
+        raise NativeCandleError("native range page trade_mode is not the live account mode (2)")
+    login = page.get("account_login")
+    if not isinstance(login, str) or not login:
+        raise NativeCandleError("native range page has no account_login in the identity echo")
+    server = page.get("account_server")
+    expected_server = probe.get("server_identity")
+    if not isinstance(server, str) or not isinstance(expected_server, str) or not expected_server \
+            or not hmac.compare_digest(server, expected_server):
+        raise NativeCandleError("native range page account_server does not match the verified #50 server")
+    want_login = probe.get("account_login")
+    if isinstance(want_login, str) and want_login:
+        if not hmac.compare_digest(login, want_login):
+            raise NativeCandleError("native range page account_login does not match the pinned expected login")
+    return login
+
+
+def acquire_pilot_native_range(*, calendar: dict, server_utc_offset_seconds: int, identity_probe: dict,
+                               transport, timeout_s, pilot_name: str = PILOT_NAME) -> dict:
+    """Perform ONE governed, bounds-enforced, date-anchored native D1/H4/M15 range read for the pilot and
+    return the TRUE-UTC ``native_by_tf`` rows plus value-blind provenance. Fail-closed throughout.
+
+    This is the executable read path Part 43 qualifies: it binds the FULL pilot scope BEFORE any broker call,
+    then transports each timeframe's bounded range through the injected ``transport`` (the live bridge's
+    ``rates_range``), verifies identity and bounds on every page, and converts to true UTC exactly once via
+    :func:`native_bridge_pages_to_utc_rows`. It NEVER signs, stages, admits, writes a pin, or publishes — the
+    caller does those under the separate Sponsor-gated steps. ``transport`` is injected (never constructed
+    here), there is no CLI wiring to it, and the test suite drives it with an in-process fake, so importing or
+    unit-testing this module performs no live call.
+
+    Order of enforcement (each step fails closed before the next; the transport is NEVER touched until all
+    pre-call scope checks pass):
+      1. the pilot name is the one named pilot;
+      2. the identity probe binds to the pinned #50 identity (:func:`bind_pilot_identity`, delegating to the
+         registry — same bind as the M1 engine);
+      3. the bounded, in-bounds range requests for all three timeframes are built and PROVEN in-bounds
+         (:func:`build_bounded_native_range_requests`, which also binds the pinned pilot calendar);
+      4. only then is each range transported; every page is bound to the verified terminal
+         (:func:`_assert_native_page_identity`), confirmed to echo the exact requested symbol/timeframe/mode
+         and bounds, required to be non-empty, and every returned bar's epoch is proven within the authorised
+         server-local ``[date_from, date_to]`` (the upper bound especially), and all pages are proven to come
+         from the SAME login;
+      5. the pages convert to true UTC once via the merged adapter.
+
+    Value-blind: provenance carries ids, labels, UTC/epoch bounds and counts only — never a price or a raw
+    login. ``server_utc_offset_seconds`` is explicit, has no default, and is reconciled by the builder and the
+    adapter against the pinned calendar.
+    """
+    # 1. pilot name — scope before anything.
+    if pilot_name != PILOT_NAME:
+        raise NativeCandleError("pilot_name is not the named pilot %r" % PILOT_NAME)
+    if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
+        raise NativeCandleError("an explicit positive timeout_s is required")
+    if transport is None or not hasattr(transport, "rates_range"):
+        raise NativeCandleError("a transport exposing rates_range(...) is required (none constructed here)")
+    # 2. identity bind (fail-closed; delegates to the registry) — BEFORE any broker call.
+    bind_pilot_identity(identity_probe)
+    # 3. bounded, proven-in-bounds requests for all three timeframes (also binds the pinned calendar).
+    requests = build_bounded_native_range_requests(
+        calendar=calendar, server_utc_offset_seconds=server_utc_offset_seconds)
+
+    # 4. transport each range and verify every page (identity, echo, bounds). Only now is the broker touched.
+    pages_by_tf: dict = {}
+    provenance: dict = {}
+    seen_login = None
+    for slot in _fw.TF_LABELS:
+        req = requests[slot]
+        lo = req["date_from_server_epoch"]
+        hi = req["date_to_server_epoch"]
+        resp = transport.rates_range(
+            symbol=req["symbol"], timeframe=req["timeframe"],
+            date_from=lo, date_to=hi, timeout_s=timeout_s)
+        if not isinstance(resp, dict) or not resp.get("ok"):
+            raise NativeCandleError("%s: native range read did not return ok" % slot)
+        if resp.get("symbol") != req["symbol"]:
+            raise NativeCandleError("%s: native range response symbol does not match the request" % slot)
+        if resp.get("timeframe") != req["timeframe"]:
+            raise NativeCandleError("%s: native range response timeframe does not match the request" % slot)
+        if resp.get("mode") != "range":
+            raise NativeCandleError("%s: native range response is not a range read (mode mismatch)" % slot)
+        if resp.get("date_from") != lo or resp.get("date_to") != hi:
+            raise NativeCandleError("%s: native range response bounds do not echo the requested bounds" % slot)
+        login = _assert_native_page_identity(resp, probe=identity_probe)
+        if seen_login is None:
+            seen_login = login
+        elif not hmac.compare_digest(login, seen_login):
+            raise NativeCandleError("%s: native range page came from a different login than earlier pages" % slot)
+        rows = resp.get("data")
+        if not isinstance(rows, list) or not rows:
+            raise NativeCandleError("%s: native range read returned no bars" % slot)
+        for bar in rows:
+            if not isinstance(bar, dict) or "time" not in bar:
+                raise NativeCandleError("%s: native range bar must be an object with an epoch 'time'" % slot)
+            t = bar["time"]
+            if isinstance(t, bool) or not isinstance(t, int):
+                raise NativeCandleError("%s: native range bar time is not an integer epoch second" % slot)
+            if t < lo or t > hi:
+                raise NativeCandleError(
+                    "%s: native range bar epoch is outside the authorised [date_from, date_to] bounds" % slot)
+        pages_by_tf[slot] = rows
+        provenance[slot] = {
+            "canonical_symbol": req["canonical_symbol"],
+            "symbol": req["symbol"],
+            "timeframe": req["timeframe"],
+            "mode": req["mode"],
+            "date_from_utc": req["date_from_utc"],
+            "date_to_utc": req["date_to_utc"],
+            "date_from_server_epoch": lo,
+            "date_to_server_epoch": hi,
+            "server_utc_offset_seconds": req["server_utc_offset_seconds"],
+            "acquisition_floor_utc": req["acquisition_floor_utc"],
+            "hard_cap_utc": req["hard_cap_utc"],
+            "bar_count": len(rows),
+        }
+
+    # 5. convert to true UTC exactly once (the merged Part-41 adapter; offset subtracted here and only here).
+    native_by_tf = native_bridge_pages_to_utc_rows(
+        pages_by_tf, calendar=calendar, server_utc_offset_seconds=server_utc_offset_seconds)
+
+    return {
+        "native_by_tf": native_by_tf,
+        "provenance": provenance,
+        "identity": {
+            "account_identity_bound": True,
+            "server_identity": identity_probe.get("server_identity"),
+            "trade_mode": 2,
+            "login_consistent": True,
+        },
+    }

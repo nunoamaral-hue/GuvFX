@@ -2,6 +2,57 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟠 Strategy Lab HTF pullback Part 44 — the deployed range route is now a disabled-by-default #50 gate (pilot scope enforced at the bridge too); live read HELD on deploy+enable + 4 approvals (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-44 addendum; same review-only / DARK PR #750 on `feat/tim-native-range-read-path`)
+
+Additive to Part 43. Only `scripts/mt5_signal_bridge.py` (route layer) + `tests/test_mt5_bridge_rates_range.py` + the ADR +
+handoff docs + the operator checklist changed. The reusable range **primitive is unchanged and internal**; count/M1/tick
+paths untouched.
+- **RESOLVED (in-repo) — the Part-43 deployment gap (a generic, always-on range route once deployed).** The deployed
+  `GET /mt5/snapshots/rates_range` is now the gate `serve_pilot_rates_range`: **disabled by default**
+  (`MT5_RATES_RANGE_PILOT_ENABLED` unset → `403`), **fail-closed** `503` if enabled without the expected-identity env, and
+  when enabled it enforces the expected #50 identity + `XAUUSD.std` + `D1`/`H4`/`M15` + approved per-TF bounds **before any
+  bars** (out-of-scope → `400` before any MT5; wrong/absent account → `403`/`502` before any rates call). Defence in depth:
+  the governed caller still enforces the same scope; the bridge now does too. Value-blind; emits no logs.
+- **🟥→HELD BLOCKER (unchanged) — the gate is NOT DEPLOYED / NOT ENABLED on the #50 host.** The live native read is **HELD**
+  until the gate is **deployed and enabled for #50** (deployment-approval change; evidence = `TestPilotRatesRangeRoute` in
+  `tests/test_mt5_bridge_rates_range.py` + `TestRatesRange`) **and** the four PM/Sponsor approvals are granted. See the
+  operator checklist "Deploy, confirm, and roll back the #50 range gate" (confirm OFF → `403`; out-of-scope → `400`, no bars)
+  and the consolidated approval request. **To fully disable at any time:** `MT5_RATES_RANGE_PILOT_ENABLED=0` + restart via
+  the supported task mechanism (RULE 1) → route returns to `403`, no MT5.
+- **GOTCHA (deploy-time) — the expected identity is env-only, never committed.** Deploying without
+  `MT5_RATES_RANGE_PILOT_EXPECTED_LOGIN` / `_EXPECTED_SERVER` (or with a whitespace-only value — these are stripped) yields
+  `503 rates_range_pilot_misconfigured` by design (fail closed); set both on the #50 host process and restart.
+- **SHARP EDGE (logging scope, from the Part-44 adversarial review) — the gate code logs nothing, but identity attach
+  uses the shared `guarded_initialize`.** On the enabled path, when `MT5_GUARDED_ATTACH=1`, `guarded_initialize` emits
+  its standard `guarded_attach ok: {login_masked:'****XXXX', server:'<full server>', trade_mode:…}` audit line (masked
+  login, server name — **no price**), exactly as the count/M1/tick routes already do; the pre-fetch identity read + the
+  fetch each trigger it (two lines per served request). This is **pre-existing shared behaviour, unchanged by Part 44**
+  (not drive-by-modified), and the server is not a credential; the `serve_pilot_rates_range` contract is accurately that
+  the **gate code itself** emits no logs and refusals are value-blind. If full silence is ever required on this path, that
+  is a shared-logging change to `guarded_initialize` (Amber; affects every route) — not done here.
+
+## 🟠 Strategy Lab HTF pullback Part 43 — range-capable read path built (DARK); the `:8807` route limitation is now RESOLVED IN-REPO but NOT DEPLOYED (live read HELD on deploy + 4 approvals) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-43 addendum; NEW review-only / DARK PR off `main` @ `d7c2713e`)
+
+Additive to Part 42. No shared application file modified; `scripts/mt5_signal_bridge.py` gains an **additive** range
+endpoint beside the untouched count/position route; the native module + transport + their fixtures + the ADR + handoff docs
++ the operator checklist changed.
+- **RESOLVED (in-repo) — the Part-42 "no date-range path exists" blocker.** A generic
+  `GET /mt5/snapshots/rates_range` (`fetch_ohlc_rates_range` → `mt5.copy_rates_range`, validation-first + bars-cap 5000, no
+  pilot semantics), a `rates_range` transport method, and a governed `acquire_pilot_native_range(...)` reader (full pilot
+  scope bound **before any broker call**; per-page identity + bounds proof; single UTC subtraction) now express the bounded
+  request end-to-end, fixture-tested. The count/position `fetch_ohlc_rates` path is **unchanged**.
+- **🟥→HELD BLOCKER (transformed) — the range endpoint is NOT DEPLOYED to the #50 bridge host.** The new
+  `/mt5/snapshots/rates_range` exists only in the repo (DARK). The live native read is **HELD** until it is **deployed** to
+  the host (a deployment-approval change; test evidence = `tests/test_mt5_bridge_rates_range.py` +
+  `TestRatesRange` in `tests/test_tim_is6_50_live_bridge_transport.py`) **and** the four PM/Sponsor approvals are granted
+  (bounded-read GO < `2026-11-26T00:00:00Z` cap; operational signing GO + key pin; pin placement `…7926e7a`; merge of the
+  Part-43 DARK PR). Do **not** fall back to a `start_pos`/`count` read — it cannot honour the bounds.
+- **SHARP EDGE (unchanged) — the Part-41 axis "both-can't-be-correct" finding stays PM-owned Amber.** The governed candle
+  readers (`tim_is6_50_bridge_reader`, deals endpoint) still treat the MT5 epoch *as* UTC while the tick adapter + this
+  native path subtract the offset. The native reader asserts `trade_mode == 2` + server-echo identity but takes the offset
+  as an explicit, calendar-reconciled input; the authoritative #50 axis anchor remains the operator's `utc_axis_anchor`
+  acceptance evidence. Shared M1 + tick readers untouched.
+
 ## 🟠 Strategy Lab HTF pullback Part 42 — the approved `:8807` route cannot express a date range (live read HELD); axis mechanism now proven server-local; count/start_pos=0 read corrected (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-42 addendum; same review-only / DARK PR on `feat/tim-native-bridge-utc-adapter`)
 
 Additive to Part 41. No shared application file modified; the native module + its fixtures + the ADR + handoff docs + the
