@@ -2,6 +2,61 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟠 Strategy Lab HTF pullback Part 47 — Part-46 runner hardened (durable one-shot acquisition; verified admission reuse; signer/deploy doc reconciliation); review-only / DARK; live read still HELD on operator enable + 4 approvals (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-47 addendum; same PR #752 on `feat/tim-p46-native-pilot-runner`)
+
+Additive to Part 46. Pipeline + command + docs + tests only; no new files, no reused contract changed.
+- **RESOLVED (in-repo) — a second broker read on an ordinary rerun is now impossible.** Part 46 re-read the broker
+  whenever staging was not *complete*, so a crash mid-stage would re-acquire on a plain rerun. A durable per-root
+  marker (`acquisition.oneshot.json`) is now claimed with `os.O_EXCL` **before** the first broker call; a rerun that
+  finds it claimed but staging incomplete (interrupted acquisition / concurrent start) **fails closed with a
+  value-blind recovery report and never re-reads**. Complete staging short-circuits to sign/admit. Covered by
+  `test_partial_staging_rerun_fails_closed_without_second_read`, `test_interrupted_acquisition_fails_closed_without_read`,
+  `test_concurrent_start_second_starter_refused_without_read`.
+- **RESOLVED (in-repo) — a local admission-manifest hash match is no longer accepted as proof of reuse.** Admission
+  reuse now re-establishes the full release→admission binding verified against the **pinned operational public key**
+  (`_verify_admission_binding`): a mismatched, tampered, self-consistent-only, or un-pinned-key admission is rejected,
+  never silently reused or overwritten. Covered by `test_mismatched_admission_rejected`,
+  `test_self_consistent_admission_hash_is_insufficient`, `test_admission_reuse_requires_pinned_key`, and end-to-end
+  `test_tampered_admission_refused_on_rerun`.
+- **GOTCHA (operator) — re-acquire is deliberate.** The one-shot marker is never auto-removed. If a genuine
+  re-acquisition is required (e.g. the first read was bad), the operator must deliberately remove
+  `<dest-root>/acquisition.oneshot.json` **and** any partial staging; otherwise the pipeline fails closed rather than
+  reading the broker a second time. A resume with *complete* staging is unaffected.
+- **GOTCHA (signer) — `--signer-cmd` wraps the managed task, it does not sign.** The per-signature path is the on-demand
+  Windows task `GuvFX_TimBatchSigner` whose Ed25519 private key stays in `C:\ProgramData\GuvFX\TIM\signing` and is never
+  passed; the wrapper drives the approved `ops/tim_release_workflow/wf_sign.ps1` stage→trigger→retrieve handoff
+  (fields-file in → envelope-file out). Not a direct `tim_signing_provider.py sign-release` subprocess.
+- **GOTCHA (deploy) — enabling the pilot is a gate re-enable, not a redeploy.** Per the Part-45 receipt the #50 bridge
+  code is already deployed, the range gate is disabled (pristine env), and `GuvFX_TenantBridgeWatchdog_50` is active;
+  the operator re-enables via `set_range_gate_env.ps1 -Action enable` + a Task-Scheduler restart (RULE 1), ships no code,
+  and leaves the watchdog as-is. The PS edit this packet made is comment-only + ASCII-only; AST-parse-check it on the
+  host before first run (RULE 9).
+- **🟥→HELD BLOCKER (unchanged) — nothing live runs from this packet.** Same as Part 46: the live read waits on the
+  operator enable + four PM/Sponsor approvals + pin-artifact install; the gate stays disabled; PR #752 stays review-only.
+
+## 🟠 Strategy Lab HTF pullback Part 46 — the operator-invoked pilot runner now exists (review-only / DARK); the live read is still HELD on the operator deploy+enable + 4 approvals (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-46 addendum; new PR on `feat/tim-p46-native-pilot-runner`)
+
+Additive to Parts 43–45. All new files; no reused module changed. The runner composes the already-reviewed read/
+stage/sign/admit + study/reproduce components behind one command.
+- **RESOLVED (in-repo) — the missing wiring that blocked the Part-45 pilot.** Part 45 deployed the gated #50 route but
+  there was no single command walking the operator through preflight → read → stage → sign → admit → save → reproduce;
+  each step was a manual handoff. `python manage.py run_tim_is6_50_native_pilot` now does the whole sequence, fail-closed
+  and value-blind, and is fixture-tested (`backtests.tests_tim_is6_50_native_pilot_runner`, 11 OK).
+- **🟥→HELD BLOCKER (unchanged) — nothing live runs from this packet.** The runner only reads the broker when run
+  against the **deployed + enabled** #50 gate (the Part-45 operator step) and only signs via an out-of-band managed
+  signer; both, plus the four PM/Sponsor approvals and the pin-artifact install, remain outside this packet. The gate
+  stays disabled; this PR stays review-only.
+- **GOTCHA (install-time) — pilot vs the older M1 scoped calendar.** Install the **native** pilot pin
+  `is6_xauusd_std_pilot_20261104_20261124_v1` (digest `e04bb1d7…7926e7a`), NOT the earlier **M1** scoped calendar
+  `is6_xauusd_std_scoped_20261124_v1` (digest `9731aa27…`). They are different pilots; the runner's preflight pins the
+  native one by digest and fails closed on any other. The artifact
+  `research/market_data/calendars/is6_xauusd_std_pilot_20261104_20261124_v1.pinstore.json` is committed but **not
+  installed** to any live data root — the PM copies it onto the host and points `--calendar-pinstore` at it.
+- **GOTCHA (secrets) — the bridge token is never on the command line.** `run_tim_is6_50_native_pilot` reads it from an
+  env var by NAME (`--agent-token-env`, default `GUVFX_AGENT_TOKEN`) and fails closed if unset. `set_range_gate_env.ps1`
+  likewise never writes the `#50` login to Git (`-ExpectedLogin` is host-only) and is ASCII-only — AST-parse-check it on
+  the host before first run (RULE 9) and restart the tenant task via Task Scheduler, not `Start-Process` (RULE 1).
+
 ## 🟠 Strategy Lab HTF pullback Part 44 — the deployed range route is now a disabled-by-default #50 gate (pilot scope enforced at the bridge too); live read HELD on deploy+enable + 4 approvals (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-44 addendum; same review-only / DARK PR #750 on `feat/tim-native-range-read-path`)
 
 Additive to Part 43. Only `scripts/mt5_signal_bridge.py` (route layer) + `tests/test_mt5_bridge_rates_range.py` + the ADR +

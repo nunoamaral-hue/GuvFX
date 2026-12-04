@@ -1,0 +1,63 @@
+{
+  "calendars": [
+    {
+      "calendar": {
+        "calendar_id": "is6_xauusd_std_pilot_20261104_20261124_v1",
+        "exceptional_sessions_local": {},
+        "holidays": [],
+        "iana_timezone": "IS6-server US-DST-tracked (EEST+3 / EET+2)",
+        "schema_version": "1.0",
+        "source_id": "mt5_is6_live_50",
+        "timeframe_seconds": 60,
+        "utc_offset_rules": [
+          {
+            "effective_from_utc": "2026-10-01T00:00:00Z",
+            "label": "US-summer +3 (EDT)",
+            "offset_seconds": 10800
+          },
+          {
+            "effective_from_utc": "2026-11-01T06:00:00Z",
+            "label": "US-winter +2 (EST; first Sun Nov)",
+            "offset_seconds": 7200
+          }
+        ],
+        "weekly_sessions_local": {
+          "1": [
+            [
+              "01:05",
+              "23:55"
+            ]
+          ],
+          "2": [
+            [
+              "01:05",
+              "23:55"
+            ]
+          ],
+          "3": [
+            [
+              "01:05",
+              "23:55"
+            ]
+          ],
+          "4": [
+            [
+              "01:05",
+              "23:55"
+            ]
+          ],
+          "5": [
+            [
+              "01:05",
+              "23:55"
+            ]
+          ]
+        }
+      },
+      "calendar_digest": "e04bb1d7ef622ab8ef4b46fa172cbb1eec18fadb74189f5d54fe7784f7926e7a",
+      "calendar_id": "is6_xauusd_std_pilot_20261104_20261124_v1",
+      "status": "approved"
+    }
+  ],
+  "schema_version": "1.0"
+}

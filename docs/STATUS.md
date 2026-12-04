@@ -1,5 +1,55 @@
 # GuvFX — Project Status
 
+> **2026-12-04 — Strategy Lab HTF pullback Part 47: hardened the Part-46 runner on the same REVIEW-ONLY / DARK PR
+> (#752, `feat/tim-p46-native-pilot-runner`) — durable one-shot acquisition, verified admission reuse, and signer/
+> deploy doc reconciliation; no merge, live read, operational signing, pin-store write, or gate change
+> (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 47; ADR-0149 Part-47 addendum).**
+> **Change (additive; pipeline + command + docs + tests):** (1) `acquire_stage_sign_admit` now atomically claims a
+> durable per-root marker (`acquisition.oneshot.json`, `os.O_EXCL`) **before the first broker call**; a rerun that
+> finds the marker claimed but staging incomplete — interrupted acquisition or a concurrent start that lost the race —
+> **fails closed with a value-blind recovery report and never re-reads the broker** (complete staging still
+> short-circuits to sign/admit; the marker is never silently removed → re-acquire is deliberate). (2) Admission reuse
+> replaced the weak "hash matches the local admission manifest" check with `_verify_admission_binding`: the staged
+> signed release re-verifies against the **pinned operational public key** (K-7 bind; key only from the trust store),
+> the staged canonical parquet matches its signed digest, and the admitted parquet equals that **same signed,
+> trust-verified digest** — a mismatched / self-consistent-only / un-pinned-key admission is **rejected**, never
+> reused or overwritten (study stays idempotent on `(owner, idempotency_key)`). (3) Reconciled `--signer-cmd` + the
+> runner doc + `set_range_gate_env.ps1` header to the **existing managed signer** `GuvFX_TimBatchSigner` (key stays in
+> `C:\ProgramData\GuvFX\TIM\signing`, never passed; approved `wf_sign.ps1` stage→trigger→retrieve handoff) and to the
+> Part-45 receipt (#50 code **already deployed**, gate **disabled**, watchdog **active** → enabling is a gate
+> **re-enable, not a redeploy**). **Tests:** `backtests.tests_tim_is6_50_native_pilot_runner` **22 OK** (11 new: one-shot
+> partial/interrupted/concurrent fail closed with no second read + fresh-run marker; admission binding uninterrupted/
+> valid-resume/tampered/self-consistent-only/un-pinned-key + end-to-end tampered refusal; signer-handoff disposable-key
+> rehearsal → trust-verifiable envelope). Regression: `backtests` **189 OK**, `tests/` market-data/native/adapter/pilot
+> **270 OK**. `set_range_gate_env.ps1` change was comment-only + ASCII-only; the RULE 9 host AST-parse gate is unchanged
+> and still required before first run (pwsh absent locally). **HELD (unchanged):** gate disabled; first live read waits
+> on the operator deploy+enable (Part 45) and the four PM/Sponsor approvals; PR stays review-only. Scheduling/trading
+> OFF; evaluator IDLE; EURUSD forward window + frozen holdout SEALED; broad gold PENDING.**
+
+> **2026-12-04 — Strategy Lab HTF pullback Part 46: built + fixture-tested the operator-invoked runner that wires the
+> whole Part-45 pilot (preflight → bounded D1/H4/M15 read → stage → managed signing → verified admission → save →
+> reproduce) as ONE command; REVIEW-ONLY / DARK; no live read, no operational signing, no pin-store write, no gate
+> change (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 46; ADR-0149 Part-46 addendum; new PR on `feat/tim-p46-native-pilot-runner`).**
+> **Change (additive, all new files):** `research/market_data/tim_is6_50_native_pilot_pipeline.py` (Django-free
+> `preflight` [7 fail-closed pre-broker gates] + `acquire_stage_sign_admit` [the single bounded read, then stage, the
+> injected managed-signer seam, verified admission]); `backtests/tim_is6_50_native_pilot_runner.py` (Django-aware
+> compose → `submit_study_from_dataset` pinned to `PILOT_XAUUSD_2026_11_SPEC` → `reproduce`); the one operator command
+> `backtests/management/commands/run_tim_is6_50_native_pilot.py` (token read from an env var by NAME, out-of-band
+> `--signer-cmd`, `--stage-only`/`--resume`); the scoped pin artifact
+> `research/market_data/calendars/is6_xauusd_std_pilot_20261104_20261124_v1.pinstore.json` (digest `e04bb1d7…7926e7a`,
+> **not installed**); the safe Part-45 tenant env edit `deploy/tim-50-range-gate/set_range_gate_env.ps1` (ASCII-only
+> RULE 9; toggles only the 3 gate keys, preserves token/base-URL/identity/watchdog; starts no service, RULE 1); and
+> `docs/TIM_HTF_PULLBACK_NATIVE_PILOT_RUNNER.md`. The one broker read happens **only when staging is absent**; resume
+> signs+admits from staged files with **no second read, no duplicate publication, no second study**. One small
+> hardening: an identity-bind failure (`InstrumentError`, not `ValueError`) is mapped to a clean value-blind
+> `CommandError` in the command; **no reused module changed.** **Tests:** `backtests.tests_tim_is6_50_native_pilot_runner`
+> **11 OK** (full path runs/signs/admits/saves + reproduces byte-identically; bad pin/dest/offset/identity/untrusted-key
+> each stop before the transport is called; stage-only→resume no second read; idempotent no second read/study; resume
+> w/o staging refuses; pin artifact loads + digest matches; report value-blind). **HELD (unchanged):** the gate stays
+> disabled; the first live read waits on the operator deploy+enable (Part 45) and the four PM/Sponsor approvals; this
+> PR stays review-only. Scheduling/trading OFF; evaluator IDLE; EURUSD forward window + frozen holdout SEALED; broad
+> gold PENDING.
+
 > **2026-12-04 — Strategy Lab HTF pullback Part 44: closed the deployment gap — the pilot scope is now enforced at the
 > bridge route **as well as** in the governed caller (defence in depth); live retrieval still HELD (same REVIEW-ONLY /
 > DARK PR #750 on `feat/tim-native-range-read-path`; evaluator idle; trading/scheduling off; EURUSD + frozen holdout
