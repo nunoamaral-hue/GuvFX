@@ -17,6 +17,10 @@
 > **HELD on:** (a) **deploying** the range endpoint to the #50 bridge host (deployment-approval change; evidence = the two
 > bridge/transport suites), and (b) the four PM/Sponsor approvals (bounded-read GO < cap; signing GO + key pin; pin
 > placement; merge of the Part-43 DARK PR). Part-41 axis "both-can't-be-correct" finding unchanged PM-owned Amber.
+> **Post-implementation review:** a 4-dimension adversarially-verified review returned 5 confirmed (1 minor + 4 nits),
+> all FIXED in commit `11e14873` (epoch-domain validation now MT5-free/fail-closed; bars-cap fails closed on `_TF_SECONDS`
+> drift; message fix; +3 test-honesty tests); a reviewer "major" was refuted as the deliberate value-blind default.
+> Affected suites after the fixes: **133 OK**.
 
 > **2026-12-04 — Strategy Lab HTF pullback Part 42: request corrected to a bounded date range + axis established from
 > dated evidence; #749 authorized to merge repo-only after CI green; live retrieval HELD (same REVIEW-ONLY / DARK PR on
