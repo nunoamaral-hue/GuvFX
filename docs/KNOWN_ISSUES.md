@@ -2,6 +2,29 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟠 Strategy Lab HTF pullback Part 46 — the operator-invoked pilot runner now exists (review-only / DARK); the live read is still HELD on the operator deploy+enable + 4 approvals (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-46 addendum; new PR on `feat/tim-p46-native-pilot-runner`)
+
+Additive to Parts 43–45. All new files; no reused module changed. The runner composes the already-reviewed read/
+stage/sign/admit + study/reproduce components behind one command.
+- **RESOLVED (in-repo) — the missing wiring that blocked the Part-45 pilot.** Part 45 deployed the gated #50 route but
+  there was no single command walking the operator through preflight → read → stage → sign → admit → save → reproduce;
+  each step was a manual handoff. `python manage.py run_tim_is6_50_native_pilot` now does the whole sequence, fail-closed
+  and value-blind, and is fixture-tested (`backtests.tests_tim_is6_50_native_pilot_runner`, 11 OK).
+- **🟥→HELD BLOCKER (unchanged) — nothing live runs from this packet.** The runner only reads the broker when run
+  against the **deployed + enabled** #50 gate (the Part-45 operator step) and only signs via an out-of-band managed
+  signer; both, plus the four PM/Sponsor approvals and the pin-artifact install, remain outside this packet. The gate
+  stays disabled; this PR stays review-only.
+- **GOTCHA (install-time) — pilot vs the older M1 scoped calendar.** Install the **native** pilot pin
+  `is6_xauusd_std_pilot_20261104_20261124_v1` (digest `e04bb1d7…7926e7a`), NOT the earlier **M1** scoped calendar
+  `is6_xauusd_std_scoped_20261124_v1` (digest `9731aa27…`). They are different pilots; the runner's preflight pins the
+  native one by digest and fails closed on any other. The artifact
+  `research/market_data/calendars/is6_xauusd_std_pilot_20261104_20261124_v1.pinstore.json` is committed but **not
+  installed** to any live data root — the PM copies it onto the host and points `--calendar-pinstore` at it.
+- **GOTCHA (secrets) — the bridge token is never on the command line.** `run_tim_is6_50_native_pilot` reads it from an
+  env var by NAME (`--agent-token-env`, default `GUVFX_AGENT_TOKEN`) and fails closed if unset. `set_range_gate_env.ps1`
+  likewise never writes the `#50` login to Git (`-ExpectedLogin` is host-only) and is ASCII-only — AST-parse-check it on
+  the host before first run (RULE 9) and restart the tenant task via Task Scheduler, not `Start-Process` (RULE 1).
+
 ## 🟠 Strategy Lab HTF pullback Part 44 — the deployed range route is now a disabled-by-default #50 gate (pilot scope enforced at the bridge too); live read HELD on deploy+enable + 4 approvals (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-44 addendum; same review-only / DARK PR #750 on `feat/tim-native-range-read-path`)
 
 Additive to Part 43. Only `scripts/mt5_signal_bridge.py` (route layer) + `tests/test_mt5_bridge_rates_range.py` + the ADR +

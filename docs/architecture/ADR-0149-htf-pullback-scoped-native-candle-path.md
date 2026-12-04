@@ -553,3 +553,68 @@ by the operator — the operator checklist's route-confirmation step proves it i
 after enabling, an out-of-scope probe → `400` with no bars pulled) before the first governed read. The four
 PM/Sponsor approvals are unchanged. #750 remains review-only; the Part-41 axis finding remains a PM-owned Amber
 item, not touched here.
+
+## Addendum — Part 46 (the operator-invoked runner that wires preflight→read→stage→sign→admit→save→reproduce; review-only, DARK)
+
+Part 45 deployed the reviewed #50 bridge code (the Part-44 gated route) and returned #50 to safe state, but the
+pilot could not actually run: the end-to-end wiring — the one command that walks the operator through the whole
+checklist — did not exist, so each step was still a manual, error-prone handoff. Part 46 builds that wiring **as a
+reviewed PR only**. It changes no shipped path, reads no live broker, performs no operational signing, writes no
+pin store, and changes no gate. The live range gate stays disabled; scheduling/trading stay off; the EURUSD forward
+window and the frozen study holdout stay sealed; the broad gold calendar stays PENDING.
+
+### What it adds
+
+One documented command automating checklist steps 2a–5, composed over the **already-reviewed** components, none
+of them modified:
+
+- `research/market_data/tim_is6_50_native_pilot_pipeline.py` — the Django-free half: `preflight(...)` (seven
+  fail-closed pre-broker gates: approved pilot pin + pinned digest, calendar bind, operator acceptance, identity,
+  repo-external dest, signing-key trust/validity, per-timeframe in-bounds proof) and `acquire_stage_sign_admit(...)`
+  (the single bounded read via the existing `acquire_pilot_native_range`, then `acquire_and_stage_pilot_native`,
+  the injected managed-signer seam validated by `validate_release_signature_v3`, and `admit_signed_native_release`).
+- `backtests/tim_is6_50_native_pilot_runner.py` — the Django-aware composition: preflight → acquire/stage/sign/admit
+  → `submit_study_from_dataset` (pinned to the frozen `PILOT_XAUUSD_2026_11_SPEC`) → `reproduce`.
+- `backtests/management/commands/run_tim_is6_50_native_pilot.py` — the single operator CLI. The bridge agent token
+  is read from an env var by name (never on the command line), the managed signer is an out-of-band `--signer-cmd`
+  subprocess seam, and `--stage-only` / `--resume` support out-of-band signing.
+- `research/market_data/calendars/is6_xauusd_std_pilot_20261104_20261124_v1.pinstore.json` — the scoped pin
+  artifact (calendar `is6_xauusd_std_pilot_20261104_20261124_v1`, digest `e04bb1d7…7926e7a`, `approved`).
+  **Not installed** by this packet; installation is a PM/Sponsor host action. It is distinct from the older **M1**
+  scoped calendar (`is6_xauusd_std_scoped_20261124_v1`, `9731aa27…`); the preflight pins the native one by digest.
+- `deploy/tim-50-range-gate/set_range_gate_env.ps1` — the safe Part-45 tenant env edit, packaged: it toggles only
+  the three range-gate keys while preserving the bridge token, base URL, pinned `#50` identity configuration and
+  the watchdog byte-for-byte, with a timestamped backup. ASCII-only (RULE 9); it starts no service (RULE 1 — the
+  operator restarts `GuvFX_TenantBridge_50` via Task Scheduler).
+- `docs/TIM_HTF_PULLBACK_NATIVE_PILOT_RUNNER.md` — the one command, the gates, two-phase signing/resume, the
+  run-and-cleanup procedure, pin installation, and the env edit.
+
+### Design: the single broker read, and resume
+
+The one broker interaction — the bounded range read — occurs **only when no complete staged inputs already exist**.
+A `--stage-only` run reads once and stages; `--resume` signs and admits from the staged files with **no second
+broker read, no duplicate publication, and no second study** (admission skips an already-admitted release; the
+study is idempotent on `(owner, idempotency_key)`). A resume with incomplete staging refuses rather than reading.
+Both injected seams (transport, managed signer) are never constructed by the pipeline. Layering keeps the research
+read/stage/sign/admit Django-free and the owner-scoped study/reproduce Django-aware, so the data/research vs.
+execution/governance separation holds.
+
+One small hardening surfaced while wiring the CLI: an identity-bind failure raises `InstrumentError`
+(not a `ValueError`), so the command maps it explicitly to a clean, value-blind operator error rather than letting a
+traceback escape. No reused module was changed.
+
+### Fixture evidence
+
+`backtests/tests_tim_is6_50_native_pilot_runner.py` — **11 tests, all passing** — rehearses the exact command path
+with an in-process call-spied fake bridge and a disposable Ed25519 key in an isolated repo-external root: the full
+path runs/signs/admits/saves and reproduces byte-identically; bad pin / repo-internal dest / wrong offset / identity
+mismatch / untrusted signing key each stop before the transport is called; stage-only→resume does no second read;
+a re-run is idempotent with no second read and no second study; a resume without staging refuses; the committed pin
+artifact loads and its pinned digest is the approved pilot digest; the report carries no raw prices. Run:
+`cd backend && .venv/bin/python manage.py test backtests.tests_tim_is6_50_native_pilot_runner`.
+
+### Remaining before it can run (unchanged posture)
+
+Unchanged from Part 44/45: the gated route must be deployed to the #50 host and enabled by the operator, the four
+PM/Sponsor approvals are unchanged, and the first governed read stays HELD. Part 46 is review-only; the Part-41 axis
+finding remains a PM-owned Amber item, not touched here.

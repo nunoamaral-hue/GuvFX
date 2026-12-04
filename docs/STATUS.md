@@ -1,5 +1,29 @@
 # GuvFX — Project Status
 
+> **2026-12-04 — Strategy Lab HTF pullback Part 46: built + fixture-tested the operator-invoked runner that wires the
+> whole Part-45 pilot (preflight → bounded D1/H4/M15 read → stage → managed signing → verified admission → save →
+> reproduce) as ONE command; REVIEW-ONLY / DARK; no live read, no operational signing, no pin-store write, no gate
+> change (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 46; ADR-0149 Part-46 addendum; new PR on `feat/tim-p46-native-pilot-runner`).**
+> **Change (additive, all new files):** `research/market_data/tim_is6_50_native_pilot_pipeline.py` (Django-free
+> `preflight` [7 fail-closed pre-broker gates] + `acquire_stage_sign_admit` [the single bounded read, then stage, the
+> injected managed-signer seam, verified admission]); `backtests/tim_is6_50_native_pilot_runner.py` (Django-aware
+> compose → `submit_study_from_dataset` pinned to `PILOT_XAUUSD_2026_11_SPEC` → `reproduce`); the one operator command
+> `backtests/management/commands/run_tim_is6_50_native_pilot.py` (token read from an env var by NAME, out-of-band
+> `--signer-cmd`, `--stage-only`/`--resume`); the scoped pin artifact
+> `research/market_data/calendars/is6_xauusd_std_pilot_20261104_20261124_v1.pinstore.json` (digest `e04bb1d7…7926e7a`,
+> **not installed**); the safe Part-45 tenant env edit `deploy/tim-50-range-gate/set_range_gate_env.ps1` (ASCII-only
+> RULE 9; toggles only the 3 gate keys, preserves token/base-URL/identity/watchdog; starts no service, RULE 1); and
+> `docs/TIM_HTF_PULLBACK_NATIVE_PILOT_RUNNER.md`. The one broker read happens **only when staging is absent**; resume
+> signs+admits from staged files with **no second read, no duplicate publication, no second study**. One small
+> hardening: an identity-bind failure (`InstrumentError`, not `ValueError`) is mapped to a clean value-blind
+> `CommandError` in the command; **no reused module changed.** **Tests:** `backtests.tests_tim_is6_50_native_pilot_runner`
+> **11 OK** (full path runs/signs/admits/saves + reproduces byte-identically; bad pin/dest/offset/identity/untrusted-key
+> each stop before the transport is called; stage-only→resume no second read; idempotent no second read/study; resume
+> w/o staging refuses; pin artifact loads + digest matches; report value-blind). **HELD (unchanged):** the gate stays
+> disabled; the first live read waits on the operator deploy+enable (Part 45) and the four PM/Sponsor approvals; this
+> PR stays review-only. Scheduling/trading OFF; evaluator IDLE; EURUSD forward window + frozen holdout SEALED; broad
+> gold PENDING.
+
 > **2026-12-04 — Strategy Lab HTF pullback Part 44: closed the deployment gap — the pilot scope is now enforced at the
 > bridge route **as well as** in the governed caller (defence in depth); live retrieval still HELD (same REVIEW-ONLY /
 > DARK PR #750 on `feat/tim-native-range-read-path`; evaluator idle; trading/scheduling off; EURUSD + frozen holdout

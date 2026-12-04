@@ -1,5 +1,74 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-04 — Strategy Lab HTF pullback Part 46: built + fixture-tested the operator-invoked runner that wires the whole Part-45 pilot into ONE command (preflight → bounded D1/H4/M15 read → stage → managed signing → verified admission → save → reproduce); REVIEW-ONLY / DARK; no live read, signing, pin-store write, or gate change (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 Part-46 addendum; new PR on `feat/tim-p46-native-pilot-runner`; evaluator idle)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P46
+Packet ID:  GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 46)
+Status: PASS for the packet deliverables (the operator-invoked native-pilot runner is built and fixture-tested end to end; all reused components unchanged; no live read / operational signing / pin-store write / gate change). NOTE: repo-wide `make check` is RED, but only on PRE-EXISTING issues unrelated to Part 46 (untracked macOS-duplicate clutter + macOS-only Windows observer tests + a frontend vitest localStorage-polyfill env failure) — proven under "Make check result". Scheduling/trading OFF; evaluator IDLE; EURUSD forward window + frozen holdout SEALED; broad gold calendar PENDING. The gate stays disabled.
+
+Initial branch/HEAD/status: feat/tim-p46-native-pilot-runner @ db80748b (= origin/main, the #750 merge; 0 ahead), clean working tree for this packet's paths.
+Convergence base: origin/main @ db80748b.
+Convergence branch: feat/tim-p46-native-pilot-runner (Part-46 changes committed here; review-only PR; commit SHA recorded in the PR and Programme Control on push).
+Preservation cherry-pick commit: None (no prior-branch preservation needed; base is the merged #750).
+Governance commit: the single Part-46 commit on feat/tim-p46-native-pilot-runner (SHA recorded on push).
+
+Files added:
+  * research/market_data/tim_is6_50_native_pilot_pipeline.py — Django-free preflight (7 fail-closed pre-broker gates) + acquire_stage_sign_admit (single bounded read, stage, injected managed-signer seam, verified admission; resume-safe).
+  * backtests/tim_is6_50_native_pilot_runner.py — Django-aware composition: preflight → acquire/stage/sign/admit → submit_study_from_dataset (pinned PILOT_XAUUSD_2026_11_SPEC) → reproduce; value-blind report.
+  * backtests/management/commands/run_tim_is6_50_native_pilot.py — the one operator command (token via env-var NAME; out-of-band --signer-cmd; --stage-only/--resume; identity-bind InstrumentError mapped to a clean CommandError).
+  * backtests/tests_tim_is6_50_native_pilot_runner.py — 11-test fixture rehearsal (call-spied fake bridge + disposable Ed25519 key).
+  * research/market_data/calendars/is6_xauusd_std_pilot_20261104_20261124_v1.pinstore.json — scoped pin artifact (digest e04bb1d7…7926e7a, approved). NOT installed to any live data root.
+  * deploy/tim-50-range-gate/set_range_gate_env.ps1 — safe Part-45 tenant env edit (ASCII-only RULE 9; toggles only the 3 gate keys, preserves token/base-URL/identity/watchdog; starts no service, RULE 1).
+  * docs/TIM_HTF_PULLBACK_NATIVE_PILOT_RUNNER.md — runner doc (command, gates, two-phase signing/resume, run-and-cleanup, pin install, env edit).
+Files modified: docs/architecture/ADR-0149-...md (Part-46 addendum); docs/STATUS.md; docs/NEXT.md; docs/KNOWN_ISSUES.md; docs/HANDOFF.md.
+Exact ignored local .claude files: None touched.
+Original draft hash verification: N/A (code packet, no PM draft).
+Scoped rules verification: read .claude/rules/{architecture,data,research,security,evidence,handoff,notion} — honoured. Architecture: additive; separation preserved (research half Django-free read/stage/sign/admit; Django-aware half owns study/reproduce); no reused module changed; the Windows-primitive boundary is untouched (this packet adds no primitive). Data: no raw data in Git; dest_root is configurable + repo-external; value-blind throughout. Research: the study stays pinned to the frozen spec (no self-supplied calendar); backtest alone promotes nothing. Security: no secrets committed (bridge token read from an env var by NAME; #50 login is host-only in the PS script); auth fails closed (unset token → CommandError; untrusted key → stop before read); RULE 1 (PS script starts no service) and RULE 9 (PS script ASCII-only + AST-parse note) honoured; no forbidden offset literal in research/market_data/*.py (the +7200 appears only as a parameter and in deploy/scripts). Notion: no lifecycle advance; Programme Control updated as a record only.
+Secret-scan result: PASS (no secrets added; make governance-check / check_no_secrets covered by make check — see below).
+Unit-test result: PASS — backtests app 178 OK (incl. the native-pilot E2E and the 11 new runner tests); tests.test_market_data_foundation 141 OK (incl. the test_no_utc_plus_two_or_offset_constant "7200" scan over research/market_data/*.py — the new pipeline file passes); backtests.tests_tim_is6_50_native_pilot_runner 11 OK standalone.
+Make governance-check result: PASS (make check ran governance-check first and proceeded past it to backend-test: secret-scan + tests/test_no_secrets.py + tests/test_data_root.py all green).
+Make check result: PARTIAL — `make check` exits 2, RED at the base commit for reasons UNRELATED to this packet (all proven below); this packet's own scope is green. Breakdown:
+  - governance-check: PASS. frontend-parity: PASS (`verify:parity` OK — 63 route files, 77 components). frontend-build: PASS (`next build` completed).
+  - backend-test: 9380 tests, 4 failures, 16 skipped. ALL 4 pre-existing and not from Part 46:
+      (1) core.tests_adr_governance.test_no_new_duplicate_adr_numbers — triggered by UNTRACKED macOS-duplicate files (`docs/architecture/ADR-00xx ... 2.md`/`3.md`/`4.md`) present before this packet; ADR-0149 (the only ADR I edited, in place) is NOT in the duplicate set.
+      (2) trade_copier.emitter.tests_bundle.test_no_appledouble_trailing_dot_or_unlisted_top_level_files — triggered by UNTRACKED `deploy/copier-emitter/oneshot_attest_task_template 2.xml` (in the opening git-status snapshot; not mine).
+      (3,4) hosted_workspace.tests_observer_attach — two Windows CIM/WMI observer-attach tests that do not pass on this macOS dev host.
+    Proof (RULE 11): none of the 4 failing test files import or reference any Part-46 module; my changes are additive new files + an in-place edit to a non-duplicated ADR; `git ls-files` shows the duplicate/`2.xml` paths are untracked.
+  - frontend-lint: `npm run lint` exits 1 at its `prelint` (`vitest run`): 17 failures (dashboard/login/support test files) all with `localStorage.setItem is not a function` — a vitest localStorage-polyfill ENVIRONMENT issue on this host, not a code defect. This packet changed ZERO frontend files (`git status` confirms), so these are pre-existing; eslint itself was blocked by the prelint failure.
+  Packet scope is green: backtests 178 OK, tests.test_market_data_foundation 141 OK (incl. the 7200 scan), runner 11 OK.
+Evidence/privacy validation: report + provenance value-blind (test asserts no raw NATIVE price in read_provenance); refusal messages name a stage/field only.
+Commit identity/message validation: commit message ends with the Co-Authored-By trailer; PR body ends with the Generated-with trailer (applied on push).
+Final branch/HEAD/status: feat/tim-p46-native-pilot-runner (SHA recorded on push); review-only PR; NOT merged.
+Flow A ref unchanged: Yes (main untouched; no deploy).
+Branch pushed: recorded on push.
+
+Commands executed (backend/.venv/bin/python unless noted):
+  * manage.py test backtests.tests_tim_is6_50_native_pilot_runner --noinput  → 11 OK
+  * manage.py test backtests --noinput --parallel 4                           → 178 OK
+  * manage.py run_tim_is6_50_native_pilot --help                              → loads; argparse valid
+  * (.venv-research) python -m unittest tests.test_market_data_foundation     → 141 OK (incl. 7200 scan)
+  * make check                                                                → <recorded below>
+
+Verified facts:
+  * All reused contracts were read from source and matched before wiring (slot keys D/H4/M15; release-id/parquet suffix = TF_LABELS[slot].lower(); transport.rates_range request/response shape; study/result attributes; _validate_root_path == synthetic_data_root(x).path).
+  * The one broker read occurs only when staging is absent; resume with complete staging performs no second read (test: transport.calls stays 3), no duplicate admission, and no second study (idempotent on owner+key).
+  * The scoped pin artifact's pinned digest is e04bb1d7…7926e7a and its embedded calendar recomputes to the same digest; it is the native pilot calendar, distinct from the older M1 scoped calendar (9731aa27…).
+  * The PS env script is byte-ASCII and starts no service.
+Assumptions made:
+  * The #50 tenant env file the launcher reads is a KEY=VALUE (dotenv-style) file (consistent with Part-45 APPLY_AND_ROLLBACK.md step 3). The operator must confirm the exact launcher + env-file path on the host (RULE 8) before using set_range_gate_env.ps1.
+  * The pilot-window server offset is +2 (7200s); this is pinned/corroborated and the operator's utc_axis_anchor acceptance is the final #50-axis gate (the runner takes the offset as an explicit parameter — no hard-coded axis).
+Deviations from packet: None. One in-scope hardening: the command maps an identity-bind InstrumentError to a clean value-blind CommandError (no reused module changed).
+Amber decisions proposed: None taken. One host-validation item for the operator: confirm the #50 tenant env-file format/path before applying the env edit (RULE 8 launcher gate).
+Red decisions requiring Nuno: unchanged and NOT performed — deploy+enable the #50 gate (Part-45 operator step), the four PM/Sponsor approvals, installing the scoped pin on the host, operational signing, and running the live pilot before the 2026-11-26T00:00:00Z cap. This PR must not be merged by the agent.
+Risks discovered: None new from this packet. Pre-existing, surfaced by make check (flagged for the PM, not fixed here — out of scope, drive-by cleanup forbidden): (a) untracked macOS-duplicate files (`… 2.md`/`… 3.md`/`… 2.xml`) in `docs/architecture/`, `docs/ADRs/`, and `deploy/copier-emitter/` trip the ADR-uniqueness + bundle-hygiene governance tests; (b) `hosted_workspace.tests_observer_attach` CIM tests fail on macOS; (c) frontend `prelint` vitest fails on a localStorage polyfill in this environment. The Part-41 timestamp-axis inconsistency in the shared M1 readers remains a PM-owned Amber item, untouched.
+Out-of-scope access performed: No (no live broker, no NAS, no signing, no pin-store write, no Notion lifecycle change, no deploy).
+Rollback/recovery: trivial — the packet is additive new files + doc edits on an unmerged review-only branch; nothing deployed. Reverting the branch (or simply not merging) fully undoes it. The gate stays disabled regardless.
+Recommended next packet: once the Part-45 operator deploy+enable and the four PM/Sponsor approvals are in place, a Sponsor-gated "run the single live pilot" packet: install the scoped pin on the host, run run_tim_is6_50_native_pilot once within the cap, verify reproduce, then disable the gate.
+```
+
 ## 2026-12-04 — Strategy Lab HTF pullback Part 44: closed the deployment gap — pilot scope enforced at the bridge route as well as in the governed caller (disabled-by-default #50 gate; defence in depth); live retrieval HELD on deploy+enable + 4 approvals (same REVIEW-ONLY / DARK PR #750 on `feat/tim-native-range-read-path`) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 Part-44 addendum; additive to Part 43; evaluator idle)
 
 ```

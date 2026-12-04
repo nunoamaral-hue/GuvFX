@@ -1,5 +1,25 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — OPERATOR-INVOKED PILOT RUNNER BUILT + FIXTURE-TESTED (Part 46); REVIEW-ONLY / DARK; LIVE READ STILL HELD on operator deploy+enable (Part 45) + 4 APPROVALS (new PR on `feat/tim-p46-native-pilot-runner`) (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 46; ADR-0149 Part-46 addendum)
+**DONE this packet (additive; all new files, no reused module changed):** The one command that walks the operator
+through the whole pilot — `python manage.py run_tim_is6_50_native_pilot` — now exists and is fixture-tested end to end:
+preflight (7 fail-closed pre-broker gates) → the single bounded D1/H4/M15 native read → stage → injected managed
+signing → verified admission (×3) → owner-scoped Strategy Lab study pinned to the frozen spec → reproduce. Two-phase
+`--stage-only`/`--resume` supports out-of-band signing; the one broker read happens **only when staging is absent**,
+and resume signs+admits from staged files with **no second read, no duplicate publication, no second study**. The
+bridge token is read from an env var by NAME (never on the CLI); the managed signer is an out-of-band `--signer-cmd`
+subprocess seam. Also prepared (not installed/run): the scoped pin artifact (digest `e04bb1d7…7926e7a`) and the
+ASCII-only (RULE 9) `set_range_gate_env.ps1` that toggles only the three gate keys while preserving
+token/base-URL/identity/watchdog (starts no service — RULE 1). Verification:
+`backtests.tests_tim_is6_50_native_pilot_runner` **11 OK**.
+
+**ONE bounded next action (PM/Sponsor + operator; out of this packet):** this changes nothing already queued — the live
+pilot is still gated on the Part-45 operator step (**deploy + enable** the #50 range gate, confirm OFF → `403` /
+out-of-scope → `400`) and the four PM/Sponsor approvals in `docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md`. Once
+those are granted, the operator installs the scoped pin artifact on the host and runs the single command above (before
+the `2026-11-26T00:00:00Z` cap), then disables the gate. This PR stays review-only; nothing live proceeds without
+operator / managed-signer / PM action.
+
 ## ★ STRATEGY LAB HTF PULLBACK — PILOT SCOPE NOW ENFORCED AT THE BRIDGE ROUTE TOO (disabled-by-default #50 gate; defence in depth) (Part 44); LIVE RETRIEVAL HELD on DEPLOY+ENABLE + 4 APPROVALS (same REVIEW-ONLY / DARK PR #750 on `feat/tim-native-range-read-path`) (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 44; ADR-0149 Part-44 addendum)
 **DONE this packet (additive to Part 43):** Closed the deployment gap. The deployed `GET /mt5/snapshots/rates_range`
 route is now the pilot gate `serve_pilot_rates_range` (`scripts/mt5_signal_bridge.py`): **disabled by default**
