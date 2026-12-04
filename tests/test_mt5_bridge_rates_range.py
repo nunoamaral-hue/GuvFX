@@ -68,6 +68,27 @@ class TestValidateRatesRangeParams(unittest.TestCase):
         self.assertIsNotNone(self.b.validate_rates_range_params("XAUUSD.std", "D1", 0, 5001 * _DAY))
         self.assertIsNone(self.b.validate_rates_range_params("XAUUSD.std", "D1", 0, 24 * _DAY))
 
+    def test_negative_epoch_rejected(self):
+        # Negative epochs raise OSError inside utcfromtimestamp on the Windows host; reject MT5-free, up front.
+        self.assertIsNotNone(self.b.validate_rates_range_params("XAUUSD.std", "D1", -100, 100))
+
+    def test_out_of_range_epoch_rejected(self):
+        # Beyond _MAX_RANGE_EPOCH, datetime.utcfromtimestamp raises ValueError(year out of range) on any platform.
+        big = self.b._MAX_RANGE_EPOCH + 1
+        self.assertIsNotNone(self.b.validate_rates_range_params("XAUUSD.std", "D1", big - 100, big))
+        # exactly at the bound is representable and otherwise valid
+        self.assertIsNone(self.b.validate_rates_range_params("XAUUSD.std", "D1",
+                                                             self.b._MAX_RANGE_EPOCH - _DAY, self.b._MAX_RANGE_EPOCH))
+
+    def test_missing_tf_seconds_fails_closed(self):
+        # A timeframe valid in TIMEFRAME_MAP but absent from _TF_SECONDS must fail CLOSED (never skip the cap).
+        b = self.b
+        b.TIMEFRAME_MAP["M10"] = 10
+        try:
+            self.assertIsNotNone(b.validate_rates_range_params("XAUUSD.std", "M10", 0, _DAY))
+        finally:
+            del b.TIMEFRAME_MAP["M10"]
+
 
 class TestRangeFunctionContract(unittest.TestCase):
     @classmethod
@@ -86,6 +107,17 @@ class TestRangeFunctionContract(unittest.TestCase):
         out = self.b.fetch_ohlc_rates_range("XAUUSD.std", "D1", 200, 200)
         self.assertFalse(out["ok"])
         self.assertNotIn("metatrader5", out["error"].lower())
+
+    def test_out_of_range_epoch_rejected_before_mt5(self):
+        # Finding #1: an out-of-range epoch must surface the MT5-free validation 400, NOT raise inside the MT5
+        # call (which would be a 500 after MT5 was initialized). Returns cleanly without touching MetaTrader5.
+        big = self.b._MAX_RANGE_EPOCH + 1
+        out = self.b.fetch_ohlc_rates_range("XAUUSD.std", "D1", big - 100, big)
+        self.assertFalse(out["ok"])
+        self.assertNotIn("metatrader5", out["error"].lower())
+        neg = self.b.fetch_ohlc_rates_range("XAUUSD.std", "D1", -100, 100)
+        self.assertFalse(neg["ok"])
+        self.assertNotIn("metatrader5", neg["error"].lower())
 
     def test_bind_identity_defaults_off(self):
         sig = inspect.signature(self.b.fetch_ohlc_rates_range)

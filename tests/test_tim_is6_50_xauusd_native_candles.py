@@ -664,6 +664,8 @@ class AcquirePilotNativeRangeTests(unittest.TestCase):
         self.assertEqual(len(t.calls), 3)
         self.assertTrue(res["identity"]["account_identity_bound"])
         self.assertEqual(res["identity"]["trade_mode"], 2)
+        # probe-DERIVED (not a hardcoded literal): the emitted server identity echoes the verified probe.
+        self.assertEqual(res["identity"]["server_identity"], _probe()["server_identity"])
         # The converted rows pass the full native gate end-to-end.
         prepared = N.prepare_pilot_native_candles(
             res["native_by_tf"], calendar=CANDIDATE, acceptance_evidence=_acceptance(0), identity_probe=_probe())
@@ -718,6 +720,33 @@ class AcquirePilotNativeRangeTests(unittest.TestCase):
         pages["D1"].insert(0, {"time": reqs["D"]["date_from_server_epoch"] - 86400, **_ohlc()})
         with self.assertRaises(N.NativeCandleError):
             _acquire(_FakeRangeTransport(pages))
+
+    def test_malformed_bar_rejected_at_acquire(self):
+        # The acquire-level per-bar guards (non-dict / missing 'time' / non-int time) must bite in acquire itself,
+        # before the converter's own duplicate guard. A FLOAT time at a WITHIN-bounds epoch reaches the type guard
+        # (which precedes the bounds check), so it proves the acquire-layer guard, not the converter backstop.
+        within = _PREPARE_FEED["D1"][0]["time"]  # a known in-bounds epoch
+        for bad in (float(within), None):  # float time; missing-time handled below
+            pages = copy.deepcopy(_PREPARE_FEED)
+            pages["D1"].append({"time": bad, **_ohlc()} if bad is not None else {**_ohlc()})
+            with self.subTest(bad=bad):
+                with self.assertRaises(N.NativeCandleError):
+                    _acquire(_FakeRangeTransport(pages))
+        pages = copy.deepcopy(_PREPARE_FEED)
+        pages["D1"].append("not-a-bar-object")
+        with self.subTest(bad="non-dict"):
+            with self.assertRaises(N.NativeCandleError):
+                _acquire(_FakeRangeTransport(pages))
+
+    def test_login_pin_enforced_when_probe_supplies_it(self):
+        # Value-blind by default (no login pin), but when the probe DOES carry an expected account_login the
+        # optional constant-time pin is enforced: a matching login passes, a mismatched login fails closed.
+        ok_probe = _probe(); ok_probe["account_login"] = "51763832"      # matches the fake's default login
+        res = _acquire(_FakeRangeTransport(_PREPARE_FEED), probe=ok_probe)
+        self.assertEqual(set(res["native_by_tf"]), set(FW.TF_LABELS))
+        bad_probe = _probe(); bad_probe["account_login"] = "99999999"    # != the fake's login
+        with self.assertRaises(N.NativeCandleError):
+            _acquire(_FakeRangeTransport(_PREPARE_FEED), probe=bad_probe)
 
     # ---- scope bound BEFORE any broker call: the transport must NOT be touched ----
     def test_wrong_pilot_name_fails_before_call(self):

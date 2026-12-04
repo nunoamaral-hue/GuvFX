@@ -1772,6 +1772,11 @@ _TF_SECONDS = {
 # far smaller (≈24 D1 / ≈144 H4 / ≈2.3k M15 over the acquisition window).
 _RATES_RANGE_MAX_BARS = 5000
 
+# Largest epoch second datetime.utcfromtimestamp can represent (9999-12-31T23:59:59Z; +1 raises ValueError). Epochs
+# beyond this, or negative, are rejected up front (MT5-free) so a malformed range fails closed with a 400 here
+# instead of raising inside the copy_rates_range call (which would surface as a 500 after MT5 was initialized).
+_MAX_RANGE_EPOCH = 253402300799
+
 
 def parse_epoch_param(params: Dict, name: str) -> Optional[int]:
     """Parse a required integer epoch-seconds query param. Returns the int, or None if absent/empty/non-integer.
@@ -1799,15 +1804,26 @@ def validate_rates_range_params(symbol: str, timeframe: str,
         return "symbol parameter required"
     if timeframe not in TIMEFRAME_MAP:
         return f"Invalid timeframe: {timeframe}. Valid: {list(TIMEFRAME_MAP.keys())}"
+    # Absent OR malformed: parse_epoch_param collapses both to None, so report "must be provided as integer epoch
+    # seconds" (accurate either way) rather than falsely claiming a supplied-but-malformed value was missing.
     if date_from is None or date_to is None:
-        return "date_from and date_to (integer epoch seconds) are required"
+        return "date_from and date_to must be provided as integer epoch seconds"
+    # Epoch domain, enforced MT5-free and up front: reject anything datetime.utcfromtimestamp cannot represent, so a
+    # malformed range fails closed with a clear 400 here instead of raising inside the copy_rates_range call.
+    if date_from < 0 or date_to < 0:
+        return "date_from and date_to must be non-negative epoch seconds"
+    if date_from > _MAX_RANGE_EPOCH or date_to > _MAX_RANGE_EPOCH:
+        return f"date_from and date_to must be <= {_MAX_RANGE_EPOCH} epoch seconds"
     if date_from >= date_to:
         return "date_from must be strictly less than date_to"
+    # The bars-cap must be TOTAL: a timeframe that is valid (in TIMEFRAME_MAP) but has no second-count fails CLOSED
+    # here, never fail-open past the cap (guards against a future TIMEFRAME_MAP key added without a _TF_SECONDS entry).
     tf_seconds = _TF_SECONDS.get(timeframe)
-    if tf_seconds:
-        est_bars = (date_to - date_from) // tf_seconds + 1
-        if est_bars > _RATES_RANGE_MAX_BARS:
-            return f"range too large: ~{est_bars} bars exceeds cap {_RATES_RANGE_MAX_BARS}"
+    if tf_seconds is None:
+        return f"no per-timeframe second-count for timeframe {timeframe} (cannot enforce the range bars-cap)"
+    est_bars = (date_to - date_from) // tf_seconds + 1
+    if est_bars > _RATES_RANGE_MAX_BARS:
+        return f"range too large: ~{est_bars} bars exceeds cap {_RATES_RANGE_MAX_BARS}"
     return None
 
 

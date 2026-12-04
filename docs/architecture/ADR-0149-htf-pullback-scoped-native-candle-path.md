@@ -434,6 +434,22 @@ pilot):
   `test_no_utc_plus_two_or_offset_constant` scan (in `test_market_data_foundation.py`) continues to forbid
   offset literals in `research/market_data/*.py` and passes (no forbidden literal introduced).
 
+### Adversarial review (4-dimension, adversarially verified)
+
+A multi-agent review (reader-correctness / bridge-primitive / governance-posture / test-honesty, each finding
+adversarially verified) returned **5 confirmed** findings — 1 minor, 4 nits — all **fixed in this packet**; a
+reviewer-raised "major" (a wrong-login page on the right server being accepted) was **refuted** as the
+deliberate, documented value-blind default (the login pin is optional and applies only when the probe carries
+an expected login). Fixes: (minor) `validate_rates_range_params` now rejects out-of-range epochs (negative, or
+beyond `_MAX_RANGE_EPOCH` = `253402300799`) **MT5-free and up front**, so a malformed range fails closed with a
+400 instead of raising inside `copy_rates_range` (a 500 after MT5 init); (nit) the bars-cap now **fails closed**
+when a timeframe valid in `TIMEFRAME_MAP` lacks a `_TF_SECONDS` entry (no fail-open on future drift); (nit) the
+missing/malformed-bounds message is corrected to "must be provided as integer epoch seconds"; (nits,
+test-honesty) added tests that exercise the acquire-level per-bar type guards independently of the converter
+backstop, the optional login-pin branch (match passes / mismatch fails closed), and a probe-derived identity
+assertion on the happy path. Affected suites after the fixes: bridge-range + identity-echo + native + transport
+**133 OK**.
+
 ### Remaining before it can run (unchanged posture)
 
 The repository path is executable and proven; it is **HELD** on: (a) **deploying** `GET /mt5/snapshots/rates_range`
