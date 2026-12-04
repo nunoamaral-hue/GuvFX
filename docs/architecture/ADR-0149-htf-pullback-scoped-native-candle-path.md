@@ -373,3 +373,72 @@ frozen study holdout stay sealed; no dealing-desk outreach, no deployment. #749 
 Everything live beyond that — the operator's range-capable retrieval of the three datasets, the managed
 signature, the scoped pin placement (`…7926e7a`), admission to internal research storage, and the single
 named pilot run — remains **HELD** on the operator / managed-signer / PM.
+
+## Addendum — Part 43 (qualify one executable, date-bounded native read path; review-only, HELD)
+
+Part 42 merged #749 (`d7c2713e`) and established that the request must be a bounded **date range** and that the
+axis **subtracts once**. Part 43 answers the remaining question — *can that bounded request actually be
+executed?* — and qualifies exactly one path, as evidence + fixture work only. No live retrieval, signing,
+pin-store write, NAS publication, deployment, or dealing-desk outreach; scheduling and trading stay off; the
+evaluator stays idle; the EURUSD forward window and the frozen study holdout stay sealed.
+
+### Finding: the existing authorized route cannot express the request
+
+The deployed `:8807` route is `fetch_ohlc_rates` → `mt5.copy_rates_from_pos(symbol, tf, start_pos, count)` — a
+**count from a position**, `start_pos=0` being the latest bar. It carries no dates, cannot target the pilot
+window by date, and cannot prove it stays below the hard cap. There is **no** `copy_rates_range` form anywhere
+on the deployed route. So the existing route **cannot** meet the requirement; a new, range-capable read path is
+needed (and, because it changes the bridge, needs deployment approval before any live read).
+
+### The one focused change (fixture-tested, DARK)
+
+A clean primitive/caller split that respects the Windows-primitive boundary (the bridge knows nothing of the
+pilot):
+
+1. **Bridge generic primitive** — `scripts/mt5_signal_bridge.py`: `GET /mt5/snapshots/rates_range` →
+   `fetch_ohlc_rates_range(symbol, timeframe, date_from, date_to, bind_identity=False)` →
+   `mt5.copy_rates_range(symbol, tf, utcfromtimestamp(date_from), utcfromtimestamp(date_to))`. Validation is
+   **MT5-free and runs first** (`validate_rates_range_params`: symbol present, known timeframe, integer
+   `date_from < date_to`, and a generic **bars-cap** `_RATES_RANGE_MAX_BARS = 5000` over `_TF_SECONDS`). Same
+   row shape and same opt-in identity echo as the count route; `mode: "range"` and the echoed bounds are added.
+   It enforces **no pilot scope** — that is deliberately not the primitive's job. The shared M1, count/position
+   and tick paths are untouched.
+2. **Transport method** — `research/market_data/tim_is6_50_live_bridge_transport.py`:
+   `rates_range(symbol, timeframe, date_from, date_to, timeout_s)` — integer/increasing bounds enforced before
+   any request, identity echo always requested; it only transports (no timezone arithmetic, no offset literal).
+3. **Governed research-side reader** — `research/market_data/tim_is6_50_xauusd_native_candles.py`:
+   `acquire_pilot_native_range(...)`. It binds the **full pilot scope before any broker call** — the named
+   pilot, the registry identity bind (same as the M1 engine), and the proven-in-bounds requests from the merged
+   `build_bounded_native_range_requests` (which also binds the pinned calendar). Only then does it transport
+   each timeframe, bind every page to the verified terminal (`_assert_native_page_identity`: echoed
+   `account_server`/`trade_mode == 2`/non-empty login, same login across pages), confirm the symbol/timeframe/
+   `mode`/bounds echo, prove **every returned bar's epoch is within `[date_from, date_to]`**, and convert to
+   true UTC exactly once via the merged `native_bridge_pages_to_utc_rows`. Output is value-blind (no price, no
+   raw login).
+
+### Evidence
+
+- `tests/test_mt5_bridge_rates_range.py` — the bridge pure helpers and the validation-first contract
+  (bad timeframe/bounds rejected before any MT5 contact; bars-cap; `bind_identity` default off; `_TF_SECONDS`
+  totality), no MT5 / network.
+- `tests/test_tim_is6_50_live_bridge_transport.py` — `TestRatesRange`: params + `bind_identity=1` sent,
+  non-integer/non-increasing bounds and bad timeout rejected before any request, auth + HTTP failures fail
+  closed; against the in-process fake with external network disabled.
+- `tests/test_tim_is6_50_xauusd_native_candles.py` — `AcquirePilotNativeRangeTests`: happy path → true-UTC
+  `native_by_tf` that feeds `prepare`; the **upper bound** and lower bound (bar past/before `date_to`/`date_from`
+  rejected); **warm-up + entry/exit tails** present; **identity** (missing echo, wrong server, non-live
+  `trade_mode`, cross-page login mismatch) rejected; **UTC mapping** subtracts the offset exactly once; and
+  scope bound **before any call** (wrong pilot name / bad probe / wrong calendar / wrong offset / bad timeout /
+  missing transport — transport never touched). Value-blind provenance asserted.
+- CI: both new test files are wired into `.github/workflows/ci.yml`; the existing
+  `test_no_utc_plus_two_or_offset_constant` scan (in `test_market_data_foundation.py`) continues to forbid
+  offset literals in `research/market_data/*.py` and passes (no forbidden literal introduced).
+
+### Remaining before it can run (unchanged posture)
+
+The repository path is executable and proven; it is **HELD** on: (a) **deploying** `GET /mt5/snapshots/rates_range`
+to the #50 bridge host — the deployment-approval change, whose test evidence is the two bridge/transport suites
+above; and (b) the four PM/Sponsor approvals in the operator checklist (bounded-read GO before the
+`2026-11-26T00:00:00Z` cap; operational signing GO + public-key pin; pilot-calendar pin placement; merge of the
+Part-43 DARK PR). The Part-41 "both cannot be correct" axis finding remains a **PM-owned Amber** item,
+unchanged and not touched here.

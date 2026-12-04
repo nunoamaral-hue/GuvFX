@@ -1,5 +1,51 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-04 — Strategy Lab HTF pullback Part 43: qualified ONE executable, date-bounded native read path (range-capable bridge primitive + transport + governed reader, fixture-tested, DARK); live retrieval HELD on deploy + 4 approvals (NEW REVIEW-ONLY / DARK PR off `main` @ `d7c2713e`) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 Part-43 addendum; additive to Part 42; evaluator idle)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P43
+Packet ID:  GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 43)
+Status: PASS (existing route proven incapable of a date range; one focused range-capable read path built & fixture-tested across bridge primitive, transport, and governed caller; CI-wired; live read HELD on deploy + 4 approvals). No live/broker retrieval, operational signing, approved pin-store write, NAS publication, calendar approval, deployment, or dealing-desk outreach this packet.
+
+Initial branch/HEAD/status: feat/tim-native-bridge-utc-adapter @ 4411081b (Part-42 head). PR #749 MERGED to main @ d7c2713e (repo-only, branch preserved) before this packet.
+Convergence base: main @ d7c2713e (the #749 merge commit; Part 43 branches from it).
+Convergence branch: feat/tim-native-range-read-path (Part-43 changes committed on this branch; commit SHA + the new review-only PR number are recorded in the PR and in Programme Control once pushed via SSH — the branch carries a .github/workflows/ci.yml change, so HTTPS push is rejected for lack of the workflow OAuth scope).
+
+FINDING (Task 1 — does the existing authorized route meet the requirement? NO):
+  * The deployed :8807 route is fetch_ohlc_rates -> mt5.copy_rates_from_pos(symbol, tf, start_pos, count) (scripts/mt5_signal_bridge.py ~1671-1760). It is count-from-position, carries no dates, cannot target the pilot window by date, and cannot prove it stays below the hard cap. There is NO copy_rates_range form anywhere on the deployed route. The existing route therefore CANNOT meet the date-bounded, source-identity-and-provenance requirement. The merged range builder (build_bounded_native_range_requests) and the merged staging adapter (native_bridge_pages_to_utc_rows) were reused where their contracts matched; the request is now executable through a new route.
+
+RESOLUTION (Task 2 — one focused, fixture-tested PR for a pilot-only historical range read):
+  * Bridge generic primitive (scripts/mt5_signal_bridge.py, ADDITIVE beside the untouched count route): GET /mt5/snapshots/rates_range -> fetch_ohlc_rates_range(symbol, timeframe, date_from, date_to, bind_identity=False) -> mt5.copy_rates_range(symbol, tf, datetime.utcfromtimestamp(date_from), datetime.utcfromtimestamp(date_to)). Validation is MT5-free and runs FIRST (validate_rates_range_params: symbol present, known timeframe, integer date_from < date_to, bars-cap _RATES_RANGE_MAX_BARS=5000 over _TF_SECONDS). Same row shape + opt-in identity echo as the count route; mode="range" + echoed bounds added. Enforces NO pilot scope (Windows-primitive boundary: the primitive knows nothing of account #50/XAUUSD/the pilot).
+  * Transport (research/market_data/tim_is6_50_live_bridge_transport.py): rates_range(symbol, timeframe, date_from, date_to, timeout_s) — integer/increasing bounds enforced before any request; identity echo always requested; transports only (no timezone arithmetic, no offset literal).
+  * Governed reader (research/market_data/tim_is6_50_xauusd_native_candles.py): acquire_pilot_native_range(...). Enforces the FULL pilot scope BEFORE any broker call — named pilot -> bind_pilot_identity (registry bind, same as the M1 engine) -> build_bounded_native_range_requests (proves all three TFs in-bounds + binds the pinned calendar). Only then transports each TF; _assert_native_page_identity binds every page (echoed account_server == probe server_identity via hmac.compare_digest; trade_mode == 2; non-empty login; optional login pin; SAME login across all pages); confirms symbol/timeframe/mode/bounds echo; proves EVERY returned bar's epoch within the authorised server-local [date_from, date_to] (upper bound especially); converts to true UTC EXACTLY ONCE via native_bridge_pages_to_utc_rows. Output is value-blind (provenance = ids/labels/UTC+epoch bounds/bar_count; identity = server label + trade_mode + booleans; no price, no raw login).
+
+Files added: tests/test_mt5_bridge_rates_range.py (bridge pure helpers + validation-first contract, no MT5/network).
+Files modified: scripts/mt5_signal_bridge.py (range primitive + /mt5/snapshots/rates_range route; count/tick/M1 paths untouched); research/market_data/tim_is6_50_live_bridge_transport.py (rates_range); research/market_data/tim_is6_50_xauusd_native_candles.py (acquire_pilot_native_range + _assert_native_page_identity); tests/test_tim_is6_50_live_bridge_transport.py (TestRatesRange + fake rates_range path); tests/test_tim_is6_50_xauusd_native_candles.py (AcquirePilotNativeRangeTests); .github/workflows/ci.yml (wire both new test files); docs/architecture/ADR-0149-...md (Part-43 addendum); docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md (stale #749 wording corrected + step 2a executable procedure + 5th approval gate); docs/STATUS.md; docs/NEXT.md; docs/KNOWN_ISSUES.md; docs/HANDOFF.md.
+Exact ignored local .claude files: None touched.
+Original draft hash verification: N/A (no signed artefact produced; no release built).
+Scoped rules verification: read .claude/rules/{architecture,data,research,security,evidence,handoff,notion} — honoured (Windows-primitive boundary preserved; no live read; no secrets / no forbidden offset literals in research/market_data/*.py; no Notion lifecycle advance; shared M1 + tick + count readers unchanged; point-in-time bounds enforced before any call; evidence stated with limitations).
+Secret-scan result: no secrets added; research additions clean of forbidden literals (UTC+2 / +02:00 / 7200) per test_no_utc_plus_two_or_offset_constant (still green).
+
+Commands executed (backend/.venv/bin/python):
+  * py_compile scripts/mt5_signal_bridge.py research/market_data/tim_is6_50_xauusd_native_candles.py research/market_data/tim_is6_50_live_bridge_transport.py — OK.
+  * grep -rnE 'UTC\+2|\+02:00|7200' research/market_data/*.py — NONE.
+  * -m unittest tests.test_tim_is6_50_xauusd_native_candles — 83 OK; tests.test_tim_is6_50_live_bridge_transport — 26 OK; tests.test_mt5_bridge_rates_range + tests.test_mt5_bridge_rates_identity_echo — 18 OK; tests.test_market_data_foundation — 141 OK.
+  * regression: discover test_tim_is6_50_*.py 321 OK; test_mt5_bridge_*.py 18 OK; test_tim_native_release_adapter.py 20 OK; test_market_data_*.py 184 OK; test_tim_forward_evaluator.py 38 OK (skip 1). No regressions.
+  * CI YAML parsed OK (yaml.safe_load).
+Verified facts: the existing route is count/position-only (no range form); the new range path builds the bounded request, binds identity + pilot scope before any broker call, proves every bar in-bounds (upper bound tested), and subtracts the offset exactly once; both new test files wired into CI; forbidden-literal scan still green; no regressions across the TIM/bridge/market-data suites.
+Assumptions made: the #50 pilot offset is +2 this window (first-hand/pin-corroborated, not re-probed this packet); the fake transport's identity echo mirrors the sealed capture pins (server=IS6Technologies-Live, trade_mode=2) — synthetic, no real login used.
+Deviations from packet: none in scope. Per the packet's conditional ("If the existing route cannot meet those requirements, prepare one focused, fixture-tested PR"), the range-capable path was built because the existing route cannot express a date range. Additionally wired the pre-existing-but-unwired transport test file into CI (additive; closes a coverage gap) alongside the new bridge-range test file.
+Amber decisions proposed: none new. The Part-41 MT5-epoch axis inconsistency remains PM-owned Amber, unchanged and not touched.
+Red decisions requiring Nuno: deploy GET /mt5/snapshots/rates_range to the #50 bridge host (deployment-approval change; evidence = the two bridge/transport suites); authorize the bounded live read (< 2026-11-26); operational-signing GO + public-key pin; pilot-calendar pin placement (e04bb1d7…7926e7a); merge of the Part-43 DARK PR.
+Risks discovered: none new. A self-consistently wrong axis that still lands on the native grid would pass the alignment gate — the step-1 utc_axis_anchor acceptance is the human control (unchanged from Part 41); the governed reader additionally binds identity + proves per-bar bounds before conversion.
+Out-of-scope access performed: No.
+Rollback/recovery: all changes additive on a review-only branch off main @ d7c2713e; the Part-43 PR is DARK and not merged until authorized; the bridge gains an additive endpoint only (count/tick/M1 untouched), so an un-deployed repo revert has no production/runtime effect.
+Recommended next packet (ONE bounded action): PM/Sponsor deploy the range endpoint to the #50 host and grant the four approvals; then the authorised operator runs docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md step 2a (acquire_pilot_native_range) -> steps 3-6.
+```
+
+
 ## 2026-12-04 — Strategy Lab HTF pullback Part 42: read corrected to a bounded date range + axis established from dated evidence; #749 authorized to merge repo-only after CI green; live retrieval HELD (SAME REVIEW-ONLY / DARK PR on `feat/tim-native-bridge-utc-adapter`) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 Part-42 addendum; additive to Part 41; evaluator idle)
 
 ```

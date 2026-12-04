@@ -2,6 +2,28 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟠 Strategy Lab HTF pullback Part 43 — range-capable read path built (DARK); the `:8807` route limitation is now RESOLVED IN-REPO but NOT DEPLOYED (live read HELD on deploy + 4 approvals) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-43 addendum; NEW review-only / DARK PR off `main` @ `d7c2713e`)
+
+Additive to Part 42. No shared application file modified; `scripts/mt5_signal_bridge.py` gains an **additive** range
+endpoint beside the untouched count/position route; the native module + transport + their fixtures + the ADR + handoff docs
++ the operator checklist changed.
+- **RESOLVED (in-repo) — the Part-42 "no date-range path exists" blocker.** A generic
+  `GET /mt5/snapshots/rates_range` (`fetch_ohlc_rates_range` → `mt5.copy_rates_range`, validation-first + bars-cap 5000, no
+  pilot semantics), a `rates_range` transport method, and a governed `acquire_pilot_native_range(...)` reader (full pilot
+  scope bound **before any broker call**; per-page identity + bounds proof; single UTC subtraction) now express the bounded
+  request end-to-end, fixture-tested. The count/position `fetch_ohlc_rates` path is **unchanged**.
+- **🟥→HELD BLOCKER (transformed) — the range endpoint is NOT DEPLOYED to the #50 bridge host.** The new
+  `/mt5/snapshots/rates_range` exists only in the repo (DARK). The live native read is **HELD** until it is **deployed** to
+  the host (a deployment-approval change; test evidence = `tests/test_mt5_bridge_rates_range.py` +
+  `TestRatesRange` in `tests/test_tim_is6_50_live_bridge_transport.py`) **and** the four PM/Sponsor approvals are granted
+  (bounded-read GO < `2026-11-26T00:00:00Z` cap; operational signing GO + key pin; pin placement `…7926e7a`; merge of the
+  Part-43 DARK PR). Do **not** fall back to a `start_pos`/`count` read — it cannot honour the bounds.
+- **SHARP EDGE (unchanged) — the Part-41 axis "both-can't-be-correct" finding stays PM-owned Amber.** The governed candle
+  readers (`tim_is6_50_bridge_reader`, deals endpoint) still treat the MT5 epoch *as* UTC while the tick adapter + this
+  native path subtract the offset. The native reader asserts `trade_mode == 2` + server-echo identity but takes the offset
+  as an explicit, calendar-reconciled input; the authoritative #50 axis anchor remains the operator's `utc_axis_anchor`
+  acceptance evidence. Shared M1 + tick readers untouched.
+
 ## 🟠 Strategy Lab HTF pullback Part 42 — the approved `:8807` route cannot express a date range (live read HELD); axis mechanism now proven server-local; count/start_pos=0 read corrected (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-42 addendum; same review-only / DARK PR on `feat/tim-native-bridge-utc-adapter`)
 
 Additive to Part 41. No shared application file modified; the native module + its fixtures + the ADR + handoff docs + the

@@ -12,6 +12,16 @@ bridge `fetch_ohlc_rates`) emits bars on the **MT5 server-time** epoch, so step 
 to true-UTC rows **exactly once** with the smallest reviewed adapter, `native_bridge_pages_to_utc_rows`.
 That adapter is review-only / DARK (its own PR is **not** authorised to merge); retrieval stays **HELD**.
 
+**Part 42/43 update.** PR #749 (the Part-41 staging adapter **and** the Part-42 date-anchored bounded-range
+request builder + dated-evidence UTC axis) is **MERGED** to `main` at `d7c2713e`. Part 43 then qualified **one
+executable, date-bounded read path** for the native pilot: because the deployed `:8807` route is count/position
+only (it cannot express a date range — see step 2), Part 43 adds a generic bridge `copy_rates_range` primitive
+(`GET /mt5/snapshots/rates_range`), a `rates_range` transport method, and a governed research-side reader
+`acquire_pilot_native_range` that binds the **full pilot scope before any broker call**, verifies identity and
+bounds on every page, and reuses the merged range builder + the single-subtraction UTC adapter. This path is
+**fixture-tested and review-only / DARK**. Retrieval **remains HELD**: the new range endpoint is **not deployed**
+to the #50 bridge, and the four PM/Sponsor approvals below are outstanding.
+
 **Who does what.** The authorised IS6 Live #50 **operator** performs the read and the staging; the
 **managed signer** signs out-of-band with the operational key; the **PM/Sponsor** owns the four approvals
 in the last section. No LLM and no automation places, sizes, or approves anything.
@@ -96,9 +106,13 @@ out-of-range boundary raises here.
 
 ### 2. Bounded native read at the #50 terminal
 
-- [ ] Read native **D1/H4/M15** XAUUSD at the **#50 terminal read surface** (the application's
-      terminal-access page embedding the #50 RemoteApp — not Guacamole). This is operator-performed; there
-      is no governed programmatic HTF reader (by design — see ADR-0149 addendum).
+- [ ] Read native **D1/H4/M15** XAUUSD. Two paths now exist; the gate differs:
+      - **Operator-performed** at the **#50 terminal read surface** (the application's terminal-access page
+        embedding the #50 RemoteApp — not Guacamole), or
+      - **Governed programmatic** via `acquire_pilot_native_range(...)` (Part 43) through the live-bridge
+        `rates_range` transport. This reader enforces the full pilot scope **before any broker call** and is
+        fixture-proven, but it targets the new `GET /mt5/snapshots/rates_range` endpoint, which is **not yet
+        deployed** to the #50 bridge — so this path is **HELD** pending that deployment (see the HELD bullet).
 - [ ] **Build the bounded request (Part 42).** Before any read, construct the date-anchored request set with
       `build_bounded_native_range_requests(calendar=<pilot calendar>, server_utc_offset_seconds=<+2 = 7200>)`.
       It returns, per timeframe, a `historical_range` request carrying `date_from_utc`/`date_to_utc` (the
@@ -106,14 +120,17 @@ out-of-range boundary raises here.
       = true-UTC **+** offset), and the floor/cap. The builder proves fail-closed that both endpoints — and
       therefore every returnable bar — sit inside `[floor, cap)`; a wrong/zero/pre-transition offset or a
       span crossing the +3→+2 change raises here, before any network call.
-- [ ] **HELD — the deployed `:8807` route cannot express this request.** The bridge exposes only
-      `fetch_ohlc_rates(symbol, timeframe, count, start_pos, bind_identity)` →
-      `mt5.copy_rates_from_pos(...)`, a **count from the most recent bar** (`start_pos=0` = the *latest*
-      candles, i.e. ≈ December 2026 — it overshoots the hard cap and cannot reach the pilot window by date).
-      It has **no** `copy_rates_range`/date-anchored form. The request-bounding adapter above is built and
-      fixture-tested, but **the live native read is HELD** pending a range-capable retrieval path at the #50
-      terminal (operator-performed; see the ADR-0149 Part-42 addendum). Do **not** substitute a
-      `start_pos`/`count` read — it cannot honour the authorized bounds.
+- [ ] **HELD — the *deployed* `:8807` route cannot express this request; the range-capable path is built but
+      not deployed (Part 43).** The deployed bridge exposes only
+      `fetch_ohlc_rates(symbol, timeframe, count, start_pos, bind_identity)` → `mt5.copy_rates_from_pos(...)`,
+      a **count from the most recent bar** (`start_pos=0` = the *latest* candles, i.e. ≈ December 2026 — it
+      overshoots the hard cap and cannot reach the pilot window by date). It has **no** `copy_rates_range`/
+      date-anchored form. Part 43 adds exactly that — a generic `GET /mt5/snapshots/rates_range`
+      (`fetch_ohlc_rates_range` → `mt5.copy_rates_range(...)`, validation-first, bars-capped) plus the governed
+      `acquire_pilot_native_range` reader — all **fixture-tested and DARK**. **The live native read stays HELD**
+      until that endpoint is **deployed to the #50 bridge host** (a deployment-approval change — see the ADR-0149
+      Part-43 addendum and the approvals section) **and** the PM/Sponsor approvals are granted. Do **not**
+      substitute a `start_pos`/`count` read — it cannot honour the authorized bounds.
 - [ ] **Architectural note (read before trusting `time`).** When a range-capable read exists, the returned
       `time` is still the **raw MT5 epoch**, which is on the **broker-server clock**, not UTC. The approved
       tick adapter (`tim_is6_50_mt5_tick_adapter`, ADR-0140) treats this epoch as server-time and subtracts an
@@ -128,7 +145,39 @@ out-of-range boundary raises here.
       before the floor — **not** by the raw `:8807` route, which applies no bounds of its own.
 - [ ] Keep the warm-up daily bars and the latest variant-B M15 entry + its H4 exit tail.
 
-### 2b. Convert bridge server-time pages to true-UTC rows (exactly once)
+### 2a. (DARK / HELD) Governed programmatic range read — the one executable procedure (Part 43)
+
+Once the range endpoint is deployed (approval gate 5) and the bounded-read GO is given (gate 1), the whole
+of step 2 + step 2b is performed by a **single governed call** that enforces the full pilot scope before any
+broker contact and returns true-UTC rows directly:
+
+```
+from research.market_data.tim_is6_50_live_bridge_transport import LiveBridgeTransport
+from research.market_data.tim_is6_50_xauusd_native_candles import acquire_pilot_native_range
+
+transport = LiveBridgeTransport(base_url=<#50 bridge base>, agent_token=<agent token>, timeout_s=<positive>)
+result = acquire_pilot_native_range(
+    calendar=<pilot calendar>,            # id + pinned digest enforced
+    server_utc_offset_seconds=7200,       # +2; explicit, reconciled against the calendar; no default
+    identity_probe=<#50 identity/health probe>,   # Live #50 + XAUUSD.std, trade_mode == 2
+    transport=transport,
+    timeout_s=<positive>,
+    # pilot_name defaults to the named pilot; the call fails closed on any other value
+)
+native_by_tf = result["native_by_tf"]     # keyed "D"/"H4"/"M15"; feed straight into step 3
+```
+
+- The call order is fail-closed: **pilot name → identity bind → bounded in-bounds requests (all three TFs) →
+  only then the broker is touched.** Each page is bound to the verified terminal (echoed
+  `account_server`/`trade_mode == 2`, non-empty login, same login across all pages), its symbol/timeframe/
+  `mode`/bounds echo are confirmed, and **every returned bar's epoch is proven within the authorised
+  `[date_from, date_to]`** (the upper bound especially). The UTC subtraction happens exactly once inside.
+- `result["provenance"]` (per-TF ids/labels/UTC+epoch bounds/`bar_count`) and `result["identity"]` are
+  **value-blind** — no price, no raw login.
+- **Alternative (operator-performed) path:** if the read is done by hand at the terminal surface, skip 2a and
+  do step 2 + step 2b manually. Either path yields the same `native_by_tf` shape for step 3.
+
+### 2b. Convert bridge server-time pages to true-UTC rows (exactly once) — manual path only
 
 - [ ] Call `native_bridge_pages_to_utc_rows(pages_by_tf, calendar=<pilot calendar>,
       server_utc_offset_seconds=<explicit int from approved broker-timezone evidence>)`.
@@ -185,7 +234,7 @@ out-of-range boundary raises here.
 
 ## Remaining approval needed before the real run (PM/Sponsor-owned)
 
-The repository path is built, fixture-proven and review-only. Four gates remain, none of which this packet
+The repository path is built, fixture-proven and review-only. Five gates remain, none of which this packet
 performs:
 
 1. **Bounded-read authorisation.** Sponsor GO for the authorised #50 operator to perform the bounded
@@ -197,9 +246,17 @@ performs:
    (`is6_xauusd_std_pilot_20261104_20261124_v1`, digest `e04bb1d7…`, status `approved`) written to the
    PM/Sponsor-owned out-of-band pin store the run supplies via `--calendar-pinstore` (step 6). The scoped
    pin artifact is prepared and proven; physical placement is the PM's step.
-4. **Merge of the Part-41 adapter PR.** PR #748 is already MERGED (`fbb4f3a9`). The remaining open PR is
-   the Part-41 handoff adapter (`native_bridge_pages_to_utc_rows` + the ADR-0149 Part-41 addendum). It is
-   review-only / DARK; merging it is a PM/Sponsor decision and is **not** performed by this packet.
+4. **Merge of the Part-43 range-read PR.** PR #748 is MERGED (`fbb4f3a9`) and PR #749 (Part-41 staging
+   adapter + Part-42 bounded-range builder + dated-evidence axis) is MERGED (`d7c2713e`). The remaining open
+   PR is the **Part-43 range-read path** (bridge `rates_range` primitive + `rates_range` transport +
+   `acquire_pilot_native_range` + fixture tests + ADR-0149 Part-43 addendum). It is review-only / DARK;
+   merging it is a PM/Sponsor decision and is **not** performed by this packet.
+5. **Deploy the range-capable bridge endpoint (deployment-approval change).** The governed read targets
+   `GET /mt5/snapshots/rates_range` (`scripts/mt5_signal_bridge.py` → `fetch_ohlc_rates_range` →
+   `mt5.copy_rates_range(...)`), which is **not yet deployed** to the #50 bridge host. Deploying it to the
+   host is the specific change the live read needs; its test evidence is `tests/test_mt5_bridge_rates_range.py`
+   (validation-first, bars-cap, bind-identity default) and `tests/test_tim_is6_50_live_bridge_transport.py`
+   (`TestRatesRange`). The deployed route changes nothing on the shared M1 / count-position / tick paths.
 
 Scheduling and trading stay OFF, the prospective evaluator stays IDLE, the sealed EURUSD forward window
 `[2026-11-30, 2026-12-19)` and the frozen study + its holdout stay sealed, and the broad gold

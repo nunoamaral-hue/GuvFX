@@ -1,5 +1,23 @@
 # GuvFX — Project Status
 
+> **2026-12-04 — Strategy Lab HTF pullback Part 43: qualified ONE executable, date-bounded native read path; live
+> retrieval still HELD (NEW REVIEW-ONLY / DARK PR off `main` @ `d7c2713e`; evaluator idle; trading/scheduling off; EURUSD +
+> frozen holdout sealed) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 43; ADR-0149 Part-43 addendum; additive to Part 42).**
+> **Finding:** the deployed `:8807` route is `copy_rates_from_pos` (count/position) only — it **cannot** express a date
+> range, so the existing route cannot meet the requirement. **Built (fixture-tested, DARK):** a generic bridge
+> `GET /mt5/snapshots/rates_range` (`fetch_ohlc_rates_range` → `mt5.copy_rates_range`, validation-first + bars-cap 5000, no
+> pilot semantics), a `rates_range` transport method, and a governed `acquire_pilot_native_range(...)` reader that binds the
+> **full pilot scope before any broker call** (named pilot → registry identity bind → proven-in-bounds requests), then
+> per-page binds identity (server + `trade_mode == 2` + same login across pages), confirms symbol/timeframe/`mode`/bounds
+> echo, proves **every bar's epoch within `[date_from, date_to]`** (upper bound especially), and converts to true UTC once
+> via the merged Part-41 adapter. Value-blind (no price/raw login). Shared M1 / count-position / tick paths untouched.
+> **Tests:** +new `tests/test_mt5_bridge_rates_range.py` (10), +`TestRatesRange` in the transport suite (6),
+> +`AcquirePilotNativeRangeTests` in the native suite (~22). Both new files wired into CI; forbidden-literal scan still
+> passes. Local: native **83 OK**, transport **26 OK**, `tim_is6_50_* 321 OK`, `market_data_* 184 OK`, no regressions.
+> **HELD on:** (a) **deploying** the range endpoint to the #50 bridge host (deployment-approval change; evidence = the two
+> bridge/transport suites), and (b) the four PM/Sponsor approvals (bounded-read GO < cap; signing GO + key pin; pin
+> placement; merge of the Part-43 DARK PR). Part-41 axis "both-can't-be-correct" finding unchanged PM-owned Amber.
+
 > **2026-12-04 — Strategy Lab HTF pullback Part 42: request corrected to a bounded date range + axis established from
 > dated evidence; #749 authorized to merge repo-only after CI green; live retrieval HELD (same REVIEW-ONLY / DARK PR on
 > `feat/tim-native-bridge-utc-adapter`; evaluator idle; trading/scheduling off; EURUSD + frozen holdout sealed) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 42; ADR-0149 Part-42 addendum; additive to Part 41).**

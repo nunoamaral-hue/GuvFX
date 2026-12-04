@@ -1,5 +1,25 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — ONE EXECUTABLE, DATE-BOUNDED NATIVE READ PATH QUALIFIED (Part 43); LIVE RETRIEVAL HELD on DEPLOY + 4 APPROVALS (NEW REVIEW-ONLY / DARK PR off `main` @ `d7c2713e`) (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 43; ADR-0149 Part-43 addendum)
+**DONE this packet (additive to Part 42):** Confirmed the deployed `:8807` route (`copy_rates_from_pos`, count/position)
+**cannot** express a date range → built one focused, fixture-tested **DARK** path: a generic bridge
+`GET /mt5/snapshots/rates_range` (`fetch_ohlc_rates_range` → `mt5.copy_rates_range`; validation-first, bars-cap 5000, no
+pilot semantics — the Windows-primitive boundary holds), a `rates_range` transport method, and a governed
+`acquire_pilot_native_range(...)` reader enforcing the **full pilot scope before any broker call** (named pilot → registry
+identity bind → proven-in-bounds `build_bounded_native_range_requests`), then per-page identity binding (server +
+`trade_mode == 2` + non-empty login, same login across pages), symbol/timeframe/`mode`/bounds echo checks, **per-bar epoch
+within `[date_from, date_to]`** (upper bound tested), and the single UTC subtraction via the merged Part-41 adapter.
+Value-blind output. Shared M1 / count-position / tick paths untouched. Both new test files wired into CI; forbidden-literal
+scan still green. Verification: native **83 OK**, transport **26 OK** (`TestRatesRange`), bridge-range **10 OK**,
+`tim_is6_50_* 321 OK`, `market_data_* 184 OK`, no regressions.
+
+**ONE bounded next action (PM/Sponsor + operator; out of this packet):** **deploy** `GET /mt5/snapshots/rates_range` to the
+#50 bridge host (the deployment-approval change; test evidence = `test_mt5_bridge_rates_range.py` +
+`TestRatesRange`), then grant the four approvals (bounded-read GO before the `2026-11-26T00:00:00Z` cap; operational signing
+GO + public-key pin; pilot-calendar pin placement `…7926e7a`; merge of the Part-43 DARK PR) → the operator runs
+`docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md` step 2a (`acquire_pilot_native_range`) → steps 3–6. Everything live
+remains HELD on operator / managed-signer / PM.
+
 ## ★ STRATEGY LAB HTF PULLBACK — READ CORRECTED TO A BOUNDED DATE RANGE + AXIS ESTABLISHED FROM DATED EVIDENCE; #749 AUTHORIZED TO MERGE REPO-ONLY AFTER 5 GREEN CI CHECKS; LIVE RETRIEVAL HELD (Part 42; SAME REVIEW-ONLY / DARK PR on `feat/tim-native-bridge-utc-adapter`); GOLD RUN STILL BLOCKED ON PM/SPONSOR + OPERATOR (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 42; ADR-0149 Part-42 addendum)
 **DONE this packet (additive to Part 41):** **(Task 1)** corrected the operator read: the Part 40/41
 `fetch_ohlc_rates(count, start_pos=0)` reads the **latest** bars and overshoots the hard cap, so it can never reach the

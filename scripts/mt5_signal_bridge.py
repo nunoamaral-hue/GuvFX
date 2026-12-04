@@ -1759,6 +1759,152 @@ def fetch_ohlc_rates(symbol: str, timeframe: str, count: int, start_pos: int = 0
         mt5.shutdown()
 
 
+# Generic per-timeframe second counts for the range bars-cap estimate ONLY (not a trading constant). Covers every
+# TIMEFRAME_MAP key so the cap below is total. Approximate by design: it bounds an accidental unbounded pull, it is
+# not a calendar.
+_TF_SECONDS = {
+    "M1": 60, "M5": 300, "M15": 900, "M30": 1800,
+    "H1": 3600, "H4": 14400, "D1": 86400, "W1": 604800, "MN1": 2592000,
+}
+
+# Hard upper bound on bars a single range request may span. A generic transport guard (NOT pilot policy): it caps the
+# transfer so a malformed or runaway [date_from, date_to] cannot pull an unbounded series. The pilot's own bounds are
+# far smaller (≈24 D1 / ≈144 H4 / ≈2.3k M15 over the acquisition window).
+_RATES_RANGE_MAX_BARS = 5000
+
+
+def parse_epoch_param(params: Dict, name: str) -> Optional[int]:
+    """Parse a required integer epoch-seconds query param. Returns the int, or None if absent/empty/non-integer.
+
+    The caller distinguishes None (reject with 400) from a valid value. Kept generic: no UTC/server-local semantics
+    live here — the epoch convention is the caller's contract, the bridge only transports integers."""
+    raw = params.get(name, [None])
+    if not raw or raw[0] is None:
+        return None
+    try:
+        return int(str(raw[0]).strip())
+    except (ValueError, TypeError):
+        return None
+
+
+def validate_rates_range_params(symbol: str, timeframe: str,
+                                date_from: Optional[int], date_to: Optional[int]) -> Optional[str]:
+    """Pure (MT5-free) validation for a range request. Returns None when valid, else a short error string.
+
+    Generic transport validation ONLY — symbol presence, a known timeframe, integer epoch bounds with
+    date_from < date_to, and the transport bars-cap. It deliberately knows NOTHING about account #50, XAUUSD, the
+    pilot, or the per-timeframe acquisition bounds: that scope enforcement is the governed caller's responsibility,
+    applied before it ever reaches this endpoint."""
+    if not symbol:
+        return "symbol parameter required"
+    if timeframe not in TIMEFRAME_MAP:
+        return f"Invalid timeframe: {timeframe}. Valid: {list(TIMEFRAME_MAP.keys())}"
+    if date_from is None or date_to is None:
+        return "date_from and date_to (integer epoch seconds) are required"
+    if date_from >= date_to:
+        return "date_from must be strictly less than date_to"
+    tf_seconds = _TF_SECONDS.get(timeframe)
+    if tf_seconds:
+        est_bars = (date_to - date_from) // tf_seconds + 1
+        if est_bars > _RATES_RANGE_MAX_BARS:
+            return f"range too large: ~{est_bars} bars exceeds cap {_RATES_RANGE_MAX_BARS}"
+    return None
+
+
+def fetch_ohlc_rates_range(symbol: str, timeframe: str, date_from: int, date_to: int,
+                           bind_identity: bool = False) -> Dict[str, Any]:
+    """
+    Fetch OHLC rates for an explicit [date_from, date_to] epoch range from MT5 (copy_rates_range).
+
+    Companion to fetch_ohlc_rates: same row shape and same opt-in read-only identity echo, but a date-bounded
+    historical read instead of a count-from-latest read. The shared M1 and tick paths are untouched.
+
+    Args:
+        symbol: Trading symbol (e.g., XAUUSD.std). Case preserved for broker-suffixed symbols.
+        timeframe: Timeframe string (D1, H4, M15, ...).
+        date_from: Range start as epoch seconds. MT5 copy_rates_range consumes a naive datetime it treats as the
+            terminal's own clock, so the CALLER passes the clock MT5 expects (server-local epoch); the bridge does
+            no timezone arithmetic and makes no UTC claim.
+        date_to: Range end as epoch seconds (same convention, inclusive per MT5 semantics).
+        bind_identity: when True, attach the READ-ONLY identity echo so a governed caller can bind the page to the
+            verified terminal; fails closed if identity is unavailable. Default False keeps a bare response.
+
+    Returns:
+        Dict with ok, data, and metadata (mode="range", echoed date_from/date_to).
+    """
+    # Validate FIRST, before any MT5 contact (fail closed, cheap, MT5-free).
+    err = validate_rates_range_params(symbol, timeframe, date_from, date_to)
+    if err is not None:
+        return {"ok": False, "error": err}
+
+    try:
+        import MetaTrader5 as mt5
+    except ImportError:
+        return {"ok": False, "error": "MetaTrader5 package not installed"}
+
+    init_kwargs = {}
+    if MT5_TERMINAL_PATH:
+        init_kwargs["path"] = MT5_TERMINAL_PATH
+
+    if not guarded_initialize(mt5, init_kwargs):
+        error = mt5.last_error()
+        return {"ok": False, "error": f"MT5 initialization failed: {error}"}
+
+    try:
+        symbol_info = mt5.symbol_info(symbol)
+        if symbol_info is None:
+            return {"ok": False, "error": f"Symbol {symbol} not found in MT5"}
+
+        if not symbol_info.visible:
+            if not mt5.symbol_select(symbol, True):
+                return {"ok": False, "error": f"Failed to select symbol {symbol}"}
+
+        tf_value = TIMEFRAME_MAP[timeframe]
+
+        # Date-bounded read. The naive datetimes carry the epochs the CALLER supplied; MT5 interprets them on the
+        # terminal's own clock. Mirrors the deals endpoint's datetime.utcfromtimestamp usage (see fetch_deals_snapshot).
+        rates = mt5.copy_rates_range(
+            symbol, tf_value,
+            datetime.utcfromtimestamp(date_from),
+            datetime.utcfromtimestamp(date_to),
+        )
+
+        if rates is None:
+            error = mt5.last_error()
+            return {"ok": False, "error": f"Failed to fetch rates: {error}"}
+
+        data = []
+        for rate in rates:
+            data.append({
+                "time": int(rate[0]),
+                "open": float(rate[1]),
+                "high": float(rate[2]),
+                "low": float(rate[3]),
+                "close": float(rate[4]),
+                "tick_volume": int(rate[5]),
+            })
+
+        response = {
+            "ok": True,
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "mode": "range",
+            "date_from": int(date_from),
+            "date_to": int(date_to),
+            "count": len(data),
+            "data": data,
+        }
+        if bind_identity:
+            acc = mt5.account_info()
+            if acc is None:
+                return {"ok": False, "error": "account_identity_unavailable"}
+            response.update(build_rates_identity_echo(acc))
+        return response
+
+    finally:
+        mt5.shutdown()
+
+
 # =============================================================================
 # Demo Order Execution (POST /mt5/order endpoint handler)
 # =============================================================================
@@ -3138,6 +3284,8 @@ class OHLCRequestHandler(BaseHTTPRequestHandler):
                 with _mt5_serialized(block=False):
                     if path == "/mt5/snapshots/rates":
                         self._handle_rates_request(params)
+                    elif path == "/mt5/snapshots/rates_range":
+                        self._handle_rates_range_request(params)
                     elif path == "/mt5/snapshots/deals":
                         username = params.get("username", [""])[0]
                         result = fetch_deals_snapshot(username)
@@ -3448,6 +3596,25 @@ class OHLCRequestHandler(BaseHTTPRequestHandler):
 
         # Fetch OHLC data
         result = fetch_ohlc_rates(symbol, timeframe, count, start_pos, bind_identity=bind_identity)
+
+        if result.get("ok"):
+            self._send_json_response(result)
+        else:
+            self._send_json_response(result, 400)
+
+    def _handle_rates_range_request(self, params: Dict):
+        """Handle GET /mt5/snapshots/rates_range — date-bounded historical OHLC read.
+
+        Generic transport: parses symbol/timeframe/date_from/date_to/bind_identity and delegates. It enforces NO
+        pilot scope (account, symbol allow-list, per-timeframe bounds); that is the governed caller's job, applied
+        before the request is made. Validation is MT5-free and runs first inside fetch_ohlc_rates_range."""
+        symbol = params.get("symbol", [""])[0]  # preserve case for suffixed symbols
+        timeframe = params.get("timeframe", ["H4"])[0].upper()
+        date_from = parse_epoch_param(params, "date_from")
+        date_to = parse_epoch_param(params, "date_to")
+        bind_identity = parse_bind_identity(params)
+
+        result = fetch_ohlc_rates_range(symbol, timeframe, date_from, date_to, bind_identity=bind_identity)
 
         if result.get("ok"):
             self._send_json_response(result)
