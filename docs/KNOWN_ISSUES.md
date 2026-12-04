@@ -2,6 +2,31 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟠 Strategy Lab HTF pullback Part 45 — #750 MERGED (authorized); the live pilot (Steps 2–4) is BLOCKED until the authorized operator deploys+enables the gate on the #50 host (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149)
+
+Nuno authorized (Part-45 packet) the merge of #750, the #50-only deploy of the read-only range gate, and ONE bounded
+native XAUUSD pilot (incl. scoped calendar pin, managed-signer signing of the three releases, and research-storage
+admission). **Step 1 (merge) is DONE**; **Steps 2–4 remain blocked on an action the agent cannot perform.**
+- **DONE — #750 MERGED at the exact reviewed head.** Reconciled 9920dc5a vs main @ d7c2713e (clean superset, no base
+  drift), all 5 checks green on the reviewed head, merged with an exact-head guard → merge commit `db80748b`, branch
+  `feat/tim-native-range-read-path` preserved, merged tree byte-identical to the reviewed head. Post-merge CI on main
+  (push run 47298046752) verified green (backend finishing at write time).
+- **🟥 BLOCKER (Steps 2–4) — the gate is NOT DEPLOYED / NOT ENABLED on the live IS6 #50 host, and only the authorized
+  operator can deploy it.** Per the packet (step 2, "Have the authorized operator deploy …"), deployment is the operator's
+  action on the Windows bridge host via its supported service/task mechanism; **the agent session cannot do it** (no
+  service-manager access to the #50 host; RULE 1 forbids starting a production service over interactive SSH). The live
+  read (step 3) targets `GET /mt5/snapshots/rates_range`, which returns `404`/`403` on the deployed #50 bridge until the
+  operator deploys the reviewed `scripts/mt5_signal_bridge.py` and sets `MT5_RATES_RANGE_PILOT_ENABLED=1` +
+  `MT5_RATES_RANGE_PILOT_EXPECTED_LOGIN`/`_EXPECTED_SERVER` on #50 only. **Unblock:** operator runs the checklist
+  "Deploy, confirm, and roll back the #50 range gate" + step 2a (record prior revision + rollback; enable; verify health,
+  expected account/server, and the probes OFF→403 / out-of-scope→400 no bars / wrong-account→403), then signals ready.
+- **GOTCHA — on any identity/scope/health failure during Steps 3–4, STOP the read and follow the rollback procedure**
+  (disable the gate, confirm normal #50 service health). Insufficient evidence is an acceptable pipeline outcome; do not
+  substitute or fabricate a pilot result.
+- **UNCHANGED posture:** scheduling/trading OFF, prospective evaluator IDLE, EURUSD forward window `[2026-11-30,
+  2026-12-19)` + frozen study holdout SEALED, broad gold `is6_xauusd_std_v1` calendar PENDING, no dealing-desk outreach,
+  no rollout to other bridge instances.
+
 ## 🟠 Strategy Lab HTF pullback Part 44 — the deployed range route is now a disabled-by-default #50 gate (pilot scope enforced at the bridge too); live read HELD on deploy+enable + 4 approvals (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-44 addendum; same review-only / DARK PR #750 on `feat/tim-native-range-read-path`)
 
 Additive to Part 43. Only `scripts/mt5_signal_bridge.py` (route layer) + `tests/test_mt5_bridge_rates_range.py` + the ADR +

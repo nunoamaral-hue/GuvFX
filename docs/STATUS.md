@@ -1,5 +1,28 @@
 # GuvFX — Project Status
 
+> **2026-12-04 — Strategy Lab HTF pullback Part 45: AUTHORIZED merge + #50-only deploy + one bounded native XAUUSD
+> pilot — **Step 1 (merge #750) DONE**; Steps 2–4 (deploy → bounded read → sign → admit → named pilot → disable gate)
+> **BLOCKED on the authorized operator's #50-host deployment** (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 45; ADR-0149).**
+> **Authorization:** Nuno authorized (Part-45 packet, in chat) the repo merge of #750, the #50-only deploy of the
+> read-only range gate, and ONE bounded native XAUUSD pipeline pilot (incl. placing the scoped calendar pin, using the
+> existing managed signer for the three releases, and admitting the verified releases to internal research storage). This
+> lifts the merge/deploy/pilot HELD gates carried through Parts 39–44.
+> **Step 1 — #750 MERGED (DONE + verified):** reconciled at reviewed head `9920dc5a` vs current `main` @ `d7c2713e`
+> (merge-base == main head ⇒ clean superset, no base drift; diff = the 14 Part-43+44 files, additive +1984/−19); **all 5
+> checks GREEN on the exact reviewed head**; merged with an exact-head guard (`--merge --match-head-commit
+> 9920dc5a…1900ef`) → **merge commit `db80748b`**, mergedAt 2026-12-04T08:29:55Z, branch
+> `feat/tim-native-range-read-path` **PRESERVED**, stale DARK title cleared first; merged tree **byte-identical** to the
+> reviewed head (no drift). Post-merge CI on `main` (push run 47298046752) verifying.
+> **Steps 2–4 — BLOCKED (exact blocker):** the reviewed range gate must first be **deployed and enabled on the live
+> IS6 #50 Windows bridge host**. Per the packet (step 2, "Have the authorized operator deploy …"), that is the authorized
+> operator's action on the host via its supported service/task mechanism; it **cannot be performed from the agent
+> session** (no service-manager access to the #50 host; RULE 1 forbids starting a production service over interactive
+> SSH). Until deployed+enabled, the live read (step 3) targets `GET /mt5/snapshots/rates_range`, which is **not on the
+> deployed #50 bridge** (`404`/`403`), so steps 3–4 cannot run. The deploy/confirm/rollback + governed-read → stage →
+> managed-signer → verify-signatures → admit → named-pilot-run → reproduce → **disable-gate** procedure is in the
+> operator checklist. Posture held: scheduling/trading OFF, evaluator IDLE, EURUSD forward window + frozen holdout
+> SEALED, broad gold PENDING, no dealing-desk outreach, no rollout to other bridge instances. Lifecycle PM-owned.
+
 > **2026-12-04 — Strategy Lab HTF pullback Part 44: closed the deployment gap — the pilot scope is now enforced at the
 > bridge route **as well as** in the governed caller (defence in depth); live retrieval still HELD (same REVIEW-ONLY /
 > DARK PR #750 on `feat/tim-native-range-read-path`; evaluator idle; trading/scheduling off; EURUSD + frozen holdout

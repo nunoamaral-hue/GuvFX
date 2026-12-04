@@ -1,5 +1,33 @@
 # NEXT — Priorities (keep this list short)
 
+## ★ STRATEGY LAB HTF PULLBACK — AUTHORIZED: #750 MERGED (Step 1 DONE); #50-only DEPLOY + ONE BOUNDED PILOT (Steps 2–4) BLOCKED ON THE OPERATOR'S #50-HOST DEPLOYMENT (Part 45; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149) (2026-12-04)
+**Authorization (recorded):** Nuno authorized, in the Part-45 packet, the repo merge of #750, the #50-only deploy of the
+read-only range gate, and ONE bounded native XAUUSD pipeline pilot — incl. placing the scoped calendar pin, using the
+existing managed signer for the three releases, and admitting the verified releases to internal research storage. This
+lifts the merge/deploy/pilot HELD gates carried through Parts 39–44.
+
+**Step 1 — #750 MERGED (DONE + verified):** reconciled at reviewed head `9920dc5a` vs `main` @ `d7c2713e` (merge-base ==
+main head ⇒ clean superset, no base drift; diff = the 14 Part-43+44 files, additive +1984/−19); **all 5 checks GREEN on
+the exact reviewed head**; merged with exact-head guard (`--merge --match-head-commit 9920dc5a…1900ef`) → **merge commit
+`db80748b`**, branch `feat/tim-native-range-read-path` PRESERVED, stale DARK title cleared first; merged tree
+**byte-identical** to the reviewed head. Post-merge CI on `main` (push run 47298046752) verifying.
+
+**Steps 2–4 — BLOCKED (exact blocker, ONE bounded next action — operator):** the reviewed range gate must first be
+**deployed and enabled on the live IS6 #50 Windows bridge host** by the authorized operator, via its supported
+service/task mechanism (RULE 1 — not from an interactive SSH/agent session). Procedure in
+`docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md` ("Deploy, confirm, and roll back the #50 range gate" + step 2a):
+record prior revision + rollback; set `MT5_RATES_RANGE_PILOT_ENABLED=1` + expected-identity env on **#50 only**; verify
+service health, expected account+server, and the route-confirmation probes (OFF → `403`; out-of-scope → `400`, no bars;
+wrong-account → `403`). **Once the operator confirms the gate is deployed+enabled on #50 and health/identity/refusal
+checks pass**, the agent runs the bounded read (`acquire_pilot_native_range`) → stage signing inputs → managed signer
+(unattended) → verify signatures with the approved public key → admit the three releases → run the named pilot once →
+reproduce → report (study ID, reproducibility verdict, coverage, unresolved setups, three release IDs) → **disable the
+gate** → confirm normal #50 health. On any identity/scope/health failure: stop the read and follow rollback. "Insufficient
+evidence is an acceptable pipeline outcome." Pin scope unchanged: `XAUUSD.std`; D1/H4/M15; Nov 4–24 UTC; cap
+`2026-11-26T00:00:00Z`; calendar `is6_xauusd_std_pilot_20261104_20261124_v1` digest `e04bb1d7…7926e7a`. Posture held:
+scheduling/trading OFF, evaluator IDLE, EURUSD window + frozen holdout SEALED, broad gold PENDING, no dealing-desk
+outreach, no rollout to other instances.
+
 ## ★ STRATEGY LAB HTF PULLBACK — PILOT SCOPE NOW ENFORCED AT THE BRIDGE ROUTE TOO (disabled-by-default #50 gate; defence in depth) (Part 44); LIVE RETRIEVAL HELD on DEPLOY+ENABLE + 4 APPROVALS (same REVIEW-ONLY / DARK PR #750 on `feat/tim-native-range-read-path`) (2026-12-04; GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 44; ADR-0149 Part-44 addendum)
 **DONE this packet (additive to Part 43):** Closed the deployment gap. The deployed `GET /mt5/snapshots/rates_range`
 route is now the pilot gate `serve_pilot_rates_range` (`scripts/mt5_signal_bridge.py`): **disabled by default**
