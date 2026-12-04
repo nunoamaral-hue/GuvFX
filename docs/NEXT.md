@@ -10,7 +10,7 @@ lifts the merge/deploy/pilot HELD gates carried through Parts 39–44.
 main head ⇒ clean superset, no base drift; diff = the 14 Part-43+44 files, additive +1984/−19); **all 5 checks GREEN on
 the exact reviewed head**; merged with exact-head guard (`--merge --match-head-commit 9920dc5a…1900ef`) → **merge commit
 `db80748b`**, branch `feat/tim-native-range-read-path` PRESERVED, stale DARK title cleared first; merged tree
-**byte-identical** to the reviewed head. Post-merge CI on `main` (push run 47298046752) verifying.
+**byte-identical** to the reviewed head. Post-merge CI on `main` (push run 47298046752) **GREEN — all 5 jobs**.
 
 **Steps 2–4 — BLOCKED (exact blocker, ONE bounded next action — operator):** the reviewed range gate must first be
 **deployed and enabled on the live IS6 #50 Windows bridge host** by the authorized operator, via its supported

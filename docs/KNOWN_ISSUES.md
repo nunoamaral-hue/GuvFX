@@ -10,7 +10,7 @@ admission). **Step 1 (merge) is DONE**; **Steps 2–4 remain blocked on an actio
 - **DONE — #750 MERGED at the exact reviewed head.** Reconciled 9920dc5a vs main @ d7c2713e (clean superset, no base
   drift), all 5 checks green on the reviewed head, merged with an exact-head guard → merge commit `db80748b`, branch
   `feat/tim-native-range-read-path` preserved, merged tree byte-identical to the reviewed head. Post-merge CI on main
-  (push run 47298046752) verified green (backend finishing at write time).
+  (push run 47298046752) completed GREEN — all 5 jobs.
 - **🟥 BLOCKER (Steps 2–4) — the gate is NOT DEPLOYED / NOT ENABLED on the live IS6 #50 host, and only the authorized
   operator can deploy it.** Per the packet (step 2, "Have the authorized operator deploy …"), deployment is the operator's
   action on the Windows bridge host via its supported service/task mechanism; **the agent session cannot do it** (no

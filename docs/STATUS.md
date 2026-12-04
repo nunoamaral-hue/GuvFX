@@ -12,7 +12,8 @@
 > checks GREEN on the exact reviewed head**; merged with an exact-head guard (`--merge --match-head-commit
 > 9920dc5a…1900ef`) → **merge commit `db80748b`**, mergedAt 2026-12-04T08:29:55Z, branch
 > `feat/tim-native-range-read-path` **PRESERVED**, stale DARK title cleared first; merged tree **byte-identical** to the
-> reviewed head (no drift). Post-merge CI on `main` (push run 47298046752) verifying.
+> reviewed head (no drift). Post-merge CI on `main` (push run 47298046752) **GREEN — all 5 jobs** (backend, frontend,
+> governance, research-foundation, market-data-foundation).
 > **Steps 2–4 — BLOCKED (exact blocker):** the reviewed range gate must first be **deployed and enabled on the live
 > IS6 #50 Windows bridge host**. Per the packet (step 2, "Have the authorized operator deploy …"), that is the authorized
 > operator's action on the host via its supported service/task mechanism; it **cannot be performed from the agent
