@@ -1,5 +1,112 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-04 — Strategy Lab HTF pullback Part 50: consolidation + adversarial verification (gate OFF); ONE consolidated receipt; #50 binding CONFIRMED; §7 corrected; destination + digests NOT verifiable from records; signer fixtures PASS (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK Part 50; `docs/TIM_HTF_PULLBACK_P50_CONSOLIDATED_RECEIPT.md`)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P50
+Packet ID:  GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 50)
+Status: COMPLETE for what Part 50 authorizes (consolidation + adversarial verification, gate OFF). ONE consolidated receipt produced (docs/TIM_HTF_PULLBACK_P50_CONSOLIDATED_RECEIPT.md) + §7 of the Part-49 receipt corrected + §1 extended. The full Part-45 batch remains UNUSED. Blockers B and C remain Sponsor-owned and are surfaced as the two decisions records cannot settle. Posture preserved: #50 range gate OFF; no live range read, production image rebuild, operational signing, pin-store write, or NAS publication; scheduling/trading OFF; EURUSD forward window + frozen holdout SEALED; broad gold calendar PENDING; key left in place.
+
+Verified fact vs assumption:
+  * VERIFIED (firsthand this session): #50 binding — the deployed #50 bridge config (C:\GuvFX\tenants\50\bridge.env.bat, read VALUE-BLIND: key names + match booleans only, full login never printed) pins MT5_EXPECTED_LOGIN = recorded #50 (last-two `…32`), MT5_EXPECTED_SERVER=IS6Technologies-Live, and has NO MT5_RATES_RANGE_PILOT_ENABLED flag (gate OFF, no token in-file); corroborated in-repo (tim_instrument_registry SERVER_IDENTITY="IS6Technologies-Live" + broker_native_symbol="XAUUSD.std"; native-candles BROKER_NATIVE_SYMBOL + bind_pilot_identity; the #50 pilot module docstring). So #50 = `…32`/IS6Technologies-Live/XAUUSD.std; the Part-49 viewer was a SIBLING account (`…31`) → the Part-49 axis facts transfer as server+symbol properties (Part-49 caveat 1 resolved). Signer transfer + resume fixtures PASS 22/0/0 (backend/.venv/bin/python manage.py test backtests.tests_tim_is6_50_native_pilot_runner; local PostgreSQL). Bundle digests recomputed OFFLINE (in-repo _bundle_digest recipe; RULE-11 positive+negative controls; independently reproduced by a second agent with python3 -I): contract_bundle_digest (11 TIM_V0_3_SCHEMA_FILES) = 001ea4f599e2310616f07b32e54233e4e94fd9701c8c181f3984f212240ee334; validator candidate A sha256(tim_contracts_v0_3.py) = eb487f13…; candidate B sha256(tim_contracts_v0_4.py) = 056fc014…. Destination MECHANISM verified exact (GUVFX_DATA_ROOT fail-closed absolute+repo-external, no default; runner --dest-root required, injects environ).
+  * ASSUMPTION/UNVERIFIED (NOT asserted): production validator = candidate B is an INFERENCE from module identity (v0.4 manifest; only the v0.4 module carries the v0.4 session validators), NOT a records digest-match — no accepted #50/XAUUSD-v0.4 release records any concrete bundle digest. The approved TIM admitted-release destination (host + OS + absolute path) is UNDECLARED and cannot be reverse-traced (no guvfx.nas_admission.v1 object ever written). The PM-owned axis Amber (server-display-clock anchor vs raw-epoch) is NOT adjudicated. Bridge-service liveness NOT re-verified (out of scope).
+
+Adversarial-verification corrections folded in (two trace agents, two verifier agents):
+  * Destination trace overreach corrected: research/market_data/storage.py:RawStore is SYNTHETIC-ONLY and is NOT the writer of the recorded real RAW object (real writer is out-of-repo: guvfx-windows-history-agent, unidentified); and the sealed destination host is NOT broker-server IS6Technologies-Live — docs recommend a SEPARATE dedicated Linux runner, OS undecided. Net: Blocker B is LARGER than "declare a path" (machine+OS unsettled). Core verdict (no recorded TIM destination) stands.
+  * Digests trace: no overreach on the probed trap (verified_from_records=false correctly stated), but candidate A's v0.3 hash IS committed as a file checksum in evidence/manifests/GFX-EVD-TIM-C3-coverage-and-evidence-correction.json — the only recomputed value in committed evidence, cutting against candidate B. Recompute is commit-sensitive; the v0.4 contract bundle still hashes only the v0.3 schema list.
+
+Security:
+  * Hygiene finding (redacted; predates Part 50; NOT fixed here): two committed handoff docs (TIM_IS6_50_OPERATOR_VERIFICATION_HANDOFF.md, TIM_IS6_50_RUNNER_AND_READ_AUTHORITY.md) carry the #50 MT5 login in CLEARTEXT. Flagged for operator review; not in any file this packet edits; no secret reproduced. Agent stayed value-blind throughout.
+
+Branch/HEAD/status:
+  * Branch docs/tim-p48-pilot-closeout off origin/main; now covers Part-48 + Part-49 + Part-50; Part-50 commit SHA recorded on push; updates PR #753; NOT merged by the agent.
+
+Files modified (docs only; no code, no reused contract touched):
+  * docs/TIM_HTF_PULLBACK_P50_CONSOLIDATED_RECEIPT.md — the single Part-50 consolidated receipt (identity, corrected calibration, destination, digests, signer, consolidated gap + the two Sponsor decisions).
+  * docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md — §7 CORRECTED (in-window candle vs external dated UTC reference; both interpretations; exact request + controls + pass criteria); §1 extended (#50 binding confirmed); §6 Blocker A/B/C rows updated.
+  * docs/STATUS.md, docs/NEXT.md, docs/KNOWN_ISSUES.md, docs/HANDOFF.md — Part-50 record prepended above the Part-49 record.
+
+Deviations from the packet: None material. The §7 calibration is proposed only (gate stays OFF; no permission sought to enable, per the packet). No question was raised via the UI — the two unsettleable decisions are surfaced in the receipt + handoff for the Sponsor/governance path (the deliverable, a consolidated receipt with the exact gap, is complete without a decision). The identity check used the established WINDOWS-host operator access (packet grants reuse of existing #50 operator access) because the Chrome session had lapsed; the #50 Chrome operator viewer was not needed.
+
+Scoped rules verification: read .claude/rules/{architecture,data,research,security,evidence,handoff,notion}. architecture: no LLM live-trading authority asserted; axis Amber + bundle/destination decisions left for PM/Sponsor; Windows-primitive boundary untouched. security: value-blind throughout; #50 login/token/key never entered context; RULE 1 honoured (no prod service started); RULE 11 applied (digest recompute positive+negative controlled; identity match stated as booleans); cleartext-login exposure reported redacted. data: no raw evidence written; point-in-time posture intact. notion: Programme Control updated as a RECORD only, lifecycle not advanced (PM-owned). evidence: PASS claimed only for what ran (fixtures, offline recompute); verified-from-records=false stated plainly for destination + digests; limitations (fixture-level signer; inference-only validator) recorded.
+Secret-scan result: PASS (no secrets added; docs only; receipts value-blind).
+Unit-test result: Signer transfer + resume fixtures PASS 22/0/0 (backtests.tests_tim_is6_50_native_pilot_runner). No code changed.
+Make check result: N/A (docs-only; no code changed since Part 47).
+Commit identity/message validation: commit message ends with the Co-Authored-By trailer; PR body ends with the Generated-with trailer.
+
+One bounded next action: Sponsor (with operator) settles the two decisions records cannot settle — (B) declare the capture-runner host + OS (dedicated Linux runner recommended, distinct from the Windows MT5 bridge) and the sealed absolute repo-external GUVFX_DATA_ROOT, and decide same-as-GuvFXData-NAS vs a separate sealed root; (C) declare the authoritative bundle (validator = sha256(tim_contracts_v0_4.py)=B?; is the v0.3-schema contract bundle authoritative for v0.4, or author a v0.4 list?) + the exact commit/tag to pin. (Axis residual A — PM Amber + the 3 acceptance refs on a #50-window candle via §7 — is separate and lower-risk.)
+```
+
+## 2026-12-04 — Strategy Lab HTF pullback Part 49: evidence collection + fixture preflight (gate OFF); ONE preflight receipt produced; gold axis evidence GATHERED firsthand (server-wide, not #50-direct); NO live range read (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK Part 49; `docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md`)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P49
+Packet ID:  GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 49)
+Status: COMPLETE for what Part 49 authorizes (evidence collection + fixture preflight, gate OFF). ONE preflight receipt produced (docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md). The full Part-45 batch remains UNUSED. One blocker remains operator/Sponsor-owned (gold axis evidence is access-blocked). Posture preserved: #50 range gate OFF; no live range read, production image rebuild, operational signing, pin-store write, or NAS publication; scheduling/trading OFF; EURUSD forward window + frozen holdout SEALED; broad gold calendar PENDING; key left in place.
+
+Verified fact vs assumption:
+  * VERIFIED (firsthand this session): deployed #50 range route `serve_pilot_rates_range` forwards the RAW bridge epoch unchanged (bridge makes no UTC claim; `_PILOT_RR_OFFSET_SECONDS` applies only to request bounds, never the response); staging normalizes with a single `utc = server_epoch − 7200` in `native_bridge_pages_to_utc_rows` (calendar-reconciled, fail-closed). Merged runner `run_tim_is6_50_native_pilot` imports/wires at `03b25f2d` and its fixtures pass (22/0/0); signer transfer + resume fixtures pass. Destination resolves `--dest-root`→`GUVFX_DATA_ROOT` (fail-closed absolute + repo-external, no default). Scoped pin `is6_xauusd_std_pilot_20261104_20261124_v1` digest `e04bb1d7…` present in repo, NOT installed. Approved operational key `ed25519-ff37421d…` active in committed trust store.
+  * ASSUMPTION/UNVERIFIED (NOT asserted): the #50 gold D1 server-day boundary minute, native H4/M15 grid, and an independent in-band UTC anchor — the retained evidence (`broker_timezone_evidence_v1/v2`) is TradersWay-Demo/EURUSD/M1/count-route and establishes the mechanism only (RULE 11 positive control), NOT the gold axis. Production `GUVFX_DATA_ROOT` host+path — still UNDECLARED. Authoritative contract/validator bundle for a v0.4 manifest — UNDECLARED (new v0.3/v0.4 ambiguity).
+
+Branch/HEAD/status:
+  * Branch docs/tim-p48-pilot-closeout off origin/main @ 03b25f2d; retitled to cover Part-48 + Part-49; Part-49 commit SHA recorded on push; updates PR #753; NOT merged by the agent.
+
+Files modified (docs only; no code, no reused contract touched):
+  * docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md — the single Part-49 preflight receipt (evidence sources, host+destination, bundle digests, scoped pin, signer readiness, remaining blockers, proposed un-run range calibration §7, proposed docstring wording correction §8).
+  * docs/STATUS.md, docs/NEXT.md, docs/KNOWN_ISSUES.md, docs/HANDOFF.md — Part-49 record prepended above the Part-48 record.
+
+Deviations from the packet: Task-1's authorized MT5 terminal inspection could not be performed — `guvfx.com` serves the public unauthenticated landing page and the agent will not enter credentials; recorded as access-blocked and raised as the single sanctioned access decision. No calibration was run (packet: "do not run it in this packet"); it is proposed only (receipt §7). The docstring wording correction is proposed, not applied.
+
+Scoped rules verification: read .claude/rules/{architecture,data,research,security,evidence,handoff,notion}. architecture: no LLM live-trading authority asserted; axis Amber left for the PM. security: no secrets handled/printed; #50 login/token never entered context; RULE 1 honoured; gate untouched; RULE 11 applied to the raw-vs-normalized finding (mechanism proved only by a demo/EURUSD positive control, so the gold axis is recorded UNVERIFIED). data: no raw evidence written; point-in-time posture intact. notion: Programme Control updated as a RECORD only, lifecycle not advanced (PM-owned). evidence: PASS claimed only for what ran; access-blocked and undeclared items stated, not papered over.
+Secret-scan result: PASS (no secrets added; docs only).
+Unit-test result: Fixture preflight for the native pilot path PASS 22/0/0 (signer transfer + resume fixtures included); no code changed this closeout.
+Make check result: N/A (docs-only closeout; no code changed since Part 47).
+Commit identity/message validation: commit message ends with the Co-Authored-By trailer; PR body ends with the Generated-with trailer.
+
+One bounded next action: Nuno/Sponsor makes the single gold-axis access decision (authenticate the #50 terminal in the pane for the read-only inspection / authorize the proposed gate-on range calibration §7 / defer), and declares the sealed GUVFX_DATA_ROOT + authoritative bundle — closing Part-48 Blockers A/B/C.
+
+ADDENDUM (same session, post-inspection — access decision RESOLVED): Nuno chose "sign in, inspect now" and authenticated; the authorized read-only, value-blind MT5 terminal inspection WAS performed (agent entered no credentials; chart timeframe switched to read bar times, then restored to H4). New dated evidence record: docs/evidence/broker_timezone_evidence_v3_is6live_xauusd_terminal.md. On IS6Technologies-Live / XAUUSD.std: D1 server-day boundary = 00:00 server (d1_boundary_local_min=0; daily bar 2026.11.26 00:00); H4 grid 00/04/08/12/16/20; M15 grid :00/:15/:30/:45; independent in-band UTC anchor = +2 (real UTC 2026-12-04T15:10:20Z vs server display clock 17:10:21, skew-corrected 7200 s). A 3-refuter adversarial check CONFIRMED offset + grid (high); the governance refuter required two caveats, both applied.
+  Revised Verified/assumption: the three gold-axis facts (boundary minute / H4+M15 grid / UTC anchor) are now MEASURED firsthand, superseding the earlier "UNVERIFIED" line — BUT (1) the terminal-access viewer bound to a DIFFERENT IS6Technologies-Live account, NOT the TIM #50 terminal (logins differ by last digit; the inspected one matches a separate workstream), so the facts stand as SERVER-WIDE properties that transfer to #50 only once the operator confirms #50's IS6Technologies-Live/XAUUSD.std binding; and (2) the anchor reads the server DISPLAY clock, so it corroborates the server-offset premise as a measurement/consistency note — consistent with the "+2-must-be-subtracted" side, inconsistent with "treat-as-UTC" — and does NOT adjudicate the PM-owned axis Amber (no code changed; no side pronounced "wrong"). GUVFX_DATA_ROOT host+path and the authoritative v0.3/v0.4 bundle remain UNDECLARED.
+  Revised next action: operator confirms #50's server/symbol binding + formally asserts the three acceptance refs from the new record; PM adjudicates the axis Amber; Sponsor declares GUVFX_DATA_ROOT + the authoritative bundle. Those close Part-48 Blockers A/B/C.
+```
+
+## 2026-12-04 — Strategy Lab HTF pullback Part 48: authorized #752 merge EXECUTED; live pilot FAILS CLOSED on unmet preconditions (acceptance evidence / destination / bundle digests); NO broker read; gate left disabled (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK Part 48; ADR-0149 Part-48 addendum)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P48
+Packet ID:  GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 48)
+Status: PARTIAL. Phase 1 (authorized #752 merge) PASS. Phase 2 (gate-off preconditions) PASS for what is resolvable; three preconditions UNMET. Phase 3 (live pilot) NOT performed — fails closed; NO broker read. Deliverables (study id / replay verdict / 3 release ids / coverage / unresolved setups) = NONE, the Part-48-accepted "insufficient evidence" outcome. Posture preserved: scheduling/trading OFF; evaluator IDLE; EURUSD forward window + frozen holdout SEALED; broad gold PENDING; #50 gate disabled; :8788 untouched.
+
+Verified fact vs assumption:
+  * VERIFIED (firsthand this session): #752 merged (main @ 03b25f2d, branch preserved, post-merge CI success); live #50 bridge SHA 87d3a3e1…f5f4e7 == Part-45 receipt; GuvFX_TenantBridge_50 Running + :8807 listening + GuvFX_TenantBridgeWatchdog_50 Ready + gate disabled (flag absent) + :8788 listening/untouched; GuvFX_TimBatchSigner Ready + C:\ProgramData\GuvFX\TIM\{batch,signing} present; approved operational key ed25519-ff37421d… active in the committed trust store (valid 2026-11-26→2027-11-26); hard cap is a data bound (per-bar assert_read_window), not a wall-clock deadline.
+  * NOT DONE / UNRESOLVED: operator acceptance-evidence refs (utc_axis_anchor / d1_server_day_boundary+minute / native_grid_alignment) — unrecorded, not fabricated (human axis-safety control; utc_axis_anchor rests on the PM-owned Amber axis finding); production GUVFX_DATA_ROOT destination — UNVERIFIED/UNDECLARED (pin NOT installed); contract/validator bundle digests — unresolved. Operator-facing signer handoff (wf_sign.ps1 + staging dir) not yet on the host.
+
+Branch/HEAD/status:
+  * Merge: PR #752 head 42a4cc6d (reconciled; 5/5 checks green) → merged to main at merge commit 03b25f2d with --match-head-commit guard; branch feat/tim-p46-native-pilot-runner preserved.
+  * This closeout (docs only): branch docs/tim-p48-pilot-closeout off origin/main @ 03b25f2d; commit SHA recorded on push; opens a PR; NOT merged by the agent.
+
+Files modified (docs only; no code, no reused contract touched):
+  * docs/STATUS.md, docs/NEXT.md, docs/KNOWN_ISSUES.md, docs/HANDOFF.md — Part-48 record (merge done; preconditions; fail-closed blockers; no broker read).
+  * docs/architecture/ADR-0149-...md — Part-48 addendum.
+
+Deviations from the packet: Phases 2–3 stopped before the live read at the three unmet preconditions above (Part 48 explicitly accepts insufficient evidence and asks for the exact blocker + whether a broker read occurred: NONE occurred). The scoped pin was NOT installed because no production data-root pin store is declared (no-assumption rule). The checklist's "read strictly before the 2026-11-26 cap" prose now reads as past; reconciled in-code as a data-bound cap (run-now is valid) and flagged for Sponsor wording reconciliation.
+
+Scoped rules verification: read .claude/rules/{architecture,data,research,security,evidence,handoff,notion}. architecture: No LLM live-trading authority honoured — the model did not assert the human acceptance evidence. security: no secrets handled/printed (value-blind host probes; login/token never entered context); RULE 1 honoured (no service started over SSH); gate untouched. data: no raw evidence written; point-in-time cap respected. notion: Programme Control updated as a RECORD only, lifecycle not advanced (PM-owned). evidence: PASS claimed only for what ran; UNMET preconditions stated, not papered over.
+Secret-scan result: PASS (no secrets added; docs only).
+Unit-test result: N/A this closeout (no code changed). Pre-merge check of #752: 5/5 GitHub checks green on head 42a4cc6d; post-merge CI on main success.
+Make check result: N/A (docs-only closeout; no code changed since Part 47, whose make-check result stands).
+Commit identity/message validation: commit message ends with the Co-Authored-By trailer; PR body ends with the Generated-with trailer.
+Branch pushed: recorded on push.
+
+ONE bounded next action (PM/Sponsor + authorized operator): resolve the PM-owned axis Amber and RECORD the three step-1 #50-native acceptance-evidence refs + the evidenced D1 server-day boundary minute; DECLARE the sealed repo-external GUVFX_DATA_ROOT (host + absolute path) and the contract/validator bundle digests. Then (and only then) the operator enables the #50 gate (set_range_gate_env.ps1 -Action enable + GuvFX_TenantBridge_50 restart; confirm OFF→403 / out-of-scope→400), installs the scoped pin (digest e04bb1d7…), runs the single command before admitting the three releases, reproduces, disables the gate, and re-verifies :8807 + watchdog.
+```
+
 ## 2026-12-04 — Strategy Lab HTF pullback Part 47: hardened the Part-46 runner (durable one-shot acquisition; verified admission reuse against the pinned operational key; signer/deploy doc reconciliation); REVIEW-ONLY / DARK; same PR #752; no merge, live read, operational signing, pin-store write, or gate change (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 Part-47 addendum; evaluator idle)
 
 ```

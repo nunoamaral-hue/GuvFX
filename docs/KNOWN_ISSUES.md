@@ -2,6 +2,99 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟠 Strategy Lab HTF pullback Part 50 — consolidated receipt; #50 binding CONFIRMED; destination + digests NOT verifiable from records (2 Sponsor decisions); cleartext-login hygiene finding (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; `docs/TIM_HTF_PULLBACK_P50_CONSOLIDATED_RECEIPT.md`)
+
+Part 50 (Nuno/Sponsor chat packet) authorized consolidation + adversarial verification only; gate left OFF; no live range
+read, image rebuild, operational signing, pin-store write, or NAS publication; the full Part-45 batch stays unused.
+
+- **#50 binding CONFIRMED (resolves the Part-49 "different account" caveat).** The #50 bridge config
+  (`C:\GuvFX\tenants\50\bridge.env.bat`, read value-blind) pins login `…32` + server `IS6Technologies-Live`, no
+  range-gate flag (OFF); corroborated in-repo. The Part-49 terminal viewer was a **sibling** `IS6Technologies-Live`
+  account (`…31`), so the axis facts transfer as **server+symbol** properties. The PM-owned axis Amber is still **not**
+  adjudicated.
+- **Destination (Blocker B) — gap is LARGER than previously framed.** `verified_from_records=false`: no approved TIM
+  admitted-release destination (host/OS/absolute path) is recorded; no `guvfx.nas_admission.v1` object has ever been
+  written. Verifier corrections: (1) `research/market_data/storage.py:RawStore` is **synthetic-only** and did NOT write
+  the recorded real RAW object — the real RAW writer is **out-of-repo** (`guvfx-windows-history-agent`), unidentified;
+  (2) the sealed destination host is **not** broker-server `IS6Technologies-Live` — docs recommend a **separate
+  dedicated Linux runner**, OS still an **open proposal**. **Workaround:** Sponsor declares host+OS+absolute
+  repo-external path and decides same-as-`GuvFXData`-NAS vs separate sealed root (no-assumption rule forbids reuse).
+- **Digests (Blocker C) — recomputed, not match-verifiable.** `verified_from_records=false`: digests are
+  operator-supplied, never cross-checked in preflight (pipeline binds only self-consistency). Offline recompute
+  (RULE-11 controlled, independently reproduced): contract `001ea4f5…`; validator candidate A `sha256(v0_3)`
+  `eb487f13…`; candidate B `sha256(v0_4)` `056fc014…`. Production validator = **candidate B by inference** (v0.4
+  manifest + only the v0.4 module carries the v0.4 session validators), NOT a records match; candidate A's value IS
+  committed as a C3 file checksum, which cuts against B. Commit-sensitive; the contract bundle still hashes only the
+  v0.3 schema list. **Workaround:** Sponsor+operator declare the authoritative bundle + exact commit/tag to pin.
+- **Signer transfer + resume fixtures PASS** (22/0/0; fixture-level in-process fake bridge + disposable key only — the
+  real #50 bridge / real managed signer / operational key remain unexercised by design).
+- **Security hygiene finding (redacted; predates Part 50; NOT fixed here).** Two committed handoff docs
+  (`TIM_IS6_50_OPERATOR_VERIFICATION_HANDOFF.md`, `TIM_IS6_50_RUNNER_AND_READ_AUTHORITY.md`) carry the #50 MT5 login in
+  **cleartext**, contrary to the value-blind posture. Recommend the operator review/redact. Not in any file this packet
+  edits; no secret reproduced.
+
+## 🟠 Strategy Lab HTF pullback Part 49 — preflight receipt; gold axis evidence GATHERED firsthand (server-wide, not #50-direct); bundle-selection ambiguity surfaced (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; `docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md`)
+
+Part 49 (Nuno/Sponsor chat packet) authorized evidence collection + fixture preflight only; the full Part-45 batch stays
+unused. Gate left OFF; no live range read, image rebuild, operational signing, pin-store write, or NAS publication.
+
+- **NEW — bundle-digest authoritative-selection ambiguity.** `--contract-bundle-digest` / `--validator-bundle-digest` are
+  operator-supplied run-time inputs, not pinned. The in-repo recipe scripts DISAGREE for a v0.4 manifest: the v0.3 smoke +
+  v3-operational-proof paths hash `tim_contracts_v0_3.py` as the validator bundle, while the v0.4 session builder hashes
+  `tim_contracts_v0_4.py`; all reuse the v0.3 schema-file list (`TIM_V0_3_SCHEMA_FILES`) for the contract bundle, and no
+  v0.4 schema-file list exists. Which set the #50 v0.4 pilot must hash is a Sponsor/operator decision, unrecorded.
+  **Workaround:** Sponsor declares the authoritative bundle; operator computes the two sha256 at run time. Keep separate
+  from the calendar pin `e04bb1d7…` (a calendar pin, not a bundle digest).
+- **Gold native D1/H4/M15 axis evidence — GATHERED firsthand 2026-12-04 (was access-blocked).** Nuno authenticated and
+  authorized the read-only, value-blind terminal inspection (agent entered no credentials). On `IS6Technologies-Live` /
+  `XAUUSD.std`: D1 server-day boundary = **00:00 server** (`d1_boundary_local_min=0`), H4 grid **00/04/08/12/16/20**,
+  M15 grid **:00/:15/:30/:45**, independent UTC anchor **+2** (real UTC `15:10:20Z` vs server `17:10:21`, skew-corrected
+  7200 s). New record `docs/evidence/broker_timezone_evidence_v3_is6live_xauusd_terminal.md`; 3-refuter check CONFIRMED
+  offset+grid (high). **Two residuals (do NOT treat as #50-direct):** (1) the terminal-access viewer bound to a
+  **different IS6Technologies-Live account, not the TIM #50 terminal** (logins differ by last digit) — the facts transfer
+  only because offset/boundary/grid are **server+symbol properties** and #50 is on `IS6Technologies-Live`/`XAUUSD.std`
+  *per record*; operator must confirm that binding. (2) The anchor reads the server **display** clock, so it corroborates
+  the server-offset premise as a **measurement/consistency note**, NOT a verdict on the PM-owned axis Amber (not
+  adjudicated here). **Next:** operator confirms #50's server/symbol binding and formally asserts the three acceptance
+  refs; PM adjudicates the Amber. (The proposed gate-on calibration §7, or a #50-direct viewer, would give a #50-direct
+  read.)
+- **Wording conflation (proposed fix, NOT applied).** `map_source_open_to_event_start_utc` docstring equates the raw
+  server-local instant with `event_start_utc` by analogy to the wrong-side M1 reader; the native-path behaviour is correct
+  (input is the already-offset-corrected true-UTC open — identity normalization), the docstring wording is not. Proposed
+  reviewed correction in receipt §8; held for Sponsor review, not self-applied.
+
+## 🟠 Strategy Lab HTF pullback Part 48 — live pilot BLOCKED on unmet preconditions (acceptance evidence / destination / bundle digests); #752 merged but inert; NO broker read (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-48 addendum)
+
+Part 48 (Nuno/Sponsor chat packet) authorized the #752 merge **and** the single Part-45 pilot batch. The merge is done
+(`main` @ `03b25f2d`, branch preserved, post-merge CI success). The live pilot then **failed closed** at real preconditions
+and was **not** run. No gate was enabled and **no broker read occurred**.
+
+- **BLOCKER A (governance firewall) — the step-1 operator acceptance evidence is unrecorded and must not be fabricated.**
+  `build_native_acceptance_record` requires non-empty `utc_axis_anchor_ref`, `d1_server_day_boundary_ref` +
+  `server_day_boundary_local_min`, and `native_grid_alignment_ref`; Programme Control records only the field names, never
+  concrete operator-evidenced refs. These are the explicit human axis-safety control. The `utc_axis_anchor` ("the #50
+  source timestamps are true UTC") claim rests on the **PM-owned Amber** finding that the governed candle readers treat the
+  server-local epoch *as* UTC while the mechanism evidence says it is +2 and must be subtracted ("both cannot be correct");
+  an LLM must not adjudicate that. **Workaround:** PM resolves the axis Amber; the authorized operator records the three
+  refs + the evidenced D1 boundary minute from #50-native evidence. Not performable by the model.
+- **BLOCKER B — production `GUVFX_DATA_ROOT` is UNVERIFIED/UNDECLARED.** `settings.py` reads it with no default (config
+  validates absolute + repo-external but pins no value/host); the dev value is `/Users/nunoamaral/GuvFXData`; the sealed
+  production root is "pending a Sponsor-named operator/host". With no data-root there is no pin store to install the scoped
+  pin (`is6_xauusd_std_pilot_20261104_20261124_v1`, digest `e04bb1d7…`) into, so the pin was **not** installed (installing
+  to a guessed path would violate the no-assumption rule). **Workaround:** Sponsor declares the host + absolute sealed root.
+- **BLOCKER C — contract/validator bundle digests unresolved.** `--contract-bundle-digest` / `--validator-bundle-digest`
+  bind into the v3 signing material; no concrete recorded values were found. **Workaround:** operator supplies the real
+  sha256 of the contract + validator bundles at run time.
+- **NON-BLOCKER (reconciled) — the hard cap is a DATA bound, not a run-by deadline.** `assert_read_window` compares each
+  bar's open/close to `HARD_READ_CAP_UTC=2026-11-26T00:00:00Z`; there is no `datetime.now()` gate. Running now
+  (2026-12-04) over historical Nov-1→25 bars is code-consistent — matching the Part-48 instruction — even though the
+  checklist's time-relative "perform the read strictly before the cap" prose now reads as past. Flagged for Sponsor
+  reconciliation of the checklist wording.
+- **GOTCHA (host) — the operator-facing signer handoff is not yet installed on `WIN-RD8VDS93DK7`.** `GuvFX_TimBatchSigner`
+  (task) + `C:\ProgramData\GuvFX\TIM\{batch,signing}` exist, but `C:\GuvFX\signer\wf_sign*.ps1` and the staging dir
+  `C:\Users\administrator\activation_stage\wf` are absent — the repo's `ops/tim_release_workflow/wf_sign.ps1` must be
+  placed (and RULE 9 AST-parse-validated) on the host before out-of-band signing.
+
 ## 🟠 Strategy Lab HTF pullback Part 47 — Part-46 runner hardened (durable one-shot acquisition; verified admission reuse; signer/deploy doc reconciliation); review-only / DARK; live read still HELD on operator enable + 4 approvals (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; ADR-0149 Part-47 addendum; same PR #752 on `feat/tim-p46-native-pilot-runner`)
 
 Additive to Part 46. Pipeline + command + docs + tests only; no new files, no reused contract changed.
