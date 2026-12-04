@@ -1,5 +1,30 @@
 # GuvFX — Project Status
 
+> **2026-12-04 — Strategy Lab HTF pullback Part 50: consolidation + adversarial verification (gate OFF) — ONE
+> consolidated receipt; #50 binding CONFIRMED; §7 calibration corrected; destination + digests NOT verifiable from
+> records; signer fixtures PASS (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 50; ADR-0149;
+> `docs/TIM_HTF_PULLBACK_P50_CONSOLIDATED_RECEIPT.md`).**
+> **Identity (Task 1a) — CONFIRMED:** the deployed #50 bridge config (`C:\GuvFX\tenants\50\bridge.env.bat`, read
+> value-blind) pins `MT5_EXPECTED_LOGIN` = recorded #50 (`…32`) + `MT5_EXPECTED_SERVER=IS6Technologies-Live`, no
+> range-gate flag (OFF); corroborated in-repo (`SERVER_IDENTITY`, `BROKER_NATIVE_SYMBOL="XAUUSD.std"`,
+> `bind_pilot_identity`, the #50 pilot docstring). So #50 = `…32`/`IS6Technologies-Live`/`XAUUSD.std`; the Part-49 viewer
+> was a **sibling** account (`…31`) → the axis facts transfer as **server+symbol** properties. Part-49 caveat (1)
+> resolved; PM-owned axis Amber unchanged. **§7 (Task 1b) CORRECTED:** calibrate by comparing one in-window November
+> candle's raw time to an **external dated UTC reference for that same candle** (not a current NTP instant); both
+> interpretations tabled (A treat-as-UTC → +2 h mismatch; B subtract → match); exact smallest M1 request + RULE-11
+> controls + pass criteria given; gate stays OFF. **Destination (Task 2, Blocker B):** `verified_from_records=false` —
+> no approved TIM admitted-release destination recorded; mechanism verified (`GUVFX_DATA_ROOT` fail-closed,
+> `--dest-root`-driven). Verifier widened the gap: `storage.py:RawStore` is synthetic-only (real RAW writer out-of-repo),
+> and the destination **host + OS are undecided** (docs recommend a **separate Linux runner**, NOT the broker server
+> IS6Technologies-Live); same-as-`GuvFXData` vs separate root undecided. **Digests (Task 2, Blocker C):**
+> `verified_from_records=false` — operator-supplied, no preflight cross-check; recomputed offline (RULE-11 controlled,
+> independently reproduced): contract `001ea4f5…`, validator-A(v0.3) `eb487f13…`, validator-B(v0.4) `056fc014…`;
+> production validator = **candidate B by inference** (not a records match); verifier noted candidate A IS committed as a
+> C3 checksum (cuts against B). **Signer fixtures PASS** 22/0/0 (transfer + resume; fixture-level, disposable key).
+> **Security finding (redacted, flagged not fixed):** two committed handoff docs carry the #50 MT5 login in cleartext —
+> operator to review. Gate OFF; no live range read / rebuild / signing / pin-store write / NAS publication; Part-45 batch
+> UNUSED; posture SEALED; lifecycle PM-owned.**
+
 > **2026-12-04 — Strategy Lab HTF pullback Part 49: evidence + fixture preflight (gate OFF) — one preflight receipt
 > produced; live gold axis evidence ACCESS-BLOCKED; no live range read (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 49;
 > `docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md`).**

@@ -2,6 +2,37 @@
 
 List active problems with reproduction steps and workarounds.
 
+## 🟠 Strategy Lab HTF pullback Part 50 — consolidated receipt; #50 binding CONFIRMED; destination + digests NOT verifiable from records (2 Sponsor decisions); cleartext-login hygiene finding (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; `docs/TIM_HTF_PULLBACK_P50_CONSOLIDATED_RECEIPT.md`)
+
+Part 50 (Nuno/Sponsor chat packet) authorized consolidation + adversarial verification only; gate left OFF; no live range
+read, image rebuild, operational signing, pin-store write, or NAS publication; the full Part-45 batch stays unused.
+
+- **#50 binding CONFIRMED (resolves the Part-49 "different account" caveat).** The #50 bridge config
+  (`C:\GuvFX\tenants\50\bridge.env.bat`, read value-blind) pins login `…32` + server `IS6Technologies-Live`, no
+  range-gate flag (OFF); corroborated in-repo. The Part-49 terminal viewer was a **sibling** `IS6Technologies-Live`
+  account (`…31`), so the axis facts transfer as **server+symbol** properties. The PM-owned axis Amber is still **not**
+  adjudicated.
+- **Destination (Blocker B) — gap is LARGER than previously framed.** `verified_from_records=false`: no approved TIM
+  admitted-release destination (host/OS/absolute path) is recorded; no `guvfx.nas_admission.v1` object has ever been
+  written. Verifier corrections: (1) `research/market_data/storage.py:RawStore` is **synthetic-only** and did NOT write
+  the recorded real RAW object — the real RAW writer is **out-of-repo** (`guvfx-windows-history-agent`), unidentified;
+  (2) the sealed destination host is **not** broker-server `IS6Technologies-Live` — docs recommend a **separate
+  dedicated Linux runner**, OS still an **open proposal**. **Workaround:** Sponsor declares host+OS+absolute
+  repo-external path and decides same-as-`GuvFXData`-NAS vs separate sealed root (no-assumption rule forbids reuse).
+- **Digests (Blocker C) — recomputed, not match-verifiable.** `verified_from_records=false`: digests are
+  operator-supplied, never cross-checked in preflight (pipeline binds only self-consistency). Offline recompute
+  (RULE-11 controlled, independently reproduced): contract `001ea4f5…`; validator candidate A `sha256(v0_3)`
+  `eb487f13…`; candidate B `sha256(v0_4)` `056fc014…`. Production validator = **candidate B by inference** (v0.4
+  manifest + only the v0.4 module carries the v0.4 session validators), NOT a records match; candidate A's value IS
+  committed as a C3 file checksum, which cuts against B. Commit-sensitive; the contract bundle still hashes only the
+  v0.3 schema list. **Workaround:** Sponsor+operator declare the authoritative bundle + exact commit/tag to pin.
+- **Signer transfer + resume fixtures PASS** (22/0/0; fixture-level in-process fake bridge + disposable key only — the
+  real #50 bridge / real managed signer / operational key remain unexercised by design).
+- **Security hygiene finding (redacted; predates Part 50; NOT fixed here).** Two committed handoff docs
+  (`TIM_IS6_50_OPERATOR_VERIFICATION_HANDOFF.md`, `TIM_IS6_50_RUNNER_AND_READ_AUTHORITY.md`) carry the #50 MT5 login in
+  **cleartext**, contrary to the value-blind posture. Recommend the operator review/redact. Not in any file this packet
+  edits; no secret reproduced.
+
 ## 🟠 Strategy Lab HTF pullback Part 49 — preflight receipt; gold axis evidence GATHERED firsthand (server-wide, not #50-direct); bundle-selection ambiguity surfaced (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, 2026-12-04; `docs/TIM_HTF_PULLBACK_P49_PREFLIGHT_RECEIPT.md`)
 
 Part 49 (Nuno/Sponsor chat packet) authorized evidence collection + fixture preflight only; the full Part-45 batch stays

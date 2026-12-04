@@ -61,6 +61,22 @@ staging `−7200` subtraction relies on — **consistent with** the "+2-must-be-
 the "treat-as-UTC" side — stated as a **measurement/consistency note, not a verdict** on the PM-owned Amber (not
 adjudicated here). The operator still formally asserts the three acceptance refs against the reconciled #50 binding.
 
+**UPDATE 2026-12-04 (Part 50) — #50 binding CONFIRMED, caveat (1) closed.** Via the established operator access, the
+deployed **#50 bridge identity config** (`C:\GuvFX\tenants\50\bridge.env.bat`, read value-blind — key names + match
+booleans only) pins `MT5_EXPECTED_LOGIN` = the recorded #50 login (last-two match confirmed; full value never printed)
+and `MT5_EXPECTED_SERVER = IS6Technologies-Live`; no symbol and **no range-gate flag** present (gate stays OFF).
+Corroborated in-repo: `tim_instrument_registry.py:33 SERVER_IDENTITY = "IS6Technologies-Live"`, approved instrument
+`broker_native_symbol = "XAUUSD.std"`; `tim_is6_50_xauusd_native_candles.py BROKER_NATIVE_SYMBOL = "XAUUSD.std"` +
+`bind_pilot_identity`; `tim_is6_50_xauusd_pilot.py` names *"the first historical XAUUSD.std M1 batch on
+IS6Technologies-Live account #50"*. **So #50 = login `…32` / `IS6Technologies-Live` / `XAUUSD.std`.** This differs from
+the Part-49 viewer (a sibling `IS6Technologies-Live` account, login `…31`), so the §1 axis facts — **server+symbol
+properties** — **transfer to #50**: caveat (1) is resolved. Caveat (2) (server-display-clock anchor vs raw-epoch; the
+PM-owned Amber) is unchanged and still un-adjudicated. The §7 in-window calibration remains the one way to anchor the
+axis on a **#50-window candle** itself (gate OFF; not run here). *Host aside (out of scope, posture-neutral):* the
+`…\50` tenant-bridge **service** was not found under `*Bridge*/*Tenant*` (services present: `GuvFXBetaAgent` Running,
+`GuvFXHostedExecutor` Running, `GuvFXTimSigner` **Stopped**) — bridge liveness not re-verified this packet; the gate is
+OFF regardless, so no live read is possible.
+
 ## 2. Host + approved destination
 
 - **Research runner (approved, merged):** `backend/backtests/management/commands/run_tim_is6_50_native_pilot.py`
@@ -139,9 +155,9 @@ pin store (gated on the declared data root per §2; a pin-store write is explici
 
 | # | Blocker | Owner | To clear |
 |---|---------|-------|----------|
-| A | Gold native D1/H4/M15 **axis evidence** — **GATHERED firsthand 2026-12-04** (D1 boundary 00:00 server; H4 00/04/08/12/16/20; M15 :00/:15/:30/:45; UTC anchor +2). Residual: viewed a *different* IS6Technologies-Live account (not #50-direct); PM axis Amber not adjudicated | operator + PM | operator confirms #50's `IS6Technologies-Live`/`XAUUSD.std` binding + formally asserts the 3 acceptance refs from the new evidence record; PM adjudicates the axis Amber |
-| B | Sealed production **`GUVFX_DATA_ROOT`** undeclared | Sponsor | declare host + absolute repo-external path |
-| C | Authoritative **contract/validator bundle** undeclared (v0.3 vs v0.4 inconsistency) + digests to be computed | Sponsor + operator | declare the authoritative bundle; operator computes the two sha256 at run time |
+| A | Gold native D1/H4/M15 **axis evidence** — **GATHERED firsthand 2026-12-04** (D1 boundary 00:00 server; H4 00/04/08/12/16/20; M15 :00/:15/:30/:45; UTC anchor +2). **#50 binding now CONFIRMED (Part 50)** via the #50 bridge config + repo (login `…32`/`IS6Technologies-Live`/`XAUUSD.std`); the Part-49 viewer was a sibling account → axis facts transfer as **server+symbol** properties. Residual: PM axis Amber not adjudicated; refs not on a #50-window candle | operator + PM | operator formally asserts the 3 acceptance refs; PM adjudicates the axis Amber; optional §7 #50-window calibration (gate OFF) |
+| B | Sealed production **`GUVFX_DATA_ROOT`** undeclared | Sponsor | declare **host + OS (still open — recommend a dedicated Linux runner, NOT the broker server)** + absolute repo-external path; **decide same-as-GuvFXData-NAS vs separate sealed root** (records keep them distinct — no-assumption rule) |
+| C | Authoritative **contract/validator bundle** undeclared (v0.3 vs v0.4 inconsistency) + digests to be computed | Sponsor + operator | declare the authoritative bundle (validator = `sha256(tim_contracts_v0_4.py)`=B? ; is the v0.3-schema contract bundle authoritative for v0.4, or author a v0.4 list?) + **exact commit/tag** to pin; operator computes the two sha256 at run time. Recomputes + full Part-50 trace in `TIM_HTF_PULLBACK_P50_CONSOLIDATED_RECEIPT.md` |
 | — | Signer out-of-band wrapper + staging dir not on host | operator | place `wf_sign.ps1` + dirs (RULE 9 AST-validate) |
 | — | Scoped pin not installed | operator | install into the declared data-root `approved_calendars` (gated on B) |
 
@@ -152,25 +168,58 @@ Outcome in §1 + the new evidence record. **New residual (not an access block):*
 evidence that transfers to #50 pending the operator's confirmation of #50's server/symbol binding (a #50-direct viewer,
 if one exists, or the proposed gate-on calibration §7, would remove the transfer step).
 
-## 7. Proposed (NOT run) smallest in-scope range calibration
+## 7. Proposed (NOT run) smallest in-scope range calibration — CORRECTED (Part 50)
 
-Only if the raw range response must be tested. **Separate from the full Part-45 batch; not run in this packet; gate
-stays off until a deliberate operator enable.**
+Only if the raw range response must still be tested after the §1 terminal-inspection evidence. **Separate from the full
+Part-45 batch; NOT run in this packet; the gate stays OFF until a deliberate, separately-permissioned operator enable.**
 
-- **Requests (value-blind, times/counts only):** with the gate temporarily enabled by the operator (NOT here), issue
-  **one** bounded request per timeframe over a **single short in-window span** well inside the +2 regime (e.g.
-  `date_from=2026-11-17T06:00:00Z`, `date_to` = that TF's cap-minus-duration but clamped to ~2026-11-18, per the pinned
-  per-TF bounds) for `XAUUSD.std` D1, H4, M15 — a few bars each, **not** the whole Nov-4→24 window.
-- **Controls (RULE 11):** a correctly-scoped probe → `200` + `mode:"range"` + the #50 identity echo; an out-of-scope
-  probe (`symbol=EURUSD`, or `timeframe=H1`, or a `date_to` one second past the TF bound) → `400`/`403` with **no**
-  bars. Capture an independent **NTP-UTC** instant at request time.
-- **How it establishes the mapping:** raw D1 open epoch mod 86400 → the server-day boundary minute; raw H4/M15 epochs
-  mod the TF → the native grid; (raw − NTP-UTC) → the offset (expect **7200**); the calendar reconciliation inside
-  `native_bridge_pages_to_utc_rows` then confirms `−7200` lands on true UTC.
-- **What it retains:** a dated, value-blind #50 **calibration record** (per-TF: ids, boundary/grid residuals, offset,
-  the NTP-UTC comparison, bar counts) — no OHLC, no login — e.g. `docs/evidence/broker_timezone_evidence_v3_50_gold.md`
-  + a canonical JSON fixture, analogous to the v2-winter record. This record then back-fills the three operator
-  acceptance refs.
+**Correction (Part 50).** The earlier draft proposed capturing a *current* NTP-UTC instant at request time and taking
+`raw − NTP-UTC` as the offset. That is wrong: a **November** candle's true-UTC open cannot be derived from a
+**December** wall-clock, and a live-clock reading only measures the *present-day* offset (the §1 inspection already did
+that — current server display clock = real UTC + 2 h, on 2026-12-04). To validate the **pilot window**, a specific
+in-window candle's reported raw server-local time must be compared against an **independent, dated UTC reference for
+that same candle**. The reference must be **external** — not the broker's own candle timestamp (that would be circular).
+
+**Both interpretations (the discriminating test).** Take one in-window candle whose true-UTC open is independently
+fixed at `T_utc`, with reported raw server-local open `t_raw`. In the +2 regime `t_raw = T_utc + 7200 s`:
+
+| Interpretation | Rule | Predicted true-UTC open | vs reference `T_utc` |
+|---|---|---|---|
+| **A — treat server-local as UTC** (no subtraction) | `utc := t_raw` | `T_utc + 2 h` | **off by +2 h → MISMATCH** |
+| **B — subtract offset** (staging `native_bridge_pages_to_utc_rows`) | `utc := t_raw − 7200` | `T_utc` | **MATCH** |
+
+A single in-window candle with a known external UTC reference discriminates A from B: alignment under **B** together
+with a clean **+2 h** miss under **A** confirms the subtraction for the window. Any other residual (e.g. +3 h, or 0) is
+a finding to resolve **before** the pilot — do not proceed on assumption.
+
+**Independent dated reference (pick one, external):**
+- **Primary — a scheduled high-impact USD macro release** inside `[2026-11-04, 2026-11-24)` at a precise published UTC
+  minute (e.g. a US CPI/PPI/retail-sales print at 13:30 UTC), taken from an **independent economic calendar**. Its
+  official UTC time pins the M1 candle that carries the XAUUSD volatility spike. Fully external to the broker config.
+- **Secondary — the weekly session open** (structural): the XAUUSD trading week opens ≈ Sun 22:00 UTC. *Caveat:* the
+  exact session-open server minute is partly what the calibration tests (the pilot calendar trims gold to
+  `01:05–23:55 +2`), so the macro-release anchor is preferred as the non-circular reference.
+
+**Exact smallest request** (gate OFF here; the enable is a separate, explicit operator step). With the operator having
+temporarily enabled the gate (NOT in this packet), issue **one** bounded **M1** `XAUUSD.std` range request over a narrow
+true-UTC span bracketing the chosen reference instant `T_ref` — `date_from = T_ref − 10 min`, `date_to = T_ref + 10 min`
+(the gate maps these onto the server clock internally); expect ~20 bars, the anchor being the spike bar (macro) or the
+week's first bar (session). **Not** the whole Nov-4→24 window, and only the single timeframe needed to carry the anchor.
+- **Controls (RULE 11):** the correctly-scoped probe → `200` + `mode:"range"` + the #50 identity echo *and* a bar at/near
+  `T_ref`; an out-of-scope probe (`symbol=EURUSD`, `timeframe=H1`, or a `date_to` one second past the pinned TF bound) →
+  `400`/`403` with **no** bars. The positive control (a bar is actually returned at the anchor) is mandatory before any
+  negative is trusted.
+
+**Pass criteria.** `t_raw − 7200 == T_utc` to within one M1 interval **and** `t_raw` (interpretation A) is off by
+exactly +2 h ⇒ interpretation **B** validated **in-window**; the recorded `7200` offset holds for November. Otherwise
+STOP and resolve.
+
+**What it retains:** a dated, value-blind #50 **in-window calibration record** (the chosen reference + its external
+source, the candle's raw time, the normalised `t_raw − 7200`, the reference `T_utc`, the match residual, and the +2 h
+A-interpretation miss) — no OHLC, no login — e.g.
+`docs/evidence/broker_timezone_evidence_v3_50_gold_inwindow.md` + a canonical JSON fixture, analogous to the v2-winter
+record. It anchors the operator acceptance refs **in the pilot window** (§1's inspection established them only on the
+current-day clock and on a *different* account).
 
 ## 8. Proposed smallest reviewed wording correction (raw vs normalized conflation)
 
