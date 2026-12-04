@@ -458,3 +458,98 @@ above; and (b) the four PM/Sponsor approvals in the operator checklist (bounded-
 `2026-11-26T00:00:00Z` cap; operational signing GO + public-key pin; pilot-calendar pin placement; merge of the
 Part-43 DARK PR). The Part-41 "both cannot be correct" axis finding remains a **PM-owned Amber** item,
 unchanged and not touched here.
+
+## Addendum — Part 44 (close the deployment gap: enforce the pilot scope at the bridge route; review-only, HELD)
+
+Part 43 proved the bounded native read path works end to end, with **all pilot scope in the governed caller**
+(`acquire_pilot_native_range`) and the bridge route left as a **generic** date-range transport. That left a
+deployment gap: the day the route is deployed to the #50 host, it would be a generic, always-on date-range read
+for any symbol/timeframe/window that the token-holder could call. Part 44 closes that gap by enforcing the pilot
+scope **at the bridge route as well**, so the deployed surface is defence-in-depth, not a single governed-caller
+check. No merge, deployment, live retrieval, signing, pin-store write or NAS publication is authorised here; #750
+stays review-only; scheduling/trading stay off and the evaluator idle; the EURUSD forward window and the frozen
+holdout stay sealed.
+
+### Decision — the deployed route is a disabled-by-default, #50-scoped gate; the primitive stays generic
+
+The reusable primitive `fetch_ohlc_rates_range` is **unchanged and stays internal** — it keeps no pilot semantics,
+honouring the primitive-layer boundary (a transport knows epochs and rows, not account #50). What changes is only
+the **deployed HTTP route** `GET /mt5/snapshots/rates_range`, which is now the pilot gate `serve_pilot_rates_range`
+(in `scripts/mt5_signal_bridge.py`):
+
+- **Disabled by default.** `load_pilot_rates_range_config()` returns `None` unless `MT5_RATES_RANGE_PILOT_ENABLED`
+  is truthy; the route then returns `403 rates_range_pilot_disabled` and touches no MT5. The route is inert on any
+  host until an operator explicitly enables it for the #50 pilot.
+- **Fail closed when enabled but unconfigured.** The expected identity comes from env
+  (`MT5_RATES_RANGE_PILOT_EXPECTED_LOGIN` / `_EXPECTED_SERVER`); if either is unset, the route returns
+  `503 rates_range_pilot_misconfigured` and never serves. No identity is hard-coded in the repository.
+- **Scope required before any bars.** When enabled and configured, before any MT5 contact the route enforces (pure,
+  MT5-free) the pilot **symbol** (`XAUUSD.std`), an allowed **timeframe** (`D1`/`H4`/`M15`), and a server-clock
+  `[date_from, date_to]` **inside** the approved per-timeframe bounds (upper bound = the `2026-11-26T00:00Z` hard cap
+  minus one bar; equality is "inside", so the governed caller's exact bounds pass). An out-of-scope symbol, a
+  disallowed timeframe, or an out-of-range window is refused with `400` **before any MT5 contact at all**.
+- **Identity bound before any rates call.** A pre-fetch identity read (injectable; MT5 `account_info` by default)
+  must match the expected login **and** server (constant-time `hmac.compare_digest`) and be live (`trade_mode==2`),
+  or the route returns `403 account_identity_mismatch` / `502 account_identity_unavailable` **before** the
+  `copy_rates_range` call runs. As belt-and-suspenders the fetched page's own identity echo is re-checked, so a
+  terminal that changed account between the pre-check and the fetch cannot leak another account's bars.
+- **Value-blind.** The gate code (`serve_pilot_rates_range` and the handler) emits **no** log records; refusal
+  bodies carry only `{ok, error}` — never the login, server, or any price; **no price is ever logged on this path**.
+  (The identity attach goes through the shared `guarded_initialize`, which — only when `MT5_GUARDED_ATTACH` is
+  enabled — emits its standard **masked-login + server** audit line, exactly as for the count/M1/tick routes; that
+  line is pre-existing and unchanged here, so Part 44 introduces no new log exposure.) The approved bounds are
+  governance constants, not secrets.
+
+The count path (`fetch_ohlc_rates` / `_handle_rates_request`), the M1 path, and the tick path are **untouched**.
+The server-clock offset in force across the pinned window (`+7200`) appears only in `scripts/` (outside the
+`research/market_data/*.py` forbidden-literal scan), so the scan is unaffected.
+
+Because the governed caller reaches the bridge through this same route, the two enforcement layers now agree:
+with the route enabled for #50 the governed caller's in-scope requests pass; with it disabled (the default) the
+governed caller fails closed on a `403`. This is an approved change to the established route pattern (recorded
+here), not an in-passing edit.
+
+### Evidence
+
+- `tests/test_mt5_bridge_rates_range.py` — new `TestPilotRatesRangeRoute` (19) + `TestPilotScopeConstants` (5)
+  proving: disabled by default and misconfigured (missing login **or** server, incl. whitespace-only) → refused
+  with **no** reader/fetcher call; out-of-scope symbol / disallowed timeframe / out-of-range window → `400`
+  **before any MT5 contact** (recording reader and fetcher never called); wrong account **and non-live
+  `trade_mode`** → `403` **after** the identity read but with the **rates fetcher never called**; identity
+  unavailable → `502` (reader consulted, no fetch); a failed fetch → `400`; an allowed request → `200` reaching the
+  generic primitive **once** with the exact validated args `("XAUUSD.std","D1",lo,hi,bind_identity=True)` and the
+  existing row shape; the exact approved bounds accepted and one second outside rejected; echoed-identity / non-live
+  echo mismatch refused; the **real `config=None` default path** (env → `load_pilot_rates_range_config` → the real
+  `_PILOT_RR_*` constants) driven through `serve`; the approved window ISO pairs, the `+7200` offset, the hard cap,
+  and per-TF `hi == cap − one bar` pinned to **independent hand-computed literals**; and `assertNoLogs(level=DEBUG)`
+  over the gate body. All MT5 access injected — runs without MetaTrader5. The file is already wired into CI (Part 43).
+- Regression: `test_mt5_bridge_rates_range` **42 OK**, plus `test_tim_is6_50_live_bridge_transport` +
+  `test_tim_is6_50_xauusd_native_candles` + `test_market_data_foundation` (forbidden-literal scan) **252 OK**, and
+  `test_tim_is6_50_bridge_reader` **17 OK** — no regressions; the forbidden-literal scan stays green.
+
+### Adversarial review (4-dimension, adversarially verified)
+
+A multi-agent review (gate-bypass / primitive-internality+unchanged-paths / value-blindness+logging / test-honesty,
+each finding adversarially verified) returned **0 gate-bypass findings** — no out-of-scope request can reach
+`copy_rates_range`, no other account's bars can leak, the primitive stays generic, and count/M1/tick are unchanged.
+Of 9 confirmed lower-severity findings (all nits/minors after verification), the load-bearing ones were **fixed in
+this packet**: the `503`-misconfigured guard now treats a whitespace-only expected identity as unset (env values
+stripped) rather than letting it surface as a per-request `403`; the "never logged" claim was **corrected** to state
+accurately that the gate code emits no logs and no price is ever logged, while the shared `guarded_initialize`
+masked-login + server audit line is pre-existing and unchanged (no new exposure); and the tests were hardened to pin
+`trade_mode==2` at both the pre-check and the echo (a `return True` mutation now fails), to pin the governance
+window/offset/hard-cap to independent literals (a widened bound now fails), to drive the real `config=None` path, to
+assert the reader was consulted on `502`, and to run `assertNoLogs` at `DEBUG`. Each new discriminating test was
+proven load-bearing by a positive control (mutate the source → the test fails). One nit was **accepted without a
+code change**: the test's hard-coded `51763832` / `IS6Technologies-Live` is the established repo-wide fixture
+identity and the **source** is env-driven and clean — removing it is a separate repo-wide cleanup, not a Part-44
+change.
+
+### Remaining before it can run (unchanged posture)
+
+Unchanged from Part 43, with the deployment-approval gate now describing this gated route specifically: the route
+must be **deployed** to the #50 host **and enabled** (`MT5_RATES_RANGE_PILOT_ENABLED` + the expected identity env)
+by the operator — the operator checklist's route-confirmation step proves it is gated (flag OFF → `403` disabled;
+after enabling, an out-of-scope probe → `400` with no bars pulled) before the first governed read. The four
+PM/Sponsor approvals are unchanged. #750 remains review-only; the Part-41 axis finding remains a PM-owned Amber
+item, not touched here.

@@ -1,5 +1,32 @@
 # GuvFX — Project Status
 
+> **2026-12-04 — Strategy Lab HTF pullback Part 44: closed the deployment gap — the pilot scope is now enforced at the
+> bridge route **as well as** in the governed caller (defence in depth); live retrieval still HELD (same REVIEW-ONLY /
+> DARK PR #750 on `feat/tim-native-range-read-path`; evaluator idle; trading/scheduling off; EURUSD + frozen holdout
+> sealed) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 44; ADR-0149 Part-44 addendum; additive to Part 43).**
+> **Change:** the deployed `GET /mt5/snapshots/rates_range` route is now a **disabled-by-default, #50-scoped gate**
+> (`serve_pilot_rates_range` in `scripts/mt5_signal_bridge.py`): inert unless `MT5_RATES_RANGE_PILOT_ENABLED` is set;
+> fail-closed `503` if enabled without the expected-identity env; when enabled it requires the expected #50 account+server
+> identity, `XAUUSD.std`, a `D1`/`H4`/`M15` timeframe, and a window inside the approved per-TF bounds (hard cap
+> `2026-11-26T00:00Z`) — an out-of-scope symbol/timeframe/window is refused `400` **before any MT5 contact**, and a wrong/
+> absent account is refused `403`/`502` **before any rates call**. The reusable range **primitive stays generic/internal**;
+> the count/M1/tick paths are **untouched**; the gate emits **no logs** and refusals are value-blind. The `+7200` offset
+> lives only in `scripts/` (outside the forbidden-literal scan). **Tests:** +`TestPilotRatesRangeRoute` (19) +
+> `TestPilotScopeConstants` (5) in the already-CI-wired `tests/test_mt5_bridge_rates_range.py` — disabled/misconfigured
+> (incl. whitespace identity) refused with no MT5; out-of-scope refused before any MT5; wrong account **and non-live
+> `trade_mode`** refused with the **rates fetcher never called**; allowed reaches the primitive once with the exact
+> args; the real `config=None` env path driven through serve; window/offset/hard-cap pinned to independent literals;
+> `assertNoLogs(DEBUG)`. Local: `test_mt5_bridge_rates_range` **42 OK**; transport + native + market-data
+> (forbidden-literal scan) **252 OK**; bridge-reader **17 OK**; no regressions. **Adversarial review (4-dim,
+> verified): 0 gate-bypass findings** (no out-of-scope request reaches `copy_rates_range`, no bars leak, primitive
+> generic, count/M1/tick unchanged); 9 confirmed nits/minors folded in — stripped the expected-identity env (whitespace
+> → `503` not `403`), **corrected the "never logged" wording** (gate emits no logs / no price ever logged; the shared
+> `guarded_initialize` masked-login+server audit line is pre-existing/unchanged), and hardened the tests (pin
+> `trade_mode==2`, pin the governance constants, drive the real env path), each proven load-bearing by a positive
+> control. **HELD on (unchanged):** deploying **and enabling** the gate on the #50 host, plus the four PM/Sponsor
+> approvals; #750 stays review-only. A #50-only deploy/confirm/rollback procedure and a consolidated approval request
+> are in the operator checklist.
+
 > **2026-12-04 — Strategy Lab HTF pullback Part 43: qualified ONE executable, date-bounded native read path; live
 > retrieval still HELD (NEW REVIEW-ONLY / DARK PR off `main` @ `d7c2713e`; evaluator idle; trading/scheduling off; EURUSD +
 > frozen holdout sealed) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK, Part 43; ADR-0149 Part-43 addendum; additive to Part 42).**

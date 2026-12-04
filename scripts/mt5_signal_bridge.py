@@ -1922,6 +1922,178 @@ def fetch_ohlc_rates_range(symbol: str, timeframe: str, date_from: int, date_to:
 
 
 # =============================================================================
+# Pilot-scoped DEPLOYMENT GATE for the range route (ADR-0149 Part 43/44)
+# =============================================================================
+# Defense in depth. fetch_ohlc_rates_range above stays a GENERIC, internal primitive (no pilot semantics). The
+# DEPLOYED route /mt5/snapshots/rates_range is this gate: DISABLED by default, and when enabled it serves ONLY the
+# IS6 Live #50 XAUUSD pullback pilot. Before any MT5 rates call it requires the expected account+server identity,
+# the pilot symbol (XAUUSD.std), an allowed D1/H4/M15 timeframe, and a [date_from, date_to] inside the approved
+# per-timeframe bounds (which already encode the hard cap 2026-11-26T00:00Z). Scope constants below are governance
+# bounds, NOT secrets; the expected identity comes from env and FAILS CLOSED if unset. The gate code here emits NO log
+# records and its refusal bodies are value-blind (only {ok,error}); no price is ever logged on this path. (Identity
+# attach still goes through the shared guarded_initialize, which — only when MT5_GUARDED_ATTACH is enabled — emits its
+# standard masked-login + server audit line, exactly as for the count/M1/tick routes; that line is pre-existing and
+# not changed here.) The count, M1 and tick paths above are untouched.
+_PILOT_RR_SYMBOL = "XAUUSD.std"
+# Server-clock offset in force across the pinned pilot window (ADR-0149 Part 42): the request epochs and the
+# approved bounds are expressed on the terminal's own clock, so the approved true-UTC bounds below are shifted by
+# this many seconds to the server clock the request carries. Not a trading constant; scoped to this pilot window.
+_PILOT_RR_OFFSET_SECONDS = 7200
+# Hard read cap (true UTC). The per-timeframe upper bounds below are each cap - one bar, so "date_to <= approved_to"
+# enforces that no requested bar can open at or after the cap.
+_PILOT_RR_HARD_CAP_UTC = "2026-11-26T00:00:00Z"
+# Approved per-timeframe acquisition bounds in TRUE UTC (floor is the +2 regime start 2026-11-01T06:00:00Z, not the
+# calendar-day floor which falls in the prior +3 regime). Server-clock bounds = these + _PILOT_RR_OFFSET_SECONDS.
+_PILOT_RR_BOUNDS_UTC = {
+    "D1":  ("2026-11-01T06:00:00Z", "2026-11-25T00:00:00Z"),
+    "H4":  ("2026-11-01T06:00:00Z", "2026-11-25T20:00:00Z"),
+    "M15": ("2026-11-01T06:00:00Z", "2026-11-25T23:45:00Z"),
+}
+
+
+def _utc_iso_to_epoch(iso: str) -> int:
+    """Convert a 'YYYY-MM-DDTHH:MM:SSZ' UTC string to epoch seconds, import-free (datetime is already imported)."""
+    return int((datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ") - datetime(1970, 1, 1)).total_seconds())
+
+
+def load_pilot_rates_range_config() -> Optional[Dict[str, Any]]:
+    """Deployment gate (DISABLED by default). Returns None unless MT5_RATES_RANGE_PILOT_ENABLED is truthy, so the
+    route is inert until an operator enables it for the #50 pilot. When enabled it carries the expected #50 identity
+    (from env; left empty -> the caller fails closed) and the pinned pilot scope. Read from env on each call so a
+    deploy-time toggle takes effect without a code change."""
+    raw = str(os.environ.get("MT5_RATES_RANGE_PILOT_ENABLED", "")).strip().lower()
+    if raw not in ("1", "true", "yes"):
+        return None
+    return {
+        "enabled": True,
+        # Strip so a whitespace-only env value is treated as UNSET and yields the 503 "misconfigured" diagnostic
+        # (never a silent per-request 403 mismatch): a blank/typo'd identity is a deploy error, not an auth failure.
+        "expected_login": str(os.environ.get("MT5_RATES_RANGE_PILOT_EXPECTED_LOGIN", "") or "").strip(),
+        "expected_server": str(os.environ.get("MT5_RATES_RANGE_PILOT_EXPECTED_SERVER", "") or "").strip(),
+        "symbol": _PILOT_RR_SYMBOL,
+        "offset_seconds": _PILOT_RR_OFFSET_SECONDS,
+        "hard_cap_utc": _PILOT_RR_HARD_CAP_UTC,
+        "bounds_utc": dict(_PILOT_RR_BOUNDS_UTC),
+    }
+
+
+def validate_pilot_rates_range_request(cfg: Dict[str, Any], *, symbol: str, timeframe: str,
+                                       date_from: Optional[int], date_to: Optional[int]) -> Optional[str]:
+    """Pure (MT5-free) pilot-scope check for the deployed route. Returns None when in-scope, else a value-blind
+    error string. Layers ON TOP of the generic validate_rates_range_params (symbol presence, known timeframe,
+    integer epoch domain, date_from < date_to, transport bars-cap), then additionally pins the symbol to the pilot
+    symbol, the timeframe to an allowed pilot timeframe, and the [date_from, date_to] server-clock range to within
+    the approved per-timeframe bounds. Runs BEFORE any MT5 contact so an out-of-scope request is refused up front."""
+    base = validate_rates_range_params(symbol, timeframe, date_from, date_to)
+    if base is not None:
+        return base
+    if symbol != cfg["symbol"]:
+        return "symbol is not the pilot symbol"
+    bounds = cfg["bounds_utc"]
+    if timeframe not in bounds:
+        return "timeframe is not an allowed pilot timeframe"
+    off = cfg["offset_seconds"]
+    lo = _utc_iso_to_epoch(bounds[timeframe][0]) + off
+    hi = _utc_iso_to_epoch(bounds[timeframe][1]) + off
+    if date_from < lo or date_to > hi:
+        return "requested range is outside the approved pilot bounds for this timeframe"
+    return None
+
+
+def _pilot_identity_matches(ident: Dict[str, Any], cfg: Dict[str, Any]) -> bool:
+    """Constant-time, value-blind match of an observed identity echo to the configured expected #50 identity
+    (login + server + live trade_mode==2). False if either side is empty (fail closed)."""
+    login = str(ident.get("account_login", "") or "")
+    server = str(ident.get("account_server", "") or "")
+    exp_login = str(cfg.get("expected_login", "") or "")
+    exp_server = str(cfg.get("expected_server", "") or "")
+    if not exp_login or not exp_server or not login or not server:
+        return False
+    if not hmac.compare_digest(login, exp_login):
+        return False
+    if not hmac.compare_digest(server, exp_server):
+        return False
+    return ident.get("trade_mode") == 2
+
+
+def _read_account_identity() -> Dict[str, Any]:
+    """Default pre-fetch identity reader for the deployed gate: attach read-only, read account_info, return the
+    identity echo, shut down. NO rates call. Tests inject a fake in its place. Mirrors the shared attach pattern."""
+    try:
+        import MetaTrader5 as mt5
+    except ImportError:
+        return {"ok": False, "error": "MetaTrader5 package not installed"}
+
+    init_kwargs = {}
+    if MT5_TERMINAL_PATH:
+        init_kwargs["path"] = MT5_TERMINAL_PATH
+
+    if not guarded_initialize(mt5, init_kwargs):
+        return {"ok": False, "error": "mt5_init_failed"}
+    try:
+        acc = mt5.account_info()
+        if acc is None:
+            return {"ok": False, "error": "account_identity_unavailable"}
+        echo = build_rates_identity_echo(acc)
+        echo["ok"] = True
+        return echo
+    finally:
+        mt5.shutdown()
+
+
+def serve_pilot_rates_range(params: Dict, *, config: Optional[Dict[str, Any]] = None,
+                            identity_reader=None, rates_fetcher=None):
+    """Pilot-scoped, disabled-by-default serving of GET /mt5/snapshots/rates_range. Returns (status_code, response).
+    Fail-closed and value-blind. identity_reader()/rates_fetcher(...) are injectable so the route can be fixture-
+    tested directly without MT5; the defaults use MT5. The reusable primitive fetch_ohlc_rates_range stays generic
+    — the pilot scope lives here.
+
+    Order of refusal (each refusal happens BEFORE the next MT5 step):
+      1. gate disabled               -> 403 (no MT5 at all)
+      2. enabled but not configured  -> 503 (fail closed; no MT5)
+      3. out-of-scope request        -> 400 (pure validation; no MT5)
+      4. wrong/absent identity       -> 403/502 (identity read only; BEFORE any rates call)
+      5. in-scope + identity-bound   -> fetch via the generic internal primitive; echo re-checked -> 200
+    """
+    cfg = config if config is not None else load_pilot_rates_range_config()
+    if not cfg or not cfg.get("enabled"):
+        return 403, {"ok": False, "error": "rates_range_pilot_disabled"}
+    if not cfg.get("expected_login") or not cfg.get("expected_server"):
+        # Enabled but the expected identity was not provisioned: refuse rather than serve unbound. Never silent.
+        return 503, {"ok": False, "error": "rates_range_pilot_misconfigured"}
+
+    symbol = params.get("symbol", [""])[0]  # preserve case for suffixed symbols
+    timeframe = params.get("timeframe", [""])[0].upper()
+    date_from = parse_epoch_param(params, "date_from")
+    date_to = parse_epoch_param(params, "date_to")
+
+    # (3) pure pilot-scope validation -> refuse out-of-scope BEFORE any MT5 contact.
+    err = validate_pilot_rates_range_request(cfg, symbol=symbol, timeframe=timeframe,
+                                             date_from=date_from, date_to=date_to)
+    if err is not None:
+        return 400, {"ok": False, "error": err}
+
+    # (4) identity pre-check -> refuse a wrong account/server BEFORE any MT5 rates call.
+    reader = identity_reader or _read_account_identity
+    ident = reader()
+    if not isinstance(ident, dict) or not ident.get("ok"):
+        return 502, {"ok": False, "error": "account_identity_unavailable"}
+    if not _pilot_identity_matches(ident, cfg):
+        return 403, {"ok": False, "error": "account_identity_mismatch"}
+
+    # (5) in-scope + identity-bound -> fetch via the generic internal primitive (identity echo on).
+    fetcher = rates_fetcher or fetch_ohlc_rates_range
+    result = fetcher(symbol, timeframe, date_from, date_to, bind_identity=True)
+    if not isinstance(result, dict) or not result.get("ok"):
+        return 400, result if isinstance(result, dict) else {"ok": False, "error": "rates_fetch_failed"}
+    # Belt and suspenders: the fetched page's own identity echo must STILL match the expected #50 identity, so a
+    # terminal that changed account between the pre-check and the fetch cannot leak another account's bars.
+    if not _pilot_identity_matches(result, cfg):
+        return 403, {"ok": False, "error": "account_identity_mismatch"}
+    return 200, result
+
+
+# =============================================================================
 # Demo Order Execution (POST /mt5/order endpoint handler)
 # =============================================================================
 
@@ -3619,23 +3791,15 @@ class OHLCRequestHandler(BaseHTTPRequestHandler):
             self._send_json_response(result, 400)
 
     def _handle_rates_range_request(self, params: Dict):
-        """Handle GET /mt5/snapshots/rates_range — date-bounded historical OHLC read.
-
-        Generic transport: parses symbol/timeframe/date_from/date_to/bind_identity and delegates. It enforces NO
-        pilot scope (account, symbol allow-list, per-timeframe bounds); that is the governed caller's job, applied
-        before the request is made. Validation is MT5-free and runs first inside fetch_ohlc_rates_range."""
-        symbol = params.get("symbol", [""])[0]  # preserve case for suffixed symbols
-        timeframe = params.get("timeframe", ["H4"])[0].upper()
-        date_from = parse_epoch_param(params, "date_from")
-        date_to = parse_epoch_param(params, "date_to")
-        bind_identity = parse_bind_identity(params)
-
-        result = fetch_ohlc_rates_range(symbol, timeframe, date_from, date_to, bind_identity=bind_identity)
-
-        if result.get("ok"):
-            self._send_json_response(result)
-        else:
-            self._send_json_response(result, 400)
+        """Handle GET /mt5/snapshots/rates_range — the DEPLOYED route is the IS6 Live #50 pilot GATE (ADR-0149
+        Part 44): DISABLED by default, and when enabled it enforces the pilot scope (expected #50 account+server
+        identity, XAUUSD.std, an allowed D1/H4/M15 timeframe, the approved per-timeframe date bounds) BEFORE any
+        MT5 rates call, serving via the generic internal primitive fetch_ohlc_rates_range. The primitive is NOT
+        exposed generically here. The gate code emits no log records and refusals are value-blind; no price is logged
+        on this path. (Identity attach uses the shared guarded_initialize, which emits its standard masked-login +
+        server audit line only when MT5_GUARDED_ATTACH is enabled, as on every MT5-touching route — pre-existing.)"""
+        status, result = serve_pilot_rates_range(params)
+        self._send_json_response(result, status)
 
 
 def start_http_server():
