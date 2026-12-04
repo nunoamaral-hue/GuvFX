@@ -1,5 +1,52 @@
 # HANDOFF — live frontier pointer (2026-06-27)
 
+## 2026-12-04 — Strategy Lab HTF pullback Part 45: AUTHORIZED merge + #50-only deploy + one bounded native XAUUSD pilot — Step 1 (merge #750) DONE; Steps 2–4 BLOCKED on the authorized operator's #50-host deployment (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149; evaluator idle)
+
+```
+PM HANDOFF
+
+Handoff ID: GFX-EVD-TIM-STRATEGY-LAB-HTF-PULLBACK-P45
+Packet ID:  GFX-TIM-STRATEGY-LAB-HTF-PULLBACK (Part 45)
+Status: PARTIAL. Step 1 (merge #750) DONE and verified. Steps 2–4 (deploy the gate to live IS6 #50 → bounded native read → managed-signer signing → admit three releases → run the named pilot once → reproduce → disable the gate) are BLOCKED: they require the reviewed range gate to first be deployed and ENABLED on the live IS6 #50 Windows bridge host, which per the packet (step 2, "Have the authorized operator deploy …") is the authorized operator's action and cannot be performed from the agent session (no service-manager access to the #50 host; RULE 1 forbids starting a production service over interactive SSH). No live/broker retrieval, signing, pin-store write, research-storage admission, or dealing-desk outreach happened this packet. Scheduling/trading OFF; evaluator IDLE; EURUSD forward window + frozen holdout SEALED; broad gold calendar PENDING.
+
+Authorization (verified fact): Nuno authorized, in the Part-45 packet in chat, the repo merge of #750, the #50-only deploy of the read-only range gate, and ONE bounded native XAUUSD pipeline pilot incl. placing the scoped calendar pin, using the existing managed signer for the three releases, and admitting the verified releases to internal research storage. This lifts the merge/deploy/pilot Red gates carried through Parts 39–44. It does NOT lift the sealed EURUSD/holdout postures or the broad gold calendar.
+
+Initial branch/HEAD/status: feat/tim-native-range-read-path @ 9920dc5a (Part-44 head; DARK PR #750 off main @ d7c2713e; 5/5 CI green on the exact head).
+Resulting state: PR #750 MERGED. Base commit (main before merge): d7c2713e. Merge commit: db80748b (mergedAt 2026-12-04T08:29:55Z). Source branch feat/tim-native-range-read-path PRESERVED (not deleted). Pushed: the merge is on origin/main (the merge itself was the push).
+
+STEP 1 — reconcile + merge #750 (DONE):
+  * Reconciled at the reviewed head 9920dc5a against current main @ d7c2713e: `git merge-base main 9920dc5a` == d7c2713e (main's own head) ⇒ the branch is a clean, fast-forwardable superset of main; no base drift since review.
+  * Diff main..9920dc5a = exactly the 14 Part-43+44 files, additive (+1984/−19) — no unexpected paths.
+  * Confirmed all five checks GREEN on the EXACT reviewed head 9920dc5a (backend, frontend, governance, research-foundation, market-data-foundation); PR MERGEABLE/CLEAN.
+  * Cleared the stale "[DARK / DO NOT MERGE]" PR title first, then merged with an exact-head guard: `gh pr merge 750 --repo nunoamaral-hue/GuvFX --merge --match-head-commit 9920dc5a91caa8fb272380fd24bf2969641900ef` (the full 40-char SHA — the abbreviated form was rejected "Could not coerce value to GitObjectID").
+  * Verified the merged tree is BYTE-IDENTICAL to the reviewed head: `git diff --stat db80748b 9920dc5a` empty ⇒ the merge introduced no drift. Post-merge CI on main (push run 47298046752, db80748b) completed GREEN — all 5 jobs (backend, frontend, governance, research-foundation, market-data-foundation).
+
+STEPS 2–4 — BLOCKED (exact blocker): the live read targets GET /mt5/snapshots/rates_range, which is NOT present on the deployed #50 bridge until the operator deploys the reviewed scripts/mt5_signal_bridge.py and sets MT5_RATES_RANGE_PILOT_ENABLED=1 + the expected-identity env on the #50 host only. The full deploy/confirm/rollback + governed-read → stage → managed-signer → verify-signatures → admit → named-pilot-run → reproduce → disable-gate procedure is in docs/TIM_HTF_PULLBACK_PILOT_OPERATOR_CHECKLIST.md ("Deploy, confirm, and roll back the #50 range gate" + step 2a). Once the operator confirms the gate is deployed+enabled on #50 and the health/identity/refusal probes pass, the agent runs steps 3–4 and returns the study ID, reproducibility verdict, coverage, unresolved setups, and the three release IDs; on any identity/scope/health failure it stops the read and follows the rollback procedure. Insufficient evidence is an acceptable pipeline outcome.
+
+Files modified: docs/STATUS.md; docs/NEXT.md; docs/HANDOFF.md; docs/KNOWN_ISSUES.md (Part-45 entries). No code changes this packet (Step 1 is a repo merge of already-reviewed code; Steps 2–4 are blocked before any code/live action). TIM Programme Control (Notion) updated with the Part-44 held evidence + the Part-45 Step-1 outcome and the exact Steps-2–4 blocker (lifecycle status NOT advanced — PM-owned).
+Files added: None.
+Exact ignored local .claude files: None touched.
+Scoped rules verification: read .claude/rules/{architecture,security,handoff,notion,evidence} — honoured (merge is of already-reviewed additive code with the Windows-primitive boundary intact; no live read performed; no secrets; Notion lifecycle NOT advanced, evidence appended only; RULE 1 observed — did not start/deploy a production service from the agent session).
+Secret-scan result: no secrets added; no code change this packet.
+
+Commands executed:
+  * git merge-base main 9920dc5a → d7c2713e (clean superset confirmed).
+  * git diff --stat d7c2713e 9920dc5a → the 14 Part-43+44 files only, +1984/−19.
+  * gh pr checks 750 → 5 passing / 0 failing / 0 pending on head 9920dc5a; gh pr view 750 → MERGEABLE / CLEAN.
+  * gh pr merge 750 --merge --match-head-commit 9920dc5a91caa8fb272380fd24bf2969641900ef → MERGED (merge commit db80748b).
+  * git diff --stat db80748b 9920dc5a → empty (merged tree byte-identical to the reviewed head).
+  * gh run view 47298046752 (post-merge CI on main @ db80748b, push event) → all 5 jobs completed/success (backend, frontend, governance, research-foundation, market-data-foundation).
+Verified facts: #750 merged at the exact reviewed head under an exact-head guard; branch preserved; merged tree identical to the reviewed head; post-merge CI on main (run 47298046752) completed GREEN — all 5 jobs.
+Assumptions made: none load-bearing for Step 1 (all claims were commands). For Steps 2–4: the operator will deploy+enable the gate on #50 via the supported service/task mechanism before the agent runs any live step — NOT yet observed, so treated as a precondition, not a fact.
+Deviations from packet: none. Step 1 executed exactly as instructed (exact-head guard, branch preserved, post-merge CI verified). Steps 2–4 correctly held pending the operator's #50-host deployment per the packet's own step-2 wording.
+Amber decisions proposed: none new. The Part-41 MT5-epoch axis inconsistency remains PM-owned Amber, unchanged.
+Red decisions requiring Nuno: none outstanding for Step 1 (authorized + executed). Steps 2–4 need the authorized operator's #50-host deploy+enable action, then proceed under the Part-45 authorization already granted.
+Risks discovered: none new.
+Out-of-scope access performed: No.
+Rollback/recovery: Step 1 is a normal merge to main (merge commit db80748b); revert if ever needed is `git revert -m 1 db80748b`. No live action taken, so there is nothing operational to clean up. The gate on #50, once the operator deploys it, is reverted with a one-variable change (MT5_RATES_RANGE_PILOT_ENABLED=0/unset + restart via the supported task mechanism) → route returns to 403 disabled, no MT5; full revert = redeploy the previous scripts/mt5_signal_bridge.py.
+ONE bounded next action: the authorized operator deploys + enables the reviewed range gate on the live IS6 #50 Windows bridge host only (prior-revision recorded; MT5_RATES_RANGE_PILOT_ENABLED=1 + expected-identity env), confirms service health + expected account/server + the route-confirmation probes (OFF→403; out-of-scope→400 no bars; wrong-account→403), and signals ready — at which point the agent runs steps 3–4 and reports.
+```
+
 ## 2026-12-04 — Strategy Lab HTF pullback Part 44: closed the deployment gap — pilot scope enforced at the bridge route as well as in the governed caller (disabled-by-default #50 gate; defence in depth); live retrieval HELD on deploy+enable + 4 approvals (same REVIEW-ONLY / DARK PR #750 on `feat/tim-native-range-read-path`) (GFX-TIM-STRATEGY-LAB-HTF-PULLBACK; ADR-0149 Part-44 addendum; additive to Part 43; evaluator idle)
 
 ```
